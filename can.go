@@ -92,7 +92,7 @@ func (a *App) handleCANStatus(w http.ResponseWriter, r *http.Request) {
 		"adapter_connected": canAdapterPresent(),
 		"interface_exists":  canInterfacePresent(),
 		"interface_details": details,
-		"listen_only":       strings.Contains(details, "listen-only"),
+		"listen_only":       strings.Contains(strings.ToLower(details), "listen-only"),
 		"interface_up":      canInterfaceUp(),
 		"time":              time.Now().Format(time.RFC3339),
 	})
@@ -165,7 +165,7 @@ func (a *App) handleCANConfigure(w http.ResponseWriter, r *http.Request) {
 
 	details := canInterfaceDetails()
 
-	if !strings.Contains(details, "listen-only") {
+	if !strings.Contains(strings.ToLower(details), "listen-only") {
 		_, _ = canCommand("link", "set", "can0", "down")
 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{
@@ -203,7 +203,7 @@ func (a *App) handleCANStart(w http.ResponseWriter, r *http.Request) {
 
 	details := canInterfaceDetails()
 
-	if !strings.Contains(details, "listen-only") {
+	if !strings.Contains(strings.ToLower(details), "listen-only") {
 		writeJSON(w, http.StatusConflict, map[string]string{
 			"error": "Listen-only mode is not configured. Configure the interface first.",
 		})
@@ -220,7 +220,7 @@ func (a *App) handleCANStart(w http.ResponseWriter, r *http.Request) {
 
 	details = canInterfaceDetails()
 
-	if !strings.Contains(details, "listen-only") {
+	if !strings.Contains(strings.ToLower(details), "listen-only") {
 		_, _ = canCommand("link", "set", "can0", "down")
 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{
