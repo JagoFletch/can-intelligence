@@ -57,7 +57,7 @@ func readFrameSnapshots(t *testing.T, db *sql.DB) []frameSnapshot {
 	return result
 }
 
-func TestMigrationV2PreservesData(t *testing.T) {
+func TestMigrationV1ToV3PreservesData(t *testing.T) {
 	path := os.Getenv("CAN_INTELLIGENCE_MIGRATION_TEST_DB")
 	if path == "" {
 		t.Skip("CAN_INTELLIGENCE_MIGRATION_TEST_DB is not set; skipping database migration test")
@@ -131,8 +131,8 @@ func TestMigrationV2PreservesData(t *testing.T) {
 	).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 {
-		t.Fatalf("expected schema version 2, found %d", version)
+	if version != 3 {
+		t.Fatalf("expected schema version 3, found %d", version)
 	}
 
 	var assignedCaptures int
@@ -201,7 +201,7 @@ func TestMigrationV2PreservesData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Log("Migration 2 passed all preservation and integrity checks")
+	t.Log("Migrations 2 and 3 passed all preservation and integrity checks")
 }
 
 func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
@@ -232,8 +232,8 @@ func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
 	).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 2 {
-		t.Fatalf("expected schema version 2, found %d", version)
+	if version != 3 {
+		t.Fatalf("expected schema version 3, found %d", version)
 	}
 
 	afterFirstRun := readFrameSnapshots(t, db)
@@ -259,4 +259,70 @@ func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
 	}
 
 	t.Log("Startup migration and repeated initialisation passed")
+}
+
+// TestV3Schema verifies the new message timing and DLC statistics schema.
+func TestV3Schema(t *testing.T) {
+	path := os.Getenv("CAN_INTELLIGENCE_MIGRATION_TEST_DB")
+	if path == "" {
+		t.Skip("CAN_INTELLIGENCE_MIGRATION_TEST_DB is not set")
+	}
+
+	db, err := sql.Open("sqlite3", path+"?_foreign_keys=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	for _, column := range []string{"first_seen_ns", "last_seen_ns"} {
+		var count int
+		err := db.QueryRow(`
+			SELECT COUNT(*) FROM pragma_table_info('can_messages')
+			WHERE name = ?
+		`, column).Scan(&count)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("can_messages is missing column %q", column)
+		}
+	}
+
+	var tableCount int
+	err = db.QueryRow(`
+		SELECT COUNT(*) FROM sqlite_master
+		WHERE type = 'table' AND name = 'message_dlc_stats'
+	`).Scan(&tableCount)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if tableCount != 1 {
+		t.Fatal("message_dlc_stats table is missing")
+	}
+
+	for _, column := range []string{
+		"message_id", "dlc", "frame_count", "first_seen", "last_seen",
+	} {
+		var count int
+		err := db.QueryRow(`
+			SELECT COUNT(*) FROM pragma_table_info('message_dlc_stats')
+			WHERE name = ?
+		`, column).Scan(&count)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("message_dlc_stats is missing column %q", column)
+		}
+	}
+
+	var statsCount int
+	if err := db.QueryRow(
+		`SELECT COUNT(*) FROM message_dlc_stats`,
+	).Scan(&statsCount); err != nil {
+		t.Fatal(err)
+	}
+	if statsCount != 0 {
+		t.Errorf("expected empty DLC statistics table, found %d rows", statsCount)
+	}
 }

@@ -9,6 +9,7 @@ import (
 
 func applyMigrations(db *sql.DB) error {
 	var version int
+
 	err := db.QueryRow(
 		`SELECT COALESCE(MAX(version), 0) FROM schema_version`,
 	).Scan(&version)
@@ -23,13 +24,19 @@ func applyMigrations(db *sql.DB) error {
 		version = 2
 	}
 
-	if version > 2 {
+	if version < 3 {
+		if err := migrateToV3(db); err != nil {
+			return fmt.Errorf("migration to version 3 failed: %w", err)
+		}
+		version = 3
+	}
+
+	if version > 3 {
 		return fmt.Errorf("database schema version %d is newer than this application supports", version)
 	}
 
 	return nil
 }
-
 func migrateToV2(db *sql.DB) error {
 	ctx := context.Background()
 
