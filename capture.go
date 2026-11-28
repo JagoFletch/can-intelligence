@@ -24,10 +24,11 @@ type CaptureManager struct {
 }
 
 type captureSession struct {
-	id     int64
-	ctx    context.Context
-	cancel context.CancelFunc
-	done   chan struct{}
+	id        int64
+	networkID int64
+	ctx       context.Context
+	cancel    context.CancelFunc
+	done      chan struct{}
 }
 
 type CaptureStatus struct {
@@ -232,12 +233,19 @@ func (m *CaptureManager) start() error {
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+	var networkID int64
+	if err := m.db.QueryRow(
+		`SELECT id FROM networks WHERE network_key = ? AND network_type = ? AND interface = ?`,
+		"virtual:vcan0", "virtual", "vcan0",
+	).Scan(&networkID); err != nil {
+		return fmt.Errorf("cannot find virtual CAN network: %w", err)
+	}
 
 	result, err := m.db.Exec(`
 		INSERT INTO captures
-			(started_at, interface, bitrate, mode, description)
-		VALUES (?, 'vcan0', NULL, 'virtual', 'Virtual CAN software test')
-	`, now)
+			(started_at, interface, bitrate, mode, description, network_id)
+		VALUES (?, 'vcan0', NULL, 'virtual', 'Virtual CAN software test', ?)
+	`, now, networkID)
 	if err != nil {
 		return fmt.Errorf("cannot create capture record: %w", err)
 	}
@@ -267,10 +275,11 @@ func (m *CaptureManager) start() error {
 	}
 
 	session := &captureSession{
-		id:     captureID,
-		ctx:    ctx,
-		cancel: cancel,
-		done:   make(chan struct{}),
+		id:        captureID,
+		networkID: networkID,
+		ctx:       ctx,
+		cancel:    cancel,
+		done:      make(chan struct{}),
 	}
 
 	m.session = session
