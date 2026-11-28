@@ -59,13 +59,14 @@ type captureStartRequest struct {
 }
 
 type parsedCANFrame struct {
-	timestamp string
-	iface     string
-	canID     uint32
-	extended  bool
-	remote    bool
-	dlc       int
-	data      []byte
+	timestamp   string
+	timestampNS int64
+	iface       string
+	canID       uint32
+	extended    bool
+	remote      bool
+	dlc         int
+	data        []byte
 }
 
 func NewCaptureManager(db *sql.DB) *CaptureManager {
@@ -93,14 +94,11 @@ func parseCandumpLine(line string) (parsedCANFrame, error) {
 		return parsedCANFrame{}, fmt.Errorf("invalid timestamp")
 	}
 
-	seconds, err := strconv.ParseFloat(strings.Trim(fields[0], "()"), 64)
+	timestampNS, err := parseCandumpTimestamp(strings.Trim(fields[0], "()"))
 	if err != nil {
 		return parsedCANFrame{}, fmt.Errorf("invalid timestamp: %w", err)
 	}
-
-	wholeSeconds := int64(seconds)
-	nanoseconds := int64((seconds - float64(wholeSeconds)) * 1e9)
-	timestamp := time.Unix(wholeSeconds, nanoseconds).UTC().Format(time.RFC3339Nano)
+	timestamp := time.Unix(0, timestampNS).UTC().Format(time.RFC3339Nano)
 
 	if fields[1] != "vcan0" {
 		return parsedCANFrame{}, fmt.Errorf("unexpected interface")
@@ -122,10 +120,11 @@ func parseCandumpLine(line string) (parsedCANFrame, error) {
 	}
 
 	frame := parsedCANFrame{
-		timestamp: timestamp,
-		iface:     "vcan0",
-		canID:     uint32(id),
-		extended:  len(idText) == 8,
+		timestamp:   timestamp,
+		timestampNS: timestampNS,
+		iface:       "vcan0",
+		canID:       uint32(id),
+		extended:    len(idText) == 8,
 	}
 
 	payload := parts[1]
@@ -157,6 +156,42 @@ func parseCandumpLine(line string) (parsedCANFrame, error) {
 	frame.data = data
 	frame.dlc = len(data)
 	return frame, nil
+}
+
+func parseCandumpTimestamp(value string) (int64, error) {
+	parts := strings.Split(value, ".")
+	if len(parts) > 2 || parts[0] == "" {
+		return 0, fmt.Errorf("invalid timestamp format")
+	}
+
+	seconds, err := strconv.ParseInt(parts[0], 10, 64)
+	if err != nil || seconds < 0 {
+		return 0, fmt.Errorf("invalid timestamp seconds")
+	}
+
+	var nanoseconds int64
+	if len(parts) == 2 {
+		fraction := parts[1]
+		if len(fraction) == 0 || len(fraction) > 9 {
+			return 0, fmt.Errorf("timestamp fraction must contain 1 to 9 digits")
+		}
+		for _, digit := range fraction {
+			if digit < '0' || digit > '9' {
+				return 0, fmt.Errorf("invalid timestamp fraction")
+			}
+		}
+		fraction += strings.Repeat("0", 9-len(fraction))
+		nanoseconds, err = strconv.ParseInt(fraction, 10, 64)
+		if err != nil {
+			return 0, fmt.Errorf("invalid timestamp fraction")
+		}
+	}
+
+	if seconds > (int64(^uint64(0)>>1)-nanoseconds)/1e9 {
+		return 0, fmt.Errorf("timestamp exceeds supported range")
+	}
+
+	return seconds*1e9 + nanoseconds, nil
 }
 
 func interfaceIsUp(name string) bool {
