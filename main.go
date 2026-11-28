@@ -204,7 +204,10 @@ func initialiseDatabase(db *sql.DB) error {
 	`
 
 	_, err := db.Exec(schema)
-	return err
+	if err != nil {
+		return err
+	}
+	return applyMigrations(db)
 }
 
 func (a *App) handleHome(w http.ResponseWriter, r *http.Request) {
