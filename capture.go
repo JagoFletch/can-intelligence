@@ -361,6 +361,16 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				m.setCaptureError(err)
 				return
 			}
+			if err := updateMessageDiscovery(tx, session.networkID, frame); err != nil {
+				_ = stmt.Close()
+				_ = tx.Rollback()
+				m.setCaptureError(fmt.Errorf(
+					"message discovery failed for CAN ID 0x%X: %w",
+					frame.canID, err,
+				))
+				return
+			}
+
 		}
 
 		_ = stmt.Close()
