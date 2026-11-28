@@ -1,0 +1,525 @@
+package main
+
+import (
+	"bufio"
+	"context"
+	"database/sql"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os/exec"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+type CaptureManager struct {
+	db      *sql.DB
+	mu      sync.Mutex
+	session *captureSession
+	status  CaptureStatus
+}
+
+type captureSession struct {
+	id     int64
+	ctx    context.Context
+	cancel context.CancelFunc
+	done   chan struct{}
+}
+
+type CaptureStatus struct {
+	Running        bool   `json:"running"`
+	CaptureID      int64  `json:"capture_id"`
+	Interface      string `json:"interface"`
+	StartedAt      string `json:"started_at"`
+	FramesReceived int64  `json:"frames_received"`
+	FramesSaved    int64  `json:"frames_saved"`
+	LastFrameAt    string `json:"last_frame_at"`
+	Error          string `json:"error"`
+}
+
+type CapturedFrame struct {
+	ID        int64  `json:"id"`
+	Timestamp string `json:"timestamp"`
+	Interface string `json:"interface"`
+	CANID     uint32 `json:"can_id"`
+	CANIDHex  string `json:"can_id_hex"`
+	Extended  bool   `json:"extended"`
+	Remote    bool   `json:"remote"`
+	Error     bool   `json:"error"`
+	DLC       int    `json:"dlc"`
+	Data      string `json:"data"`
+}
+
+type captureStartRequest struct {
+	Interface string `json:"interface"`
+}
+
+type parsedCANFrame struct {
+	timestamp string
+	iface     string
+	canID     uint32
+	extended  bool
+	remote    bool
+	dlc       int
+	data      []byte
+}
+
+func NewCaptureManager(db *sql.DB) *CaptureManager {
+	return &CaptureManager{
+		db: db,
+		status: CaptureStatus{
+			Interface: "None",
+		},
+	}
+}
+
+func (m *CaptureManager) getStatus() CaptureStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.status
+}
+
+func parseCandumpLine(line string) (parsedCANFrame, error) {
+	fields := strings.Fields(line)
+	if len(fields) != 3 {
+		return parsedCANFrame{}, fmt.Errorf("unexpected candump line")
+	}
+
+	if !strings.HasPrefix(fields[0], "(") || !strings.HasSuffix(fields[0], ")") {
+		return parsedCANFrame{}, fmt.Errorf("invalid timestamp")
+	}
+
+	seconds, err := strconv.ParseFloat(strings.Trim(fields[0], "()"), 64)
+	if err != nil {
+		return parsedCANFrame{}, fmt.Errorf("invalid timestamp: %w", err)
+	}
+
+	wholeSeconds := int64(seconds)
+	nanoseconds := int64((seconds - float64(wholeSeconds)) * 1e9)
+	timestamp := time.Unix(wholeSeconds, nanoseconds).UTC().Format(time.RFC3339Nano)
+
+	if fields[1] != "vcan0" {
+		return parsedCANFrame{}, fmt.Errorf("unexpected interface")
+	}
+
+	parts := strings.SplitN(fields[2], "#", 2)
+	if len(parts) != 2 || parts[0] == "" {
+		return parsedCANFrame{}, fmt.Errorf("invalid CAN frame")
+	}
+
+	idText := parts[0]
+	if len(idText) != 3 && len(idText) != 8 {
+		return parsedCANFrame{}, fmt.Errorf("unexpected CAN identifier width")
+	}
+
+	id, err := strconv.ParseUint(idText, 16, 32)
+	if err != nil {
+		return parsedCANFrame{}, fmt.Errorf("invalid CAN identifier: %w", err)
+	}
+
+	frame := parsedCANFrame{
+		timestamp: timestamp,
+		iface:     "vcan0",
+		canID:     uint32(id),
+		extended:  len(idText) == 8,
+	}
+
+	payload := parts[1]
+
+	// Remote frames have no data bytes. candump represents these as #R
+	// or #R followed by the requested DLC.
+	if strings.HasPrefix(payload, "R") {
+		frame.remote = true
+		frame.data = []byte{}
+		dlcText := strings.TrimPrefix(payload, "R")
+		if dlcText != "" {
+			dlc, parseErr := strconv.Atoi(dlcText)
+			if parseErr != nil || dlc < 0 || dlc > 8 {
+				return parsedCANFrame{}, fmt.Errorf("invalid remote-frame DLC")
+			}
+			frame.dlc = dlc
+		}
+		return frame, nil
+	}
+
+	data, err := hex.DecodeString(payload)
+	if err != nil {
+		return parsedCANFrame{}, fmt.Errorf("invalid frame data: %w", err)
+	}
+	if len(data) > 8 {
+		return parsedCANFrame{}, fmt.Errorf("frame exceeds Classical CAN payload size")
+	}
+
+	frame.data = data
+	frame.dlc = len(data)
+	return frame, nil
+}
+
+func interfaceIsUp(name string) bool {
+	if name != "vcan0" {
+		return false
+	}
+
+	output, err := exec.Command("ip", "-o", "link", "show", "dev", "vcan0").CombinedOutput()
+	if err != nil {
+		return false
+	}
+
+	line := string(output)
+	start := strings.Index(line, "<")
+	end := strings.Index(line, ">")
+	if start < 0 || end <= start {
+		return false
+	}
+
+	for _, flag := range strings.Split(line[start+1:end], ",") {
+		if flag == "UP" {
+			return true
+		}
+	}
+	return false
+}
+
+func (m *CaptureManager) start() error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.session != nil {
+		return fmt.Errorf("a capture is already running")
+	}
+
+	if !interfaceIsUp("vcan0") {
+		return fmt.Errorf("vcan0 is not already UP; the capture engine will not configure interfaces")
+	}
+
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+
+	result, err := m.db.Exec(`
+		INSERT INTO captures
+			(started_at, interface, bitrate, mode, description)
+		VALUES (?, 'vcan0', NULL, 'virtual', 'Virtual CAN software test')
+	`, now)
+	if err != nil {
+		return fmt.Errorf("cannot create capture record: %w", err)
+	}
+
+	captureID, err := result.LastInsertId()
+	if err != nil {
+		return fmt.Errorf("cannot read capture ID: %w", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cmd := exec.CommandContext(ctx, "candump", "-L", "vcan0")
+
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		cancel()
+		_, _ = m.db.Exec(
+			`UPDATE captures SET ended_at = ? WHERE id = ?`,
+			time.Now().UTC().Format(time.RFC3339Nano), captureID,
+		)
+		return fmt.Errorf("cannot open candump output: %w", err)
+	}
+
+	if err := cmd.Start(); err != nil {
+		cancel()
+		_, _ = m.db.Exec(`UPDATE captures SET ended_at = ? WHERE id = ?`, time.Now().UTC().Format(time.RFC3339Nano), captureID)
+		return fmt.Errorf("cannot start candump: %w", err)
+	}
+
+	session := &captureSession{
+		id:     captureID,
+		ctx:    ctx,
+		cancel: cancel,
+		done:   make(chan struct{}),
+	}
+
+	m.session = session
+	m.status = CaptureStatus{
+		Running:   true,
+		CaptureID: captureID,
+		Interface: "vcan0",
+		StartedAt: now,
+	}
+
+	go m.runCapture(session, cmd, stdout)
+	return nil
+}
+
+func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdout interface{ Read([]byte) (int, error) }) {
+	defer close(session.done)
+
+	lines := make(chan string, 256)
+	scanErrors := make(chan error, 1)
+	go func() {
+		scanner := bufio.NewScanner(stdout)
+		scanner.Buffer(make([]byte, 4096), 65536)
+		for scanner.Scan() {
+			lines <- scanner.Text()
+		}
+		scanErrors <- scanner.Err()
+		close(lines)
+	}()
+
+	batch := make([]parsedCANFrame, 0, 100)
+	ticker := time.NewTicker(250 * time.Millisecond)
+	defer ticker.Stop()
+
+	flush := func() {
+		if len(batch) == 0 {
+			return
+		}
+
+		tx, err := m.db.Begin()
+		if err != nil {
+			m.setCaptureError(err)
+			return
+		}
+
+		stmt, err := tx.Prepare(`
+			INSERT INTO can_frames
+				(capture_id, timestamp, interface, can_id,
+				 is_extended, is_remote, is_error, dlc, data)
+			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+		`)
+		if err != nil {
+			_ = tx.Rollback()
+			m.setCaptureError(err)
+			return
+		}
+
+		for _, frame := range batch {
+			extended := 0
+			remote := 0
+			if frame.extended {
+				extended = 1
+			}
+			if frame.remote {
+				remote = 1
+			}
+
+			if _, err := stmt.Exec(
+				session.id,
+				frame.timestamp,
+				frame.iface,
+				frame.canID,
+				extended,
+				remote,
+				frame.dlc,
+				frame.data,
+			); err != nil {
+				_ = stmt.Close()
+				_ = tx.Rollback()
+				m.setCaptureError(err)
+				return
+			}
+		}
+
+		_ = stmt.Close()
+
+		// Save the frames and update their capture count atomically.
+		if _, err := tx.Exec(
+			`UPDATE captures SET frame_count = frame_count + ? WHERE id = ?`,
+			len(batch), session.id,
+		); err != nil {
+			_ = tx.Rollback()
+			m.setCaptureError(err)
+			return
+		}
+
+		if err := tx.Commit(); err != nil {
+			m.setCaptureError(err)
+			return
+		}
+
+		m.mu.Lock()
+		m.status.FramesSaved += int64(len(batch))
+		m.mu.Unlock()
+
+		batch = batch[:0]
+	}
+
+	for lines != nil {
+		select {
+		case <-ticker.C:
+			flush()
+		case line, ok := <-lines:
+			if !ok {
+				lines = nil
+				continue
+			}
+			frame, err := parseCandumpLine(line)
+			if err != nil {
+				m.setCaptureError(err)
+				continue
+			}
+			batch = append(batch, frame)
+			m.mu.Lock()
+			m.status.FramesReceived++
+			m.status.LastFrameAt = frame.timestamp
+			m.mu.Unlock()
+			if len(batch) >= 100 {
+				flush()
+			}
+		}
+	}
+	if err := <-scanErrors; err != nil {
+		m.setCaptureError(err)
+	}
+
+	flush()
+	waitErr := cmd.Wait()
+
+	m.mu.Lock()
+	if waitErr != nil && session.ctx.Err() == nil && m.status.Error == "" {
+		m.status.Error = waitErr.Error()
+	}
+	m.status.Running = false
+	m.mu.Unlock()
+
+	_, dbErr := m.db.Exec(
+		`UPDATE captures SET ended_at = ?, frame_count = ? WHERE id = ?`,
+		time.Now().UTC().Format(time.RFC3339Nano),
+		m.getStatus().FramesSaved,
+		session.id,
+	)
+	if dbErr != nil {
+		log.Printf("Could not finalise capture %d: %v", session.id, dbErr)
+	}
+
+	m.mu.Lock()
+	if m.session == session {
+		m.session = nil
+	}
+	m.mu.Unlock()
+}
+
+func (m *CaptureManager) setCaptureError(err error) {
+	if err == nil {
+		return
+	}
+	m.mu.Lock()
+	m.status.Error = err.Error()
+	m.mu.Unlock()
+	log.Printf("CAN capture: %v", err)
+}
+
+func (m *CaptureManager) stop() error {
+	m.mu.Lock()
+	session := m.session
+	m.mu.Unlock()
+
+	if session == nil {
+		return fmt.Errorf("no capture is running")
+	}
+
+	session.cancel()
+
+	select {
+	case <-session.done:
+		return nil
+	case <-time.After(5 * time.Second):
+		return fmt.Errorf("capture process did not stop within five seconds")
+	}
+}
+
+func (m *CaptureManager) handleCaptureStatus(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
+		return
+	}
+	writeJSON(w, http.StatusOK, m.getStatus())
+}
+
+func (m *CaptureManager) handleCaptureStart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, 1024)
+	var request captureStartRequest
+	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON request"})
+		return
+	}
+
+	if request.Interface != "vcan0" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Only vcan0 capture is enabled in this development stage"})
+		return
+	}
+
+	if err := m.start(); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, m.getStatus())
+}
+
+func (m *CaptureManager) handleCaptureStop(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+
+	if err := m.stop(); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+
+	writeJSON(w, http.StatusOK, m.getStatus())
+}
+
+func (m *CaptureManager) handleRecentFrames(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
+		return
+	}
+
+	rows, err := m.db.Query(`
+		SELECT id, timestamp, interface, can_id, is_extended,
+		       is_remote, is_error, dlc, data
+		FROM can_frames
+		ORDER BY id DESC
+		LIMIT 50
+	`)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Database query failed"})
+		return
+	}
+	defer rows.Close()
+
+	frames := make([]CapturedFrame, 0)
+	for rows.Next() {
+		var frame CapturedFrame
+		var extended, remote, errorFrame int
+		var data []byte
+
+		if err := rows.Scan(
+			&frame.ID, &frame.Timestamp, &frame.Interface,
+			&frame.CANID, &extended, &remote, &errorFrame,
+			&frame.DLC, &data,
+		); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not read frame"})
+			return
+		}
+
+		frame.Extended = extended != 0
+		frame.Remote = remote != 0
+		frame.Error = errorFrame != 0
+		frame.Data = strings.ToUpper(hex.EncodeToString(data))
+		if frame.Extended {
+			frame.CANIDHex = fmt.Sprintf("%08X", frame.CANID)
+		} else {
+			frame.CANIDHex = fmt.Sprintf("%03X", frame.CANID)
+		}
+		frames = append(frames, frame)
+	}
+
+	writeJSON(w, http.StatusOK, map[string]interface{}{"frames": frames})
+}

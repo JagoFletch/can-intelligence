@@ -1,0 +1,1035 @@
+package main
+
+import (
+	"context"
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net/http"
+	"os"
+	"os/exec"
+	"strconv"
+	"strings"
+	"time"
+
+	_ "github.com/mattn/go-sqlite3"
+)
+
+const (
+	listenAddress = "0.0.0.0:8090"
+	defaultDB     = "/var/lib/can-intelligence/can-intelligence.db"
+)
+
+type App struct {
+	db      *sql.DB
+	capture *CaptureManager
+}
+
+type Status struct {
+	AdapterConnected bool   `json:"adapter_connected"`
+	AdapterName      string `json:"adapter_name"`
+	InterfaceExists  bool   `json:"interface_exists"`
+	InterfaceState   string `json:"interface_state"`
+	InterfaceDetails string `json:"interface_details"`
+	CaptureStatus    string `json:"capture_status"`
+	DatabaseFrames   int64  `json:"database_frames"`
+	DatabaseCaptures int64  `json:"database_captures"`
+	DatabaseSignals  int64  `json:"database_signals"`
+	DatabaseMessages int64  `json:"database_messages"`
+	ServerTime       string `json:"server_time"`
+}
+
+func main() {
+	dbPath := os.Getenv("CAN_INTELLIGENCE_DB")
+	if dbPath == "" {
+		dbPath = defaultDB
+	}
+
+	if err := os.MkdirAll("/var/lib/can-intelligence", 0750); err != nil {
+		log.Fatalf("Cannot create database directory: %v", err)
+	}
+
+	db, err := sql.Open("sqlite3", dbPath+"?_journal_mode=WAL&_busy_timeout=5000&_foreign_keys=on")
+	if err != nil {
+		log.Fatalf("Cannot open database: %v", err)
+	}
+	defer db.Close()
+
+	db.SetMaxOpenConns(1)
+
+	if err := initialiseDatabase(db); err != nil {
+		log.Fatalf("Cannot initialise database: %v", err)
+	}
+
+	captureManager := NewCaptureManager(db)
+	app := &App{db: db, capture: captureManager}
+
+	mux := http.NewServeMux()
+	mux.HandleFunc("/", app.handleHome)
+	mux.HandleFunc("/api/health", app.handleHealth)
+	mux.HandleFunc("/api/status", app.handleStatus)
+	mux.HandleFunc("/api/can/status", app.handleCANStatus)
+	mux.HandleFunc("/api/can/configure", app.handleCANConfigure)
+	mux.HandleFunc("/api/can/start", app.handleCANStart)
+	mux.HandleFunc("/api/can/stop", app.handleCANStop)
+	mux.HandleFunc("/api/capture/status", app.capture.handleCaptureStatus)
+	mux.HandleFunc("/api/capture/start", app.capture.handleCaptureStart)
+	mux.HandleFunc("/api/capture/stop", app.capture.handleCaptureStop)
+	mux.HandleFunc("/api/capture/frames", app.capture.handleRecentFrames)
+
+	server := &http.Server{
+		Addr:              listenAddress,
+		Handler:           mux,
+		ReadHeaderTimeout: 5 * time.Second,
+	}
+
+	log.Printf("CAN Intelligence starting")
+	log.Printf("Database: %s", dbPath)
+	log.Printf("Web interface: http://0.0.0.0:8090")
+
+	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
+		log.Fatalf("Web server failed: %v", err)
+	}
+}
+
+func initialiseDatabase(db *sql.DB) error {
+	schema := `
+	CREATE TABLE IF NOT EXISTS captures (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		started_at TEXT NOT NULL,
+		ended_at TEXT,
+		interface TEXT NOT NULL,
+		bitrate INTEGER,
+		mode TEXT NOT NULL DEFAULT 'listen-only',
+		description TEXT,
+		frame_count INTEGER NOT NULL DEFAULT 0
+	);
+
+	CREATE TABLE IF NOT EXISTS can_frames (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		capture_id INTEGER,
+		timestamp TEXT NOT NULL,
+		interface TEXT NOT NULL,
+		can_id INTEGER NOT NULL,
+		is_extended INTEGER NOT NULL DEFAULT 0,
+		is_remote INTEGER NOT NULL DEFAULT 0,
+		is_error INTEGER NOT NULL DEFAULT 0,
+		dlc INTEGER NOT NULL,
+		data BLOB NOT NULL,
+		FOREIGN KEY(capture_id) REFERENCES captures(id)
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_frames_capture
+	ON can_frames(capture_id);
+
+	CREATE INDEX IF NOT EXISTS idx_frames_canid
+	ON can_frames(can_id);
+
+	CREATE INDEX IF NOT EXISTS idx_frames_timestamp
+	ON can_frames(timestamp);
+
+	CREATE TABLE IF NOT EXISTS networks (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		name TEXT NOT NULL,
+		interface TEXT,
+		bitrate INTEGER,
+		description TEXT,
+		created_at TEXT NOT NULL
+	);
+
+	CREATE TABLE IF NOT EXISTS can_messages (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		network_id INTEGER,
+		can_id INTEGER NOT NULL,
+		first_seen TEXT,
+		last_seen TEXT,
+		total_frames INTEGER NOT NULL DEFAULT 0,
+		average_frequency REAL,
+		description TEXT,
+		confidence REAL NOT NULL DEFAULT 0,
+		UNIQUE(network_id, can_id),
+		FOREIGN KEY(network_id) REFERENCES networks(id)
+	);
+
+	CREATE TABLE IF NOT EXISTS signals (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		message_id INTEGER NOT NULL,
+		name TEXT,
+		start_bit INTEGER NOT NULL,
+		bit_length INTEGER NOT NULL,
+		byte_order TEXT,
+		signed INTEGER NOT NULL DEFAULT 0,
+		scale REAL NOT NULL DEFAULT 1,
+		offset REAL NOT NULL DEFAULT 0,
+		unit TEXT,
+		minimum REAL,
+		maximum REAL,
+		confidence REAL NOT NULL DEFAULT 0,
+		FOREIGN KEY(message_id) REFERENCES can_messages(id)
+	);
+
+	CREATE TABLE IF NOT EXISTS interpretations (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		entity_type TEXT NOT NULL,
+		entity_id INTEGER NOT NULL,
+		interpretation TEXT NOT NULL,
+		category TEXT,
+		confidence REAL NOT NULL DEFAULT 0,
+		evidence TEXT,
+		created_at TEXT NOT NULL,
+		supersedes_id INTEGER,
+		FOREIGN KEY(supersedes_id) REFERENCES interpretations(id)
+	);
+
+	CREATE TABLE IF NOT EXISTS observations (
+		id INTEGER PRIMARY KEY AUTOINCREMENT,
+		message_id INTEGER,
+		signal_id INTEGER,
+		observed_at TEXT NOT NULL,
+		observation_type TEXT NOT NULL,
+		value TEXT,
+		context TEXT,
+		FOREIGN KEY(message_id) REFERENCES can_messages(id),
+		FOREIGN KEY(signal_id) REFERENCES signals(id)
+	);
+
+	CREATE TABLE IF NOT EXISTS schema_version (
+		version INTEGER PRIMARY KEY,
+		applied_at TEXT NOT NULL
+	);
+
+	INSERT OR IGNORE INTO schema_version(version, applied_at)
+	VALUES (1, datetime('now'));
+	`
+
+	_, err := db.Exec(schema)
+	return err
+}
+
+func (a *App) handleHome(w http.ResponseWriter, r *http.Request) {
+	if r.URL.Path != "/" {
+		http.NotFound(w, r)
+		return
+	}
+
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	fmt.Fprint(w, pageHTML)
+}
+
+func (a *App) handleHealth(w http.ResponseWriter, r *http.Request) {
+	writeJSON(w, http.StatusOK, map[string]interface{}{
+		"status": "ok",
+		"time":   time.Now().Format(time.RFC3339),
+	})
+}
+
+func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+
+	status := Status{
+		AdapterName:   "CANable V2 (gs_usb)",
+		CaptureStatus: "Not running",
+		ServerTime:    time.Now().Format(time.RFC3339),
+	}
+
+	usbOutput := commandOutput(ctx, "lsusb")
+	status.AdapterConnected = strings.Contains(usbOutput, "1d50:606f")
+
+	_, statErr := os.Stat("/sys/class/net/can0")
+	status.InterfaceExists = statErr == nil
+
+	if status.InterfaceExists {
+		if data, err := os.ReadFile("/sys/class/net/can0/operstate"); err == nil {
+			status.InterfaceState = strings.TrimSpace(string(data))
+		}
+		status.InterfaceDetails = commandOutput(ctx, "ip", "-details", "link", "show", "can0")
+	} else {
+		status.InterfaceState = "Not present"
+	}
+
+	counts := []struct {
+		query string
+		dest  *int64
+	}{
+		{"SELECT COUNT(*) FROM can_frames", &status.DatabaseFrames},
+		{"SELECT COUNT(*) FROM captures", &status.DatabaseCaptures},
+		{"SELECT COUNT(*) FROM signals", &status.DatabaseSignals},
+		{"SELECT COUNT(*) FROM can_messages", &status.DatabaseMessages},
+	}
+
+	for _, item := range counts {
+		if err := a.db.QueryRow(item.query).Scan(item.dest); err != nil {
+			log.Printf("Database status query failed: %v", err)
+		}
+	}
+
+	writeJSON(w, http.StatusOK, status)
+}
+
+func commandOutput(ctx context.Context, name string, args ...string) string {
+	cmd := exec.CommandContext(ctx, name, args...)
+	output, err := cmd.Output()
+	if err != nil {
+		return ""
+	}
+	return strings.TrimSpace(string(output))
+}
+
+func writeJSON(w http.ResponseWriter, status int, value interface{}) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(value); err != nil {
+		log.Printf("JSON response error: %v", err)
+	}
+}
+
+// Kept for the next development stage, when capture configuration is added.
+func parseInteger(value string) int {
+	n, _ := strconv.Atoi(value)
+	return n
+}
+
+const pageHTML = `<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#101820">
+<title>CAN Intelligence</title>
+<style>
+:root {
+  color-scheme: dark;
+  --bg:#101820; --panel:#192630; --panel2:#202f3a;
+  --line:#30434f; --text:#edf3f6; --muted:#9babb5;
+  --accent:#55c5ad; --blue:#77b9e8; --orange:#e5b46b;
+  --red:#e17b7b;
+}
+* { box-sizing:border-box }
+body {
+  margin:0; background:var(--bg); color:var(--text);
+  font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+  font-size:14px;
+}
+header {
+  padding:19px 22px; border-bottom:1px solid var(--line);
+  display:flex; align-items:center; justify-content:space-between;
+  gap:15px; background:#131f28; position:sticky; top:0; z-index:5;
+}
+.brand { display:flex; align-items:center; gap:12px }
+.logo {
+  width:39px;height:39px;border-radius:11px;background:#244b4b;
+  display:grid;place-items:center;color:var(--accent);font-size:21px;
+}
+h1 {font-size:18px;margin:0;font-weight:680;letter-spacing:.2px}
+.subtitle {color:var(--muted);font-size:12px;margin-top:3px}
+.header-status {color:var(--muted);font-size:12px;text-align:right}
+main {max-width:1100px;margin:auto;padding:25px 20px 50px}
+.eyebrow {font-size:11px;letter-spacing:1.5px;color:var(--accent);font-weight:700}
+h2 {font-size:23px;margin:7px 0 5px}
+.intro {color:var(--muted);margin:0 0 23px;line-height:1.5}
+.section-title {
+  font-size:13px;letter-spacing:.7px;text-transform:uppercase;
+  color:var(--muted);margin:25px 0 12px;font-weight:700;
+}
+.grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
+.card {
+  background:var(--panel);border:1px solid var(--line);
+  border-radius:12px;padding:16px;min-width:0;
+}
+.metric-label {font-size:11px;color:var(--muted);letter-spacing:.6px;text-transform:uppercase}
+.metric-value {font-size:23px;font-weight:700;margin-top:9px;overflow-wrap:anywhere}
+.metric-note {font-size:12px;color:var(--muted);margin-top:5px}
+.dot {display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:7px}
+.dot.good {background:var(--accent);box-shadow:0 0 9px #55c5ad55}
+.dot.warn {background:var(--orange)}
+.dot.bad {background:var(--red)}
+.panel {
+  background:var(--panel);border:1px solid var(--line);
+  border-radius:12px;overflow:hidden;margin-top:12px;
+}
+.panel-head {
+  padding:15px 17px;border-bottom:1px solid var(--line);
+  display:flex;justify-content:space-between;align-items:center;gap:10px;
+}
+.panel-head strong {font-size:14px}
+.panel-body {padding:17px}
+.status-row {
+  display:flex;justify-content:space-between;gap:15px;
+  padding:11px 0;border-bottom:1px solid #30434f88;
+}
+.status-row:last-child {border:0}
+.status-row span:first-child {color:var(--muted)}
+.status-row span:last-child {text-align:right;overflow-wrap:anywhere}
+nav {
+  display:flex;gap:7px;overflow-x:auto;padding:13px 20px;
+  background:#131f28;border-bottom:1px solid var(--line);
+}
+nav button {
+  border:1px solid transparent;background:transparent;color:var(--muted);
+  border-radius:8px;padding:9px 12px;white-space:nowrap;font:inherit;
+}
+nav button.active {background:#24413f;color:var(--accent);border-color:#35625c}
+button {cursor:pointer}
+.notice {
+  border:1px solid #66553b;background:#332c22;color:#e9c895;
+  border-radius:10px;padding:13px 15px;line-height:1.5;margin-top:15px;
+}
+.placeholder {
+  padding:25px;text-align:center;color:var(--muted);
+  border:1px dashed var(--line);border-radius:10px;line-height:1.6;
+}
+.placeholder strong {display:block;color:var(--text);margin-bottom:5px}
+pre {
+  white-space:pre-wrap;overflow-wrap:anywhere;color:#b8d1d9;
+  font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;
+  background:#111c24;padding:13px;border-radius:8px;max-height:220px;overflow:auto;
+}
+footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
+@media(max-width:700px) {
+  header {padding:14px 16px}
+  main {padding:20px 14px 40px}
+  nav {padding:10px 12px}
+  .grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
+  .card {padding:13px}
+  .metric-value {font-size:21px}
+  h2 {font-size:21px}
+}
+@media(max-width:360px) {.grid {grid-template-columns:1fr 1fr}}
+
+.control-grid {
+  display:grid;
+  grid-template-columns:repeat(3,minmax(0,1fr));
+  gap:10px;
+  margin-top:16px;
+}
+
+.action-button {
+  border:1px solid var(--line);
+  background:var(--panel2);
+  color:var(--text);
+  border-radius:9px;
+  padding:13px 12px;
+  font:inherit;
+  font-weight:650;
+  min-height:46px;
+}
+
+.action-button.primary {
+  background:#244b4b;
+  border-color:#35625c;
+  color:var(--accent);
+}
+
+.action-button.danger {
+  border-color:#704747;
+  background:#392727;
+  color:#efaaaa;
+}
+
+.action-button:disabled {
+  opacity:.35;
+  cursor:not-allowed;
+}
+
+.control-message {
+  margin-top:14px;
+  padding:12px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  color:var(--muted);
+  line-height:1.5;
+  overflow-wrap:anywhere;
+}
+
+.control-message.success {
+  border-color:#35625c;
+  color:var(--accent);
+}
+
+.control-message.error {
+  border-color:#704747;
+  color:#efaaaa;
+}
+
+@media(max-width:600px) {
+  .control-grid {
+    grid-template-columns:1fr;
+  }
+}
+
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">
+    <div class="logo">⌁</div>
+    <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
+  </div>
+  <div class="header-status"><span class="dot good"></span>LOCAL SYSTEM<br><span id="clock">Connecting…</span></div>
+</header>
+<nav>
+  <button class="active" data-view="dashboard">Overview</button>
+  <button data-view="monitor">Live monitor</button>
+  <button data-view="database">Database</button>
+  <button data-view="discoveries">Discoveries</button>
+  <button data-view="hardware">Hardware</button>
+</nav>
+<main>
+  <section id="dashboard">
+    <div class="eyebrow">SYSTEM OVERVIEW</div>
+    <h2>CAN intelligence dashboard</h2>
+    <p class="intro">A continuously developing record of the Transit’s CAN networks, messages, signals and behaviour.</p>
+    <div class="grid">
+      <div class="card"><div class="metric-label">USB adapter</div><div class="metric-value" id="adapter">Checking</div><div class="metric-note" id="adapter-note">CANable V2</div></div>
+      <div class="card"><div class="metric-label">CAN interface</div><div class="metric-value" id="interface">Checking</div><div class="metric-note" id="interface-note">can0</div></div>
+      <div class="card"><div class="metric-label">Recorded frames</div><div class="metric-value" id="frames">—</div><div class="metric-note">Permanent database</div></div>
+      <div class="card"><div class="metric-label">Discovered signals</div><div class="metric-value" id="signals">—</div><div class="metric-note">Identified candidates</div></div>
+    </div>
+    <div class="section-title">Hardware and recording</div>
+    <div class="panel">
+      <div class="panel-head"><strong>System status</strong><span id="refresh-state" class="metric-note">Refreshing automatically</span></div>
+      <div class="panel-body">
+        <div class="status-row"><span>USB adapter</span><span id="usb-detail">—</span></div>
+        <div class="status-row"><span>Linux interface</span><span id="can-detail">—</span></div>
+        <div class="status-row"><span>Capture engine</span><span>Not yet implemented</span></div>
+        <div class="status-row"><span>Database captures</span><span id="captures">—</span></div>
+        <div class="status-row"><span>Known CAN IDs</span><span id="messages">—</span></div>
+      </div>
+    </div>
+    <div class="notice">Passive monitoring only at this stage. No CAN frames are being transmitted and no vehicle settings are being changed.</div>
+  </section>
+
+  <section id="monitor" hidden>
+    <div class="eyebrow">OBSERVATION</div>
+    <h2>Live CAN monitor</h2>
+    <p class="intro">Capture and inspect CAN frames using the isolated virtual CAN interface.</p>
+
+    <div class="notice">
+      <strong>Virtual test mode · vcan0</strong><br>
+      This screen currently captures software-generated test frames only.
+      It does not start or configure the physical vehicle interface.
+      No CAN messages are transmitted by the capture application.
+    </div>
+
+    <div class="grid" style="margin-top:15px">
+      <div class="card">
+        <div class="metric-label">Capture status</div>
+        <div class="metric-value" id="capture-state">Stopped</div>
+        <div class="metric-note" id="capture-interface">Interface: None</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Frames received</div>
+        <div class="metric-value" id="capture-received">0</div>
+        <div class="metric-note">Read from vcan0</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Frames saved</div>
+        <div class="metric-value" id="capture-saved">0</div>
+        <div class="metric-note">Written to SQLite</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Last frame</div>
+        <div class="metric-value" id="capture-last" style="font-size:15px">—</div>
+        <div class="metric-note" id="capture-started">Not started</div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Virtual capture controls</strong>
+        <span class="metric-note">vcan0 only</span>
+      </div>
+      <div class="panel-body">
+        <div class="control-grid">
+          <button type="button" class="action-button primary"
+            id="capture-start-button"
+            onclick="startVirtualCapture()">
+            Start virtual capture
+          </button>
+          <button type="button" class="action-button danger"
+            id="capture-stop-button"
+            onclick="stopVirtualCapture()"
+            disabled>
+            Stop capture
+          </button>
+          <button type="button" class="action-button"
+            id="capture-pause-button"
+            onclick="toggleCapturePause()">
+            Pause display
+          </button>
+        </div>
+        <div id="capture-control-message" class="control-message"
+          role="status" aria-live="polite">
+          Ready to capture software test frames.
+        </div>
+      </div>
+    </div>
+
+    <div class="section-title">Frame stream</div>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Recent CAN frames</strong>
+        <span class="metric-note" id="capture-frame-count">0 displayed</span>
+      </div>
+      <div class="panel-body">
+        <label for="capture-filter" class="metric-label">Filter by CAN ID</label>
+        <input id="capture-filter" type="text"
+          placeholder="e.g. 123 or 18FF50E5"
+          autocomplete="off"
+          style="width:100%;box-sizing:border-box;margin-top:7px;padding:11px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit"
+          oninput="refreshCaptureFrames()">
+
+        <div style="overflow-x:auto;margin-top:15px">
+          <table style="width:100%;border-collapse:collapse;text-align:left;font-size:12px">
+            <thead>
+              <tr>
+                <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Time</th>
+                <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Interface</th>
+                <th style="padding:10px 8px;border-bottom:1px solid var(--line)">CAN ID</th>
+                <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Format</th>
+                <th style="padding:10px 8px;border-bottom:1px solid var(--line)">DLC</th>
+                <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Data</th>
+              </tr>
+            </thead>
+            <tbody id="capture-frame-rows">
+              <tr>
+                <td colspan="6" style="padding:18px 8px;color:var(--muted)">
+                  No captured frames yet.
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <div class="metric-note" style="margin-top:12px">
+          The table shows the latest 50 stored frames. Newest frames appear first.
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section id="database" hidden>
+    <div class="eyebrow">PERSISTENT RECORD</div><h2>Message database</h2>
+    <p class="intro">Raw observations will be retained independently of changing interpretations.</p>
+    <div class="grid">
+      <div class="card"><div class="metric-label">Frames</div><div class="metric-value" id="db-frames">0</div></div>
+      <div class="card"><div class="metric-label">Captures</div><div class="metric-value" id="db-captures">0</div></div>
+      <div class="card"><div class="metric-label">CAN IDs</div><div class="metric-value" id="db-messages">0</div></div>
+      <div class="card"><div class="metric-label">Signals</div><div class="metric-value" id="db-signals">0</div></div>
+    </div>
+    <div class="notice">The database schema is in place. Capture records and observations will appear here as the recording and analysis stages are implemented.</div>
+  </section>
+
+  <section id="discoveries" hidden>
+    <div class="eyebrow">LEARNING SYSTEM</div><h2>Discoveries and interpretations</h2>
+    <p class="intro">Evidence-based descriptions of what messages and signals may represent.</p>
+    <div class="placeholder"><strong>No discoveries yet</strong>The analysis engine will identify changing bits, recurring patterns, candidate signals and correlations as evidence accumulates.</div>
+    <div class="section-title">Interpretation principles</div>
+    <div class="panel"><div class="panel-body">
+      <div class="status-row"><span>Raw evidence</span><span>Retained</span></div>
+      <div class="status-row"><span>Confidence history</span><span>Planned</span></div>
+      <div class="status-row"><span>Previous interpretations</span><span>Preserved</span></div>
+      <div class="status-row"><span>Observation duration</span><span>Tracked</span></div>
+    </div></div>
+  </section>
+
+  <section id="hardware" hidden>
+    <div class="eyebrow">CONNECTIONS</div><h2>Hardware and configuration</h2>
+    <p class="intro">The physical adapter and Linux network interface detected by the Raspberry Pi.</p>
+    <div class="panel"><div class="panel-head"><strong>CANable USB adapter</strong></div><div class="panel-body">
+      <div class="status-row"><span>USB identity</span><span>1d50:606f</span></div>
+      <div class="status-row"><span>Adapter detection</span><span id="hardware-adapter">—</span></div>
+      <div class="status-row"><span>Linux interface</span><span id="hardware-interface">—</span></div>
+      <div class="status-row"><span>Interface state</span><span id="hardware-state">—</span></div>
+      <pre id="interface-details">Waiting for hardware information…</pre>
+    </div></div>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>CAN interface control</strong>
+        <span class="metric-note">Receive-only operation</span>
+      </div>
+      <div class="panel-body">
+
+        <div class="status-row">
+          <span>CAN bitrate</span>
+          <span id="can-bitrate-status">Not configured</span>
+        </div>
+
+        <div class="status-row">
+          <span>Listen-only protection</span>
+          <span id="can-mode-status">Not verified</span>
+        </div>
+
+        <div class="status-row">
+          <span>Interface running</span>
+          <span id="can-running-status">Stopped</span>
+        </div>
+
+        <div class="control-grid">
+          <button type="button" class="action-button primary"
+            id="can-configure-button"
+            onclick="configureCAN()">
+            Configure HS-CAN
+          </button>
+
+          <button type="button" class="action-button primary"
+            id="can-start-button"
+            onclick="startCAN()"
+            disabled>
+            Start listening
+          </button>
+
+          <button type="button" class="action-button danger"
+            id="can-stop-button"
+            onclick="stopCAN()"
+            disabled>
+            Stop listening
+          </button>
+        </div>
+
+        <div id="can-control-message" class="control-message"
+          role="status" aria-live="polite">
+          Checking CAN interface controls…
+        </div>
+
+      </div>
+    </div>
+
+    <div class="notice">
+      HS-CAN is configured for 500 kbit/s. Configuration enables
+      listen-only mode but does not start the interface.
+      Only start listening when the CANable is connected to the
+      confirmed HS-CAN connections on the vehicle (OBD pins 6 and 14).
+      No CAN messages will be transmitted.
+    </div>
+  </section>
+  <footer>CAN Intelligence · Local vehicle research system · <span id="updated">Waiting for first update</span></footer>
+</main>
+<script>
+const $ = id => document.getElementById(id);
+
+function setText(id, value) {
+  const element = $(id);
+  if (element) element.textContent = value;
+}
+
+async function refresh() {
+  try {
+    const response = await fetch('/api/status', {cache:'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const s = await response.json();
+
+    setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
+    setText('adapter-note', s.adapter_connected ? 'CANable V2 · gs_usb' : 'USB adapter not detected');
+    setText('interface', s.interface_exists ? s.interface_state.toUpperCase() : 'Missing');
+    setText('interface-note', s.interface_exists ? 'Linux interface can0' : 'can0 not present');
+    setText('frames', s.database_frames.toLocaleString());
+    setText('signals', s.database_signals.toLocaleString());
+    setText('captures', s.database_captures.toLocaleString());
+    setText('messages', s.database_messages.toLocaleString());
+    setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
+    setText('can-detail', s.interface_exists ? s.interface_state : 'Not present');
+    setText('db-frames', s.database_frames.toLocaleString());
+    setText('db-captures', s.database_captures.toLocaleString());
+    setText('db-messages', s.database_messages.toLocaleString());
+    setText('db-signals', s.database_signals.toLocaleString());
+    setText('hardware-adapter', s.adapter_connected ? 'Connected' : 'Not detected');
+    setText('hardware-interface', s.interface_exists ? 'can0 present' : 'Not present');
+    setText('hardware-state', s.interface_state || 'Unknown');
+    setText('interface-details', s.interface_details || 'No interface details available');
+    setText('clock', new Date(s.server_time).toLocaleTimeString());
+    setText('updated', 'Updated ' + new Date(s.server_time).toLocaleTimeString());
+    setText('refresh-state', 'Live · refreshes every 3 seconds');
+  } catch (error) {
+    setText('refresh-state', 'Connection lost');
+    setText('clock', 'Offline');
+  }
+}
+
+function setCANMessage(message, type = '') {
+  const element = $('can-control-message');
+  element.textContent = message;
+  element.className = 'control-message' + (type ? ' ' + type : '');
+}
+
+async function refreshCAN() {
+  try {
+    const response = await fetch('/api/can/status', {cache:'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+
+    const s = await response.json();
+    const adapterReady = s.adapter_connected && s.interface_exists;
+    const running = s.interface_up === true;
+    const protectedMode = s.listen_only === true;
+
+    setText('hardware-adapter', s.adapter_connected ? 'Connected' : 'Not detected');
+    setText('hardware-interface', s.interface_exists ? 'can0 present' : 'Not present');
+    setText('can-bitrate-status', protectedMode ? '500 kbit/s' : 'Not configured');
+    setText('can-mode-status', protectedMode ? 'Verified · listen-only' : 'Not verified');
+    setText('can-running-status', running ? 'Running' : 'Stopped');
+
+    $('can-configure-button').disabled = !adapterReady || running;
+    $('can-start-button').disabled = !adapterReady || running || !protectedMode;
+    $('can-stop-button').disabled = !s.interface_exists || !running;
+
+    if (!adapterReady) {
+      setCANMessage('CANable adapter or can0 interface is not available.');
+    } else if (running && protectedMode) {
+      setCANMessage('CAN interface is running in verified listen-only mode.', 'success');
+    } else if (protectedMode) {
+      setCANMessage('Configured for 500 kbit/s in listen-only mode. Interface is stopped.', 'success');
+    } else {
+      setCANMessage('Interface detected. Configure HS-CAN before starting.');
+    }
+  } catch (error) {
+    setCANMessage('Unable to read CAN status: ' + error.message, 'error');
+    $('can-configure-button').disabled = true;
+    $('can-start-button').disabled = true;
+    $('can-stop-button').disabled = true;
+  }
+}
+
+async function performCANAction(path, payload) {
+  const buttons = [
+    'can-configure-button',
+    'can-start-button',
+    'can-stop-button'
+  ];
+
+  buttons.forEach(id => $(id).disabled = true);
+  setCANMessage('Sending request…');
+
+  try {
+    const options = {method:'POST', cache:'no-store'};
+
+    if (payload !== undefined) {
+      options.headers = {'Content-Type':'application/json'};
+      options.body = JSON.stringify(payload);
+    }
+
+    const response = await fetch(path, options);
+    const result = await response.json();
+
+    if (!response.ok) throw new Error(result.error || 'Request failed');
+
+    setCANMessage(result.message || 'Operation completed successfully.', 'success');
+    await refreshCAN();
+  } catch (error) {
+    setCANMessage('Operation failed: ' + error.message, 'error');
+    await refreshCAN();
+  }
+}
+
+function configureCAN() {
+  performCANAction('/api/can/configure', {bitrate:500000});
+}
+
+function startCAN() {
+  performCANAction('/api/can/start');
+}
+
+function stopCAN() {
+  performCANAction('/api/can/stop');
+}
+
+/* Virtual capture monitor */
+
+let captureDisplayPaused = false;
+let captureFramesRequestRunning = false;
+
+function setCaptureMessage(message, type = '') {
+  const element = $('capture-control-message');
+  element.textContent = message;
+  element.className = 'control-message' + (type ? ' ' + type : '');
+}
+
+async function refreshCapture() {
+  try {
+    const response = await fetch('/api/capture/status', {cache:'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+
+    const s = await response.json();
+
+    setText('capture-state', s.running ? 'Running' : 'Stopped');
+    setText('capture-interface', 'Interface: ' + (s.interface || 'None'));
+    setText('capture-received', Number(s.frames_received || 0).toLocaleString());
+    setText('capture-saved', Number(s.frames_saved || 0).toLocaleString());
+
+    setText(
+      'capture-last',
+      s.last_frame_at ? new Date(s.last_frame_at).toLocaleTimeString() : '—'
+    );
+
+    setText(
+      'capture-started',
+      s.started_at ? 'Started ' + new Date(s.started_at).toLocaleTimeString() : 'Not started'
+    );
+
+    $('capture-start-button').disabled = s.running;
+    $('capture-stop-button').disabled = !s.running;
+
+    if (s.error) {
+      setCaptureMessage('Capture error: ' + s.error, 'error');
+    } else if (s.running) {
+      setCaptureMessage('Capturing software test frames from vcan0.', 'success');
+    } else if (!s.capture_id) {
+      setCaptureMessage('Ready to capture software test frames.');
+    } else {
+      setCaptureMessage('Capture stopped. Stored frames remain in the database.', 'success');
+    }
+
+    if (!captureDisplayPaused) {
+      await refreshCaptureFrames();
+    }
+  } catch (error) {
+    setCaptureMessage('Unable to read capture status: ' + error.message, 'error');
+  }
+}
+
+async function refreshCaptureFrames() {
+  if (captureDisplayPaused || captureFramesRequestRunning) return;
+
+  captureFramesRequestRunning = true;
+
+  try {
+    const response = await fetch('/api/capture/frames', {cache:'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+
+    const result = await response.json();
+    const frames = result.frames || [];
+    const filter = $('capture-filter').value.trim().toUpperCase();
+
+    const visibleFrames = frames.filter(frame => {
+      return !filter || frame.can_id_hex.toUpperCase().includes(filter);
+    });
+
+    const tbody = $('capture-frame-rows');
+    tbody.replaceChildren();
+
+    if (visibleFrames.length === 0) {
+      const row = document.createElement('tr');
+      const cell = document.createElement('td');
+      cell.colSpan = 6;
+      cell.style.padding = '18px 8px';
+      cell.style.color = 'var(--muted)';
+      cell.textContent = frames.length ? 'No frames match this CAN ID filter.' : 'No captured frames yet.';
+      row.appendChild(cell);
+      tbody.appendChild(row);
+    } else {
+      visibleFrames.forEach(frame => {
+        const row = document.createElement('tr');
+
+        const values = [
+          new Date(frame.timestamp).toLocaleTimeString(),
+          frame.interface,
+          frame.can_id_hex,
+          frame.extended ? '29-bit' : '11-bit',
+          String(frame.dlc),
+          frame.remote ? 'Remote frame' : (frame.error ? 'Error frame' : frame.data)
+        ];
+
+        values.forEach(value => {
+          const cell = document.createElement('td');
+          cell.style.padding = '10px 8px';
+          cell.style.borderBottom = '1px solid var(--line)';
+          cell.style.whiteSpace = 'nowrap';
+          cell.textContent = value;
+          row.appendChild(cell);
+        });
+
+        tbody.appendChild(row);
+      });
+    }
+
+    setText(
+      'capture-frame-count',
+      visibleFrames.length + ' displayed' + (filter ? ' · filtered' : '')
+    );
+  } catch (error) {
+    setCaptureMessage('Unable to load captured frames: ' + error.message, 'error');
+  } finally {
+    captureFramesRequestRunning = false;
+  }
+}
+
+async function performCaptureAction(path, payload) {
+  $('capture-start-button').disabled = true;
+  $('capture-stop-button').disabled = true;
+
+  setCaptureMessage('Sending capture request…');
+
+  try {
+    const options = {method:'POST', cache:'no-store'};
+
+    if (payload !== undefined) {
+      options.headers = {'Content-Type':'application/json'};
+      options.body = JSON.stringify(payload);
+    }
+
+    const response = await fetch(path, options);
+    const result = await response.json();
+
+    if (!response.ok) throw new Error(result.error || 'Request failed');
+
+    setCaptureMessage('Capture control request completed.', 'success');
+    await refreshCapture();
+  } catch (error) {
+    setCaptureMessage('Capture operation failed: ' + error.message, 'error');
+    await refreshCapture();
+  }
+}
+
+function startVirtualCapture() {
+  performCaptureAction('/api/capture/start', {interface:'vcan0'});
+}
+
+function stopVirtualCapture() {
+  performCaptureAction('/api/capture/stop');
+}
+
+function toggleCapturePause() {
+  captureDisplayPaused = !captureDisplayPaused;
+
+  $('capture-pause-button').textContent =
+    captureDisplayPaused ? 'Resume display' : 'Pause display';
+
+  if (captureDisplayPaused) {
+    setCaptureMessage('Display paused. Background capture continues.', 'success');
+  } else {
+    setCaptureMessage('Display resumed. Refreshing stored frames.', 'success');
+    refreshCaptureFrames();
+  }
+}
+
+/* Dashboard navigation */
+
+document.querySelectorAll('nav button').forEach(button => {
+  button.addEventListener('click', () => {
+    document.querySelectorAll('nav button').forEach(item => item.classList.remove('active'));
+    button.classList.add('active');
+
+    document.querySelectorAll('main section').forEach(section => {
+      section.hidden = true;
+    });
+
+    $(button.dataset.view).hidden = false;
+
+    if (button.dataset.view === 'monitor') {
+      refreshCapture();
+    }
+  });
+});
+
+refresh();
+refreshCAN();
+refreshCapture();
+
+setInterval(refresh, 3000);
+setInterval(refreshCAN, 3000);
+setInterval(refreshCapture, 1500);
+</script>
+</body>
+</html>`
