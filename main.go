@@ -77,6 +77,10 @@ func main() {
 	mux.HandleFunc("/api/capture/start", app.capture.handleCaptureStart)
 	mux.HandleFunc("/api/capture/stop", app.capture.handleCaptureStop)
 	mux.HandleFunc("/api/capture/frames", app.capture.handleRecentFrames)
+	mux.HandleFunc("/api/database/summary", app.handleDatabaseSummary)
+	mux.HandleFunc("/api/database/captures", app.handleDatabaseCaptures)
+	mux.HandleFunc("/api/database/frames", app.handleDatabaseFrames)
+	mux.HandleFunc("/api/discoveries/messages", app.handleDiscoveredMessages)
 
 	server := &http.Server{
 		Addr:              listenAddress,
@@ -615,30 +619,151 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   </section>
 
   <section id="database" hidden>
-    <div class="eyebrow">PERSISTENT RECORD</div><h2>Message database</h2>
-    <p class="intro">Raw observations will be retained independently of changing interpretations.</p>
+    <div class="eyebrow">PERSISTENT RECORD</div>
+    <h2>Message database</h2>
+    <p class="intro">The permanent record of captured CAN traffic and the networks and messages discovered from it. Raw frames are retained independently of changing interpretations.</p>
+
     <div class="grid">
-      <div class="card"><div class="metric-label">Frames</div><div class="metric-value" id="db-frames">0</div></div>
-      <div class="card"><div class="metric-label">Captures</div><div class="metric-value" id="db-captures">0</div></div>
-      <div class="card"><div class="metric-label">CAN IDs</div><div class="metric-value" id="db-messages">0</div></div>
-      <div class="card"><div class="metric-label">Signals</div><div class="metric-value" id="db-signals">0</div></div>
+      <div class="card">
+        <div class="metric-label">Raw frames</div>
+        <div class="metric-value" id="db-frames">0</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Capture sessions</div>
+        <div class="metric-value" id="db-captures">0</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Networks</div>
+        <div class="metric-value" id="db-networks">0</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Discovered messages</div>
+        <div class="metric-value" id="db-messages">0</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Signals</div>
+        <div class="metric-value" id="db-signals">0</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Observations</div>
+        <div class="metric-value" id="db-observations">0</div>
+      </div>
     </div>
-    <div class="notice">The database schema is in place. Capture records and observations will appear here as the recording and analysis stages are implemented.</div>
+
+    <div class="section-title">Capture history</div>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Recorded capture sessions</strong>
+        <span class="metric-note" id="db-capture-count">Loading…</span>
+      </div>
+      <div class="panel-body" style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap">
+          <thead>
+            <tr>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Started</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Interface / network</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Mode</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Bitrate</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Frames</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Ended</th>
+            </tr>
+          </thead>
+          <tbody id="db-capture-rows">
+            <tr><td colspan="6" style="padding:18px 8px;color:var(--muted)">Loading capture history…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section-title">Stored raw frames</div>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Most recently recorded frames</strong>
+        <span class="metric-note" id="db-frame-count">Loading…</span>
+      </div>
+      <div class="panel-body" style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap">
+          <thead>
+            <tr>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Timestamp</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Interface</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Capture</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">CAN ID</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Format</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">DLC</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Data / status</th>
+            </tr>
+          </thead>
+          <tbody id="db-frame-rows">
+            <tr><td colspan="7" style="padding:18px 8px;color:var(--muted)">Loading stored frames…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel-body">
+        <div class="metric-note">Showing the latest 50 stored frames. This is a view of the permanent raw record, not a live capture display.</div>
+      </div>
+    </div>
   </section>
 
   <section id="discoveries" hidden>
-    <div class="eyebrow">LEARNING SYSTEM</div><h2>Discoveries and interpretations</h2>
-    <p class="intro">Evidence-based descriptions of what messages and signals may represent.</p>
-    <div class="placeholder"><strong>No discoveries yet</strong>The analysis engine will identify changing bits, recurring patterns, candidate signals and correlations as evidence accumulates.</div>
-    <div class="section-title">Interpretation principles</div>
-    <div class="panel"><div class="panel-body">
-      <div class="status-row"><span>Raw evidence</span><span>Retained</span></div>
-      <div class="status-row"><span>Confidence history</span><span>Planned</span></div>
-      <div class="status-row"><span>Previous interpretations</span><span>Preserved</span></div>
-      <div class="status-row"><span>Observation duration</span><span>Tracked</span></div>
-    </div></div>
-  </section>
+    <div class="eyebrow">LEARNING SYSTEM</div>
+    <h2>Discoveries and interpretations</h2>
+    <p class="intro">Messages are catalogued as evidence accumulates. A discovered CAN ID is not automatically an identified vehicle function.</p>
 
+    <div class="grid">
+      <div class="card">
+        <div class="metric-label">Discovered messages</div>
+        <div class="metric-value" id="discovery-message-count">0</div>
+      </div>
+      <div class="card">
+        <div class="metric-label">Associated signals</div>
+        <div class="metric-value" id="discovery-signal-count">0</div>
+      </div>
+    </div>
+
+    <div class="notice">Message discovery records which CAN messages have been observed, how frequently they occur and their data lengths. It does not yet establish what those messages mean.</div>
+
+    <div class="section-title">Discovered message catalogue</div>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Observed CAN messages</strong>
+        <span class="metric-note" id="discovery-result-count">Loading…</span>
+      </div>
+      <div class="panel-body">
+        <input id="discovery-filter" type="search" placeholder="Filter by CAN ID, network or interface…" style="width:100%;max-width:460px;padding:11px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit">
+      </div>
+      <div class="panel-body" style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap">
+          <thead>
+            <tr>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Network</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">CAN ID</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Format</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Frames</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">First seen</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Last seen</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">DLC distribution</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Interpretation</th>
+            </tr>
+          </thead>
+          <tbody id="discovery-message-rows">
+            <tr><td colspan="8" style="padding:18px 8px;color:var(--muted)">Loading discovered messages…</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="section-title">How interpretations are handled</div>
+    <div class="panel">
+      <div class="panel-body">
+        <div class="status-row"><span>Raw CAN frames</span><span>Retained independently</span></div>
+        <div class="status-row"><span>Message catalogue</span><span>Updated as frames arrive</span></div>
+        <div class="status-row"><span>Signal identification</span><span>Requires further analysis</span></div>
+        <div class="status-row"><span>Confidence</span><span>Not assessed until evidence supports it</span></div>
+        <div class="status-row"><span>Previous interpretations</span><span>Must remain traceable</span></div>
+      </div>
+    </div>
+  </section>
   <section id="hardware" hidden>
     <div class="eyebrow">CONNECTIONS</div><h2>Hardware and configuration</h2>
     <p class="intro">The physical adapter and Linux network interface detected by the Raspberry Pi.</p>
@@ -1007,6 +1132,204 @@ function toggleCapturePause() {
   }
 }
 
+/* Database and discovery screens */
+
+let discoveredMessages = [];
+
+function formatDatabaseTime(value) {
+  if (!value) return '—';
+  const date = new Date(value);
+  return Number.isNaN(date.getTime()) ? value : date.toLocaleString();
+}
+
+function addDatabaseCell(row, value) {
+  const cell = document.createElement('td');
+  cell.style.padding = '10px 12px';
+  cell.style.borderBottom = '1px solid var(--line)';
+  cell.textContent = value === null || value === undefined || value === ''
+    ? '—'
+    : String(value);
+  row.appendChild(cell);
+}
+
+function showDatabaseTableMessage(tbodyId, columns, message) {
+  const body = $(tbodyId);
+  if (!body) return;
+
+  const row = document.createElement('tr');
+  const cell = document.createElement('td');
+  cell.colSpan = columns;
+  cell.style.padding = '14px 12px';
+  cell.style.color = 'var(--muted)';
+  cell.textContent = message;
+  row.appendChild(cell);
+  body.replaceChildren(row);
+}
+
+async function refreshDatabase() {
+  try {
+    const responses = await Promise.all([
+      fetch('/api/database/summary', {cache:'no-store'}),
+      fetch('/api/database/captures', {cache:'no-store'}),
+      fetch('/api/database/frames?limit=50', {cache:'no-store'})
+    ]);
+
+    for (const response of responses) {
+      if (!response.ok) throw new Error('Database API returned HTTP ' + response.status);
+    }
+
+    const [summary, captureData, frameData] = await Promise.all(
+      responses.map(response => response.json())
+    );
+
+    setText('db-frames', Number(summary.frames || 0).toLocaleString());
+    setText('db-captures', Number(summary.captures || 0).toLocaleString());
+    setText('db-networks', Number(summary.networks || 0).toLocaleString());
+    setText('db-messages', Number(summary.messages || 0).toLocaleString());
+    setText('db-signals', Number(summary.signals || 0).toLocaleString());
+    setText('db-observations', Number(summary.observations || 0).toLocaleString());
+
+    const captures = captureData.captures || [];
+    const captureBody = $('db-capture-rows');
+
+    if (captures.length === 0) {
+      showDatabaseTableMessage('db-capture-rows', 6, 'No capture sessions recorded.');
+    } else {
+      captureBody.replaceChildren();
+      for (const capture of captures) {
+        const row = document.createElement('tr');
+        const network = [capture.interface, capture.network_name]
+          .filter(Boolean).join(' / ');
+        const bitrate = capture.bitrate === null
+          ? '—'
+          : Number(capture.bitrate) % 1000 === 0
+            ? (Number(capture.bitrate) / 1000).toLocaleString() + ' kbit/s'
+            : Number(capture.bitrate).toLocaleString() + ' bit/s';
+
+        addDatabaseCell(row, formatDatabaseTime(capture.started_at));
+        addDatabaseCell(row, network);
+        addDatabaseCell(row, capture.mode);
+        addDatabaseCell(row, bitrate);
+        addDatabaseCell(row, Number(capture.frame_count || 0).toLocaleString());
+        addDatabaseCell(row, capture.ended_at
+          ? formatDatabaseTime(capture.ended_at)
+          : 'In progress');
+        captureBody.appendChild(row);
+      }
+    }
+    setText('db-capture-count',  'Showing ' + captures.length + ' recent sessions');
+
+    const frames = frameData.frames || [];
+    const frameBody = $('db-frame-rows');
+
+    if (frames.length === 0) {
+      showDatabaseTableMessage('db-frame-rows', 7, 'No raw frames recorded.');
+    } else {
+      frameBody.replaceChildren();
+      for (const frame of frames) {
+        const row = document.createElement('tr');
+        let data = frame.data || '—';
+        if (frame.remote) data = 'RTR frame';
+        if (frame.error) data = 'Error frame';
+
+        addDatabaseCell(row, formatDatabaseTime(frame.timestamp));
+        addDatabaseCell(row, frame.interface);
+        addDatabaseCell(row, frame.capture_id ? '#' + frame.capture_id : '—');
+        addDatabaseCell(row, frame.can_id);
+        addDatabaseCell(row, frame.format);
+        addDatabaseCell(row, frame.dlc);
+        addDatabaseCell(row, data);
+        frameBody.appendChild(row);
+      }
+    }
+    setText('db-frame-count', 'Showing ' + frames.length + ' recent frames');
+  } catch (error) {
+    setText('db-capture-count', 'Unable to load capture history');
+    setText('db-frame-count', 'Unable to load raw frames');
+    showDatabaseTableMessage('db-capture-rows', 6, 'Database error: ' + error.message);
+    showDatabaseTableMessage('db-frame-rows', 7, 'Database error: ' + error.message);
+  }
+}
+
+function renderDiscoveredMessages() {
+  const filter = ($('discovery-filter').value || '').trim().toLowerCase();
+  const filtered = discoveredMessages.filter(message => {
+    const searchable = [
+      message.can_id,
+      message.network_name,
+      message.interface,
+      message.format,
+      message.description
+    ].join(' ').toLowerCase();
+    return searchable.includes(filter);
+  });
+
+  const body = $('discovery-message-rows');
+
+  if (filtered.length === 0) {
+    showDatabaseTableMessage(
+      'discovery-message-rows',
+      8,
+      discoveredMessages.length === 0
+        ? 'No CAN messages discovered yet. Start a capture to begin building the catalogue.'
+        : 'No messages match this filter.'
+    );
+  } else {
+    body.replaceChildren();
+
+    for (const message of filtered) {
+      const row = document.createElement('tr');
+      const dlc = (message.dlc_stats || [])
+        .map(item => item.dlc + ': ' + Number(item.frame_count).toLocaleString())
+        .join(' · ');
+      const interpretation = message.description || 'No interpretation recorded';
+
+      addDatabaseCell(row, [message.network_name, message.interface]
+        .filter(Boolean).join(' / '));
+      addDatabaseCell(row, message.can_id);
+      addDatabaseCell(row, message.format);
+      addDatabaseCell(row, Number(message.total_frames || 0).toLocaleString());
+      addDatabaseCell(row, formatDatabaseTime(message.first_seen));
+      addDatabaseCell(row, formatDatabaseTime(message.last_seen));
+      addDatabaseCell(row, dlc || '—');
+      addDatabaseCell(row, interpretation);
+      body.appendChild(row);
+    }
+  }
+
+  setText(
+    'discovery-result-count',
+    'Showing ' + filtered.length + ' of ' + discoveredMessages.length + ' messages'
+  );
+}
+
+async function refreshDiscoveries() {
+  try {
+    const response = await fetch('/api/discoveries/messages', {cache:'no-store'});
+    if (!response.ok) throw new Error('Discoveries API returned HTTP ' + response.status);
+
+    const data = await response.json();
+    discoveredMessages = data.messages || [];
+
+    const signalCount = discoveredMessages.reduce(
+      (total, message) => total + Number(message.signal_count || 0), 0
+    );
+
+    setText('discovery-message-count', discoveredMessages.length.toLocaleString());
+    setText('discovery-signal-count', signalCount.toLocaleString());
+    renderDiscoveredMessages();
+  } catch (error) {
+    setText('discovery-result-count', 'Unable to load discoveries');
+    showDatabaseTableMessage(
+      'discovery-message-rows',
+      8,
+      'Discoveries error: ' + error.message
+    );
+  }
+}
+
+$('discovery-filter').addEventListener('input', renderDiscoveredMessages);
+
 /* Dashboard navigation */
 
 document.querySelectorAll('nav button').forEach(button => {
@@ -1023,6 +1346,13 @@ document.querySelectorAll('nav button').forEach(button => {
     if (button.dataset.view === 'monitor') {
       refreshCapture();
     }
+    if (button.dataset.view === "database") {
+      refreshDatabase();
+    }
+
+    if (button.dataset.view === "discoveries") {
+      refreshDiscoveries();
+    }
   });
 });
 
@@ -1033,6 +1363,11 @@ refreshCapture();
 setInterval(refresh, 3000);
 setInterval(refreshCAN, 3000);
 setInterval(refreshCapture, 1500);
+
+setInterval(() => {
+  if (!$("database").hidden) refreshDatabase();
+  if (!$("discoveries").hidden) refreshDiscoveries();
+}, 10000);
 </script>
 </body>
 </html>`
