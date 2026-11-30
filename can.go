@@ -133,10 +133,10 @@ func (a *App) handleCANConfigure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// Only the confirmed HS-CAN bitrate is permitted.
-	if request.Bitrate != 500000 {
+	// Only the tested 125 kbit/s and expected 500 kbit/s rates are permitted.
+	if request.Bitrate != 125000 && request.Bitrate != 500000 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{
-			"error": "Only 500000 bit/s is currently supported",
+			"error": "Only 125000 or 500000 bit/s is supported",
 		})
 		return
 	}
@@ -296,7 +296,7 @@ func (a *App) handleCANStop(w http.ResponseWriter, r *http.Request) {
 
 // canDetailsAreSafe verifies the normal HS-CAN bitrate and listen-only mode.
 func canDetailsAreSafe(details string) bool {
-	return canDetailsAreSafeAtBitrate(details, 500000)
+	return canDetailsAreSafeAtBitrate(details, 125000) || canDetailsAreSafeAtBitrate(details, 500000)
 }
 
 // canDetailsAreSafeAtBitrate verifies a specified bitrate and listen-only mode.

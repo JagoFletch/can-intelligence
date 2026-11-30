@@ -820,7 +820,15 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       <div class="panel-body">
 
         <div class="status-row">
-          <span>CAN bitrate</span>
+          <label for="can-bitrate-select">CAN bitrate</label>
+          <select id="can-bitrate-select">
+            <option value="125000" selected>125 kbit/s</option>
+            <option value="500000">500 kbit/s</option>
+          </select>
+        </div>
+
+        <div class="status-row">
+          <span>Configured bitrate</span>
           <span id="can-bitrate-status">Not configured</span>
         </div>
 
@@ -877,7 +885,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
     </div>
     <div class="notice" id="can-mode-notice">
       Physical HS-CAN controls are available only in verified VAN mode.
-      The interface must be configured at 500 kbit/s in listen-only mode
+      The interface must be configured in listen-only mode
       before listening can start. The application never transmits CAN messages.
     </div>
   </section>
@@ -958,11 +966,13 @@ async function refreshCAN() {
     const protectedMode = s.listen_only === true;
     const physicalControlsEnabled = s.physical_controls_enabled === true;
 
-    setText('can-mode-notice', s.mode === 'HOME' ? 'HOME mode is active. Physical HS-CAN controls are disabled. Switch to VAN mode and reboot to enable them.' : physicalControlsEnabled ? 'VAN mode is active. HS-CAN must be configured at 500 kbit/s in listen-only mode before listening can start. The application never transmits CAN messages.' : 'The selected mode could not be verified. Physical HS-CAN controls are disabled.');
+    setText('can-mode-notice', s.mode === 'HOME' ? 'HOME mode is active. Physical HS-CAN controls are disabled. Switch to VAN mode and reboot to enable them.' : physicalControlsEnabled ? 'VAN mode is active. CAN must be configured at the selected bitrate in listen-only mode before listening can start. The application never transmits CAN messages.' : 'The selected mode could not be verified. Physical HS-CAN controls are disabled.');
 
     setText('hardware-adapter', s.adapter_connected ? 'Connected' : 'Not detected');
     setText('hardware-interface', s.interface_exists ? 'can0 present' : 'Not present');
-    setText('can-bitrate-status', protectedMode ? '500 kbit/s' : 'Not configured');
+    const bitrateMatch = (s.interface_details || "").match(/\bbitrate\s+(\d+)/);
+    const configuredBitrate = bitrateMatch ? Number(bitrateMatch[1]) : 0;
+    setText('can-bitrate-status', protectedMode && configuredBitrate ? (configuredBitrate / 1000) + ' kbit/s' : 'Not configured');
     setText('can-mode-status', protectedMode ? 'Verified · listen-only' : 'Not verified');
     setText('can-running-status', running ? 'Running' : 'Stopped');
 
@@ -1024,7 +1034,8 @@ async function performCANAction(path, payload) {
 }
 
 function configureCAN() {
-  performCANAction('/api/can/configure', {bitrate:500000});
+  const bitrate = Number(document.getElementById("can-bitrate-select").value);
+  performCANAction('/api/can/configure', {bitrate});
 }
 
 function startCAN() {
