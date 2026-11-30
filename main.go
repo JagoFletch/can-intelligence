@@ -357,8 +357,9 @@ body {
 header {
   padding:19px 22px; border-bottom:1px solid var(--line);
   display:flex; align-items:center; justify-content:space-between;
-  gap:15px; background:#131f28; position:sticky; top:0; z-index:5;
+  gap:15px; background:#131f28;
 }
+.site-top { position:sticky; top:0; z-index:10; }
 .brand { display:flex; align-items:center; gap:12px }
 .logo {
   width:39px;height:39px;border-radius:11px;background:#244b4b;
@@ -504,6 +505,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 </style>
 </head>
 <body>
+<div class="site-top">
 <header>
   <div class="brand">
     <div class="logo">⌁</div>
@@ -518,6 +520,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   <button data-view="discoveries">Discoveries</button>
   <button data-view="hardware">Hardware</button>
 </nav>
+</div>
 <main>
   <section id="dashboard">
     <div class="eyebrow">SYSTEM OVERVIEW</div>
