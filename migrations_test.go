@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"os"
+	"path/filepath"
 	"reflect"
 	"testing"
 
@@ -232,8 +233,8 @@ func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
 	).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 4 {
-		t.Fatalf("expected schema version 4, found %d", version)
+	if version != 5 {
+		t.Fatalf("expected schema version 5, found %d", version)
 	}
 
 	afterFirstRun := readFrameSnapshots(t, db)
@@ -396,5 +397,164 @@ func TestV4Schema(t *testing.T) {
 	}
 	if version != 4 {
 		t.Errorf("expected schema version 4, found %d", version)
+	}
+}
+
+func TestMigrationV5CreatesAnalysisSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration-v5.db")
+
+	db, err := sql.Open(
+		"sqlite3",
+		path+"?_foreign_keys=on&_busy_timeout=5000",
+	)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	db.SetMaxOpenConns(1)
+
+	_, err = db.Exec(`
+		CREATE TABLE schema_version (
+			version INTEGER NOT NULL,
+			applied_at TEXT NOT NULL
+		);
+
+		CREATE TABLE can_messages (
+			id INTEGER PRIMARY KEY
+		);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := migrateToV5(db); err != nil {
+		t.Fatalf("migration to version 5 failed: %v", err)
+	}
+
+	var version int
+	if err := db.QueryRow(
+		`SELECT MAX(version) FROM schema_version`,
+	).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 5 {
+		t.Fatalf("expected schema version 5, found %d", version)
+	}
+
+	for _, table := range []string{
+		"signal_analysis_runs",
+		"signal_analysis_message_state",
+		"signal_candidates",
+	} {
+		var count int
+		err := db.QueryRow(`
+			SELECT COUNT(*)
+			FROM sqlite_master
+			WHERE type = 'table' AND name = ?
+		`, table).Scan(&count)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("expected table %q to exist", table)
+		}
+	}
+
+	for _, index := range []string{
+		"idx_signal_analysis_message_state_status",
+		"idx_signal_candidates_run_message",
+	} {
+		var count int
+		err := db.QueryRow(`
+			SELECT COUNT(*)
+			FROM sqlite_master
+			WHERE type = 'index' AND name = ?
+		`, index).Scan(&count)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("expected index %q to exist", index)
+		}
+	}
+
+	_, err = db.Exec(`INSERT INTO can_messages (id) VALUES (1)`)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify that the new tables accept valid linked records.
+	result, err := db.Exec(`
+		INSERT INTO signal_analysis_runs (status, started_at)
+		VALUES ('running', '2026-11-30T12:00:00Z')
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	runID, err := result.LastInsertId()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = db.Exec(`
+		INSERT INTO signal_analysis_message_state (
+			run_id, message_id, status, updated_at
+		)
+		VALUES (?, 1, 'completed', '2026-11-30T12:00:00Z')
+	`, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	_, err = db.Exec(`
+		INSERT INTO signal_candidates (
+			run_id, message_id, start_bit, bit_length,
+			byte_order, sample_count, unique_values,
+			minimum_value, maximum_value, change_rate,
+			confidence, created_at
+		)
+		VALUES (?, 1, 0, 8, 'little_endian', 500, 256,
+			0, 255, 0.5, 0.8, '2026-11-30T12:00:00Z')
+	`, runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Verify that deleting a run cascades to its analysis records.
+	if _, err := db.Exec(
+		`DELETE FROM signal_analysis_runs WHERE id = ?`,
+		runID,
+	); err != nil {
+		t.Fatal(err)
+	}
+
+	for _, table := range []string{
+		"signal_analysis_message_state",
+		"signal_candidates",
+	} {
+		var count int
+		err := db.QueryRow(
+			`SELECT COUNT(*) FROM ` + table,
+		).Scan(&count)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if count != 0 {
+			t.Errorf("expected %s records to cascade-delete; found %d", table, count)
+		}
+	}
+
+	rows, err := db.Query(`PRAGMA foreign_key_check`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer rows.Close()
+
+	if rows.Next() {
+		t.Fatal("foreign-key violation found after migration test")
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatal(err)
 	}
 }
