@@ -80,6 +80,7 @@ func main() {
 	mux.HandleFunc("/api/can/configure", app.handleCANConfigure)
 	mux.HandleFunc("/api/can/start", app.handleCANStart)
 	mux.HandleFunc("/api/can/stop", app.handleCANStop)
+	mux.HandleFunc("/api/can/bitrate-sweep", app.handleBitrateSweep)
 	mux.HandleFunc("/api/capture/status", app.capture.handleCaptureStatus)
 	mux.HandleFunc("/api/capture/start", app.capture.handleCaptureStart)
 	mux.HandleFunc("/api/capture/stop", app.capture.handleCaptureStop)
@@ -860,6 +861,17 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       </div>
     </div>
 
+    <div class="panel">
+      <div class="panel-head"><strong>Temporary bitrate test</strong></div>
+      <div class="panel-body">
+        <p>Tests seven CAN bitrates for ten seconds each. The interface will be left stopped when the test finishes.</p>
+        <button type="button" class="action-button primary"
+          id="can-sweep-button" onclick="startBitrateSweep()" disabled>
+          Run bitrate sweep
+        </button>
+        <pre id="bitrate-sweep-results">No sweep run yet.</pre>
+      </div>
+    </div>
     <div class="notice" id="can-mode-notice">
       Physical HS-CAN controls are available only in verified VAN mode.
       The interface must be configured at 500 kbit/s in listen-only mode
@@ -872,6 +884,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 const $ = id => document.getElementById(id);
 let selectedCaptureMode = "Unavailable";
 let selectedCaptureInterface = "";
+let bitrateSweepRunning = false;
 let selectedCaptureAvailable = false;
 let captureIsRunning = false;
 
@@ -951,6 +964,7 @@ async function refreshCAN() {
     setText('can-running-status', running ? 'Running' : 'Stopped');
 
     $('can-configure-button').disabled = !physicalControlsEnabled || !adapterReady || running;
+    $('can-sweep-button').disabled = !physicalControlsEnabled || !adapterReady || running || bitrateSweepRunning;
     $('can-start-button').disabled = !physicalControlsEnabled || !adapterReady || running || !protectedMode;
     $('can-stop-button').disabled = !s.interface_exists || !running;
 
@@ -971,6 +985,7 @@ async function refreshCAN() {
     $('can-configure-button').disabled = true;
     $('can-start-button').disabled = true;
     $('can-stop-button').disabled = true;
+    $('can-sweep-button').disabled = true;
   }
 }
 
@@ -1015,6 +1030,35 @@ function startCAN() {
 
 function stopCAN() {
   performCANAction('/api/can/stop');
+}
+
+async function startBitrateSweep() {
+  if (bitrateSweepRunning) return;
+  if (!confirm('Run the seven-bitrate receive-only test? It will take about 70 seconds and leave can0 stopped.')) return;
+
+  bitrateSweepRunning = true;
+  $('can-sweep-button').disabled = true;
+  $('bitrate-sweep-results').textContent = 'Sweep running. Please wait…';
+
+  try {
+    const response = await fetch('/api/can/bitrate-sweep', {
+      method: 'POST',
+      cache: 'no-store'
+    });
+    const result = await response.json();
+
+    $('bitrate-sweep-results').textContent =
+      JSON.stringify(result.results || result, null, 2);
+
+    if (!response.ok) throw new Error(result.error || 'Sweep failed');
+
+    setCANMessage('Bitrate sweep completed. See the results below.', 'success');
+  } catch (error) {
+    setCANMessage('Bitrate sweep failed: ' + error.message, 'error');
+  } finally {
+    bitrateSweepRunning = false;
+    await refreshCAN();
+  }
 }
 
 /* Virtual capture monitor */
