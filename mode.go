@@ -1,0 +1,71 @@
+package main
+
+import (
+	"fmt"
+	"os"
+	"strings"
+)
+
+const mileageModeFile = "/run/mileage-mode"
+
+type captureSource struct {
+	mode          string
+	interfaceName string
+	networkType   string
+	networkKey    string
+	networkName   string
+	bitrate       int
+	description   string
+}
+
+func resolveCaptureSource(mode string) (captureSource, error) {
+	switch strings.TrimSpace(mode) {
+	case "HOME":
+		return captureSource{
+			mode:          "virtual",
+			interfaceName: "vcan0",
+			networkType:   "virtual",
+			networkKey:    "virtual:vcan0",
+			networkName:   "Virtual CAN software test",
+			bitrate:       0,
+			description:   "Virtual CAN software test",
+		}, nil
+
+	case "VAN":
+		return captureSource{
+			mode:          "listen-only",
+			interfaceName: "can0",
+			networkType:   "physical",
+			networkKey:    "physical:hs-can:can0",
+			networkName:   "Ford Transit HS-CAN",
+			bitrate:       500000,
+			description:   "Ford Transit HS-CAN via OBD pins 6 and 14",
+		}, nil
+
+	default:
+		return captureSource{}, fmt.Errorf("invalid mileage mode %q; expected HOME or VAN", mode)
+	}
+}
+
+func selectedCaptureSource() (captureSource, error) {
+	data, err := os.ReadFile(mileageModeFile)
+	if err != nil {
+		return captureSource{}, fmt.Errorf("cannot read verified mileage mode: %w", err)
+	}
+
+	return resolveCaptureSource(string(data))
+}
+
+// requireVANMode prevents physical CAN controls being used in HOME mode.
+func requireVANMode() error {
+	source, err := selectedCaptureSource()
+	if err != nil {
+		return fmt.Errorf("cannot verify the selected network mode: %w", err)
+	}
+
+	if source.interfaceName != "can0" || source.networkType != "physical" {
+		return fmt.Errorf("physical CAN controls are disabled in HOME mode")
+	}
+
+	return nil
+}

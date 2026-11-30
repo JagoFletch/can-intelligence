@@ -57,7 +57,7 @@ func readFrameSnapshots(t *testing.T, db *sql.DB) []frameSnapshot {
 	return result
 }
 
-func TestMigrationV1ToV3PreservesData(t *testing.T) {
+func TestMigrationV3ToV4PreservesData(t *testing.T) {
 	path := os.Getenv("CAN_INTELLIGENCE_MIGRATION_TEST_DB")
 	if path == "" {
 		t.Skip("CAN_INTELLIGENCE_MIGRATION_TEST_DB is not set; skipping database migration test")
@@ -74,8 +74,8 @@ func TestMigrationV1ToV3PreservesData(t *testing.T) {
 	db.SetMaxOpenConns(1)
 
 	before := readFrameSnapshots(t, db)
-	if len(before) != 4 {
-		t.Fatalf("expected 4 original frames, found %d", len(before))
+	if len(before) != 10 {
+		t.Fatalf("expected 10 original frames, found %d", len(before))
 	}
 
 	// Add temporary records to prove that dependent tables survive.
@@ -131,8 +131,8 @@ func TestMigrationV1ToV3PreservesData(t *testing.T) {
 	).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 {
-		t.Fatalf("expected schema version 3, found %d", version)
+	if version != 4 {
+		t.Fatalf("expected schema version 4, found %d", version)
 	}
 
 	var assignedCaptures int
@@ -143,8 +143,8 @@ func TestMigrationV1ToV3PreservesData(t *testing.T) {
 	`).Scan(&assignedCaptures); err != nil {
 		t.Fatal(err)
 	}
-	if assignedCaptures != 2 {
-		t.Fatalf("expected 2 captures assigned to a network, found %d", assignedCaptures)
+	if assignedCaptures != 5 {
+		t.Fatalf("expected 5 captures assigned to a network, found %d", assignedCaptures)
 	}
 
 	var signalCount, observationCount int
@@ -174,7 +174,7 @@ func TestMigrationV1ToV3PreservesData(t *testing.T) {
 	// The same numeric CAN ID must be allowed in both formats.
 	_, err = db.Exec(`
 		INSERT INTO can_messages (network_id, can_id, is_extended)
-		VALUES (?, 291, 0), (?, 291, 1)
+		VALUES (?, 2046, 0), (?, 2046, 1)
 	`, networkID, networkID)
 	if err != nil {
 		t.Fatalf("standard and extended CAN IDs could not coexist: %v", err)
@@ -201,7 +201,7 @@ func TestMigrationV1ToV3PreservesData(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	t.Log("Migrations 2 and 3 passed all preservation and integrity checks")
+	t.Log("v3-to-v4 migration passed all preservation and integrity checks")
 }
 
 func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
@@ -232,8 +232,8 @@ func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
 	).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 3 {
-		t.Fatalf("expected schema version 3, found %d", version)
+	if version != 4 {
+		t.Fatalf("expected schema version 4, found %d", version)
 	}
 
 	afterFirstRun := readFrameSnapshots(t, db)
@@ -322,7 +322,79 @@ func TestV3Schema(t *testing.T) {
 	).Scan(&statsCount); err != nil {
 		t.Fatal(err)
 	}
-	if statsCount != 0 {
-		t.Errorf("expected empty DLC statistics table, found %d rows", statsCount)
+	if statsCount != 5 {
+		t.Errorf("expected 5 preserved DLC statistics rows, found %d", statsCount)
+	}
+}
+
+// TestV4Schema verifies the separate bitrate sweep diagnostic tables.
+func TestV4Schema(t *testing.T) {
+	path := os.Getenv("CAN_INTELLIGENCE_MIGRATION_TEST_DB")
+	if path == "" {
+		t.Skip("CAN_INTELLIGENCE_MIGRATION_TEST_DB is not set")
+	}
+
+	db, err := sql.Open("sqlite3", path+"?_foreign_keys=on")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	for _, table := range []string{
+		"bitrate_sweeps",
+		"bitrate_sweep_results",
+	} {
+		var count int
+		if err := db.QueryRow(`
+			SELECT COUNT(*) FROM sqlite_master
+			WHERE type = 'table' AND name = ?
+		`, table).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("missing v4 table %q", table)
+		}
+	}
+
+	for _, column := range []string{
+		"id", "status", "started_at", "completed_at", "error",
+	} {
+		var count int
+		if err := db.QueryRow(`
+			SELECT COUNT(*) FROM pragma_table_info('bitrate_sweeps')
+			WHERE name = ?
+		`, column).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("bitrate_sweeps is missing column %q", column)
+		}
+	}
+
+	for _, column := range []string{
+		"id", "sweep_id", "bitrate", "started_at",
+		"duration_ms", "frames_received",
+		"interface_details", "statistics", "error",
+	} {
+		var count int
+		if err := db.QueryRow(`
+			SELECT COUNT(*) FROM pragma_table_info('bitrate_sweep_results')
+			WHERE name = ?
+		`, column).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("bitrate_sweep_results is missing column %q", column)
+		}
+	}
+
+	var version int
+	if err := db.QueryRow(
+		`SELECT MAX(version) FROM schema_version`,
+	).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 4 {
+		t.Errorf("expected schema version 4, found %d", version)
 	}
 }

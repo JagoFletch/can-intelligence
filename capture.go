@@ -5,7 +5,6 @@ import (
 	"context"
 	"database/sql"
 	"encoding/hex"
-	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -24,11 +23,12 @@ type CaptureManager struct {
 }
 
 type captureSession struct {
-	id        int64
-	networkID int64
-	ctx       context.Context
-	cancel    context.CancelFunc
-	done      chan struct{}
+	id            int64
+	interfaceName string
+	networkID     int64
+	ctx           context.Context
+	cancel        context.CancelFunc
+	done          chan struct{}
 }
 
 type CaptureStatus struct {
@@ -53,10 +53,6 @@ type CapturedFrame struct {
 	Error     bool   `json:"error"`
 	DLC       int    `json:"dlc"`
 	Data      string `json:"data"`
-}
-
-type captureStartRequest struct {
-	Interface string `json:"interface"`
 }
 
 type parsedCANFrame struct {
@@ -85,8 +81,11 @@ func (m *CaptureManager) getStatus() CaptureStatus {
 	return m.status
 }
 
-func parseCandumpLine(line string) (parsedCANFrame, error) {
+func parseCandumpLine(line string, expectedInterface string) (parsedCANFrame, error) {
 	fields := strings.Fields(line)
+	if expectedInterface != "vcan0" && expectedInterface != "can0" {
+		return parsedCANFrame{}, fmt.Errorf("unsupported expected interface %q", expectedInterface)
+	}
 	if len(fields) != 3 {
 		return parsedCANFrame{}, fmt.Errorf("unexpected candump line")
 	}
@@ -101,7 +100,7 @@ func parseCandumpLine(line string) (parsedCANFrame, error) {
 	}
 	timestamp := time.Unix(0, timestampNS).UTC().Format(time.RFC3339Nano)
 
-	if fields[1] != "vcan0" {
+	if fields[1] != expectedInterface {
 		return parsedCANFrame{}, fmt.Errorf("unexpected interface")
 	}
 
@@ -123,7 +122,7 @@ func parseCandumpLine(line string) (parsedCANFrame, error) {
 	frame := parsedCANFrame{
 		timestamp:   timestamp,
 		timestampNS: timestampNS,
-		iface:       "vcan0",
+		iface:       expectedInterface,
 		canID:       uint32(id),
 		extended:    len(idText) == 8,
 	}
@@ -196,11 +195,11 @@ func parseCandumpTimestamp(value string) (int64, error) {
 }
 
 func interfaceIsUp(name string) bool {
-	if name != "vcan0" {
+	if name != "vcan0" && name != "can0" {
 		return false
 	}
 
-	output, err := exec.Command("ip", "-o", "link", "show", "dev", "vcan0").CombinedOutput()
+	output, err := exec.Command("ip", "-o", "link", "show", "dev", name).CombinedOutput()
 	if err != nil {
 		return false
 	}
@@ -228,24 +227,76 @@ func (m *CaptureManager) start() error {
 		return fmt.Errorf("a capture is already running")
 	}
 
-	if !interfaceIsUp("vcan0") {
-		return fmt.Errorf("vcan0 is not already UP; the capture engine will not configure interfaces")
+	source, err := selectedCaptureSource()
+	if err != nil {
+		return fmt.Errorf("cannot select capture source: %w", err)
+	}
+
+	if !interfaceIsUp(source.interfaceName) {
+		return fmt.Errorf("%s is not already UP; the capture engine will not configure interfaces", source.interfaceName)
+	}
+
+	if source.networkType == "physical" {
+		if source.interfaceName != "can0" || source.bitrate != 500000 {
+			return fmt.Errorf("physical capture source is not an approved HS-CAN configuration")
+		}
+		if !canAdapterPresent() || !canInterfacePresent() {
+			return fmt.Errorf("CANable adapter or can0 interface not detected")
+		}
+		if !canDetailsAreSafe(canInterfaceDetails()) {
+			return fmt.Errorf("can0 is not verified at 500000 bit/s in listen-only mode")
+		}
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
+
+	var bitrateValue interface{}
+	if source.bitrate > 0 {
+		bitrateValue = source.bitrate
+	}
+
+	_, err = m.db.Exec(`
+		INSERT INTO networks
+			(name, interface, bitrate, description, created_at,
+			 network_type, network_key)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(network_key) DO NOTHING
+	`,
+		source.networkName,
+		source.interfaceName,
+		bitrateValue,
+		source.description,
+		now,
+		source.networkType,
+		source.networkKey,
+	)
+	if err != nil {
+		return fmt.Errorf("cannot register capture network: %w", err)
+	}
+
 	var networkID int64
 	if err := m.db.QueryRow(
-		`SELECT id FROM networks WHERE network_key = ? AND network_type = ? AND interface = ?`,
-		"virtual:vcan0", "virtual", "vcan0",
+		`SELECT id FROM networks
+		 WHERE network_key = ? AND network_type = ? AND interface = ?`,
+		source.networkKey,
+		source.networkType,
+		source.interfaceName,
 	).Scan(&networkID); err != nil {
-		return fmt.Errorf("cannot find virtual CAN network: %w", err)
+		return fmt.Errorf("cannot find the selected capture network: %w", err)
 	}
 
 	result, err := m.db.Exec(`
 		INSERT INTO captures
 			(started_at, interface, bitrate, mode, description, network_id)
-		VALUES (?, 'vcan0', NULL, 'virtual', 'Virtual CAN software test', ?)
-	`, now, networkID)
+		VALUES (?, ?, ?, ?, ?, ?)
+	`,
+		now,
+		source.interfaceName,
+		bitrateValue,
+		source.mode,
+		source.description,
+		networkID,
+	)
 	if err != nil {
 		return fmt.Errorf("cannot create capture record: %w", err)
 	}
@@ -256,37 +307,43 @@ func (m *CaptureManager) start() error {
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
-	cmd := exec.CommandContext(ctx, "candump", "-L", "vcan0")
+	cmd := exec.CommandContext(ctx, "candump", "-L", source.interfaceName)
 
 	stdout, err := cmd.StdoutPipe()
 	if err != nil {
 		cancel()
 		_, _ = m.db.Exec(
 			`UPDATE captures SET ended_at = ? WHERE id = ?`,
-			time.Now().UTC().Format(time.RFC3339Nano), captureID,
+			time.Now().UTC().Format(time.RFC3339Nano),
+			captureID,
 		)
 		return fmt.Errorf("cannot open candump output: %w", err)
 	}
 
 	if err := cmd.Start(); err != nil {
 		cancel()
-		_, _ = m.db.Exec(`UPDATE captures SET ended_at = ? WHERE id = ?`, time.Now().UTC().Format(time.RFC3339Nano), captureID)
+		_, _ = m.db.Exec(
+			`UPDATE captures SET ended_at = ? WHERE id = ?`,
+			time.Now().UTC().Format(time.RFC3339Nano),
+			captureID,
+		)
 		return fmt.Errorf("cannot start candump: %w", err)
 	}
 
 	session := &captureSession{
-		id:        captureID,
-		networkID: networkID,
-		ctx:       ctx,
-		cancel:    cancel,
-		done:      make(chan struct{}),
+		id:            captureID,
+		networkID:     networkID,
+		interfaceName: source.interfaceName,
+		ctx:           ctx,
+		cancel:        cancel,
+		done:          make(chan struct{}),
 	}
 
 	m.session = session
 	m.status = CaptureStatus{
 		Running:   true,
 		CaptureID: captureID,
-		Interface: "vcan0",
+		Interface: source.interfaceName,
 		StartedAt: now,
 	}
 
@@ -406,7 +463,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				lines = nil
 				continue
 			}
-			frame, err := parseCandumpLine(line)
+			frame, err := parseCandumpLine(line, session.interfaceName)
 			if err != nil {
 				m.setCaptureError(err)
 				continue
@@ -495,17 +552,8 @@ func (m *CaptureManager) handleCaptureStart(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, 1024)
-	var request captureStartRequest
-	if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid JSON request"})
-		return
-	}
-
-	if request.Interface != "vcan0" {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Only vcan0 capture is enabled in this development stage"})
-		return
-	}
+	canControlMutex.Lock()
+	defer canControlMutex.Unlock()
 
 	if err := m.start(); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
@@ -520,6 +568,9 @@ func (m *CaptureManager) handleCaptureStop(w http.ResponseWriter, r *http.Reques
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 		return
 	}
+
+	canControlMutex.Lock()
+	defer canControlMutex.Unlock()
 
 	if err := m.stop(); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
@@ -576,4 +627,13 @@ func (m *CaptureManager) handleRecentFrames(w http.ResponseWriter, r *http.Reque
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{"frames": frames})
+}
+
+// hasActiveSession reports whether a capture session still exists.
+// It remains true until the capture process has fully finalised.
+func (m *CaptureManager) hasActiveSession() bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	return m.session != nil
 }

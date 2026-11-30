@@ -53,7 +53,7 @@ func TestParseCandumpLineTimestampPrecision(t *testing.T) {
 	}
 
 	for _, tt := range tests {
-		frame, err := parseCandumpLine(tt.line)
+		frame, err := parseCandumpLine(tt.line, "vcan0")
 		if err != nil {
 			t.Fatalf("%s: %v", tt.line, err)
 		}
@@ -65,7 +65,97 @@ func TestParseCandumpLineTimestampPrecision(t *testing.T) {
 
 func TestParseCandumpLineRejectsInvalidTimestamp(t *testing.T) {
 	line := "(1730000000.1234567890) vcan0 123#11223344"
-	if _, err := parseCandumpLine(line); err == nil {
+	if _, err := parseCandumpLine(line, "vcan0"); err == nil {
 		t.Fatal("expected invalid timestamp to be rejected")
+	}
+}
+
+func TestParseCandumpLineAcceptsSelectedInterfaces(t *testing.T) {
+	tests := []struct {
+		name      string
+		line      string
+		iface     string
+		wantIface string
+	}{
+		{
+			name:      "virtual CAN",
+			line:      "(1730000000.123456) vcan0 123#11223344",
+			iface:     "vcan0",
+			wantIface: "vcan0",
+		},
+		{
+			name:      "physical HS-CAN",
+			line:      "(1730000000.123456) can0 18FF50E5#A1B2C3D4",
+			iface:     "can0",
+			wantIface: "can0",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			frame, err := parseCandumpLine(tt.line, tt.iface)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if frame.iface != tt.wantIface {
+				t.Errorf("interface = %q, want %q", frame.iface, tt.wantIface)
+			}
+		})
+	}
+}
+
+func TestParseCandumpLineRejectsWrongInterface(t *testing.T) {
+	tests := []struct {
+		name  string
+		line  string
+		iface string
+	}{
+		{
+			name:  "physical frame when virtual expected",
+			line:  "(1730000000.123456) can0 123#11223344",
+			iface: "vcan0",
+		},
+		{
+			name:  "virtual frame when physical expected",
+			line:  "(1730000000.123456) vcan0 123#11223344",
+			iface: "can0",
+		},
+		{
+			name:  "unsupported interface",
+			line:  "(1730000000.123456) can1 123#11223344",
+			iface: "can1",
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if _, err := parseCandumpLine(tt.line, tt.iface); err == nil {
+				t.Fatal("expected interface mismatch to be rejected")
+			}
+		})
+	}
+}
+
+func TestCaptureManagerHasActiveSession(t *testing.T) {
+	manager := NewCaptureManager(nil)
+
+	if manager.hasActiveSession() {
+		t.Fatal("new capture manager should not have an active session")
+	}
+
+	manager.mu.Lock()
+	manager.session = &captureSession{}
+	manager.mu.Unlock()
+
+	if !manager.hasActiveSession() {
+		t.Fatal("capture manager should report an active session")
+	}
+
+	manager.mu.Lock()
+	manager.session = nil
+	manager.mu.Unlock()
+
+	if manager.hasActiveSession() {
+		t.Fatal("capture manager should report no active session after finalisation")
 	}
 }

@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"os"
 	"os/exec"
@@ -84,17 +85,33 @@ func (a *App) handleCANStatus(w http.ResponseWriter, r *http.Request) {
 	}
 
 	details := ""
+	mode := "Unavailable"
+	modeError := ""
+	physicalControlsEnabled := false
+	if source, err := selectedCaptureSource(); err == nil {
+		if source.networkType == "physical" {
+			mode = "VAN"
+			physicalControlsEnabled = true
+		} else {
+			mode = "HOME"
+		}
+	} else {
+		modeError = err.Error()
+	}
 	if canInterfacePresent() {
 		details = canInterfaceDetails()
 	}
 
 	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"adapter_connected": canAdapterPresent(),
-		"interface_exists":  canInterfacePresent(),
-		"interface_details": details,
-		"listen_only":       strings.Contains(strings.ToLower(details), "listen-only"),
-		"interface_up":      canInterfaceUp(),
-		"time":              time.Now().Format(time.RFC3339),
+		"adapter_connected":         canAdapterPresent(),
+		"interface_exists":          canInterfacePresent(),
+		"interface_details":         details,
+		"listen_only":               canDetailsAreSafe(details),
+		"interface_up":              canInterfaceUp(),
+		"mode":                      mode,
+		"mode_error":                modeError,
+		"physical_controls_enabled": physicalControlsEnabled,
+		"time":                      time.Now().Format(time.RFC3339),
 	})
 }
 
@@ -124,6 +141,10 @@ func (a *App) handleCANConfigure(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := requireVANMode(); err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+		return
+	}
 	canControlMutex.Lock()
 	defer canControlMutex.Unlock()
 
@@ -165,7 +186,7 @@ func (a *App) handleCANConfigure(w http.ResponseWriter, r *http.Request) {
 
 	details := canInterfaceDetails()
 
-	if !strings.Contains(strings.ToLower(details), "listen-only") {
+	if !canDetailsAreSafe(details) {
 		_, _ = canCommand("link", "set", "can0", "down")
 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{
@@ -191,6 +212,10 @@ func (a *App) handleCANStart(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	if err := requireVANMode(); err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
+		return
+	}
 	canControlMutex.Lock()
 	defer canControlMutex.Unlock()
 
@@ -203,7 +228,7 @@ func (a *App) handleCANStart(w http.ResponseWriter, r *http.Request) {
 
 	details := canInterfaceDetails()
 
-	if !strings.Contains(strings.ToLower(details), "listen-only") {
+	if !canDetailsAreSafe(details) {
 		writeJSON(w, http.StatusConflict, map[string]string{
 			"error": "Listen-only mode is not configured. Configure the interface first.",
 		})
@@ -220,7 +245,7 @@ func (a *App) handleCANStart(w http.ResponseWriter, r *http.Request) {
 
 	details = canInterfaceDetails()
 
-	if !strings.Contains(strings.ToLower(details), "listen-only") {
+	if !canDetailsAreSafe(details) {
 		_, _ = canCommand("link", "set", "can0", "down")
 
 		writeJSON(w, http.StatusInternalServerError, map[string]string{
@@ -267,4 +292,56 @@ func (a *App) handleCANStop(w http.ResponseWriter, r *http.Request) {
 		"success": true,
 		"message": "CAN interface stopped.",
 	})
+}
+
+// canDetailsAreSafe verifies the normal HS-CAN bitrate and listen-only mode.
+func canDetailsAreSafe(details string) bool {
+	return canDetailsAreSafeAtBitrate(details, 500000)
+}
+
+// canDetailsAreSafeAtBitrate verifies a specified bitrate and listen-only mode.
+func canDetailsAreSafeAtBitrate(details string, expectedBitrate int) bool {
+	fields := strings.Fields(strings.ToLower(details))
+	bitrateCorrect := false
+	listenOnlyEnabled := false
+
+	for i, field := range fields {
+		if field == "bitrate" && i+1 < len(fields) {
+			bitrateCorrect = fields[i+1] == strconv.Itoa(expectedBitrate)
+		}
+		if strings.Trim(field, "<>") == "listen-only" {
+			listenOnlyEnabled = true
+		}
+	}
+
+	return bitrateCorrect && listenOnlyEnabled
+}
+
+// canInterfaceState reports whether can0 is UP and distinguishes a failed
+// status query from an interface that is confirmed DOWN.
+func canInterfaceState() (bool, error) {
+	output, err := canCommand("-o", "link", "show", "dev", "can0")
+	if err != nil {
+		return false, fmt.Errorf("cannot determine can0 state: %w (%s)", err, output)
+	}
+
+	return parseCANInterfaceState(output)
+}
+
+// parseCANInterfaceState parses the UP flag from ip -o link output.
+func parseCANInterfaceState(output string) (bool, error) {
+	start := strings.Index(output, "<")
+	end := strings.Index(output, ">")
+
+	if start == -1 || end == -1 || end <= start {
+		return false, fmt.Errorf("unrecognised CAN interface status output")
+	}
+
+	for _, flag := range strings.Split(output[start+1:end], ",") {
+		if flag == "UP" {
+			return true, nil
+		}
+	}
+
+	return false, nil
 }

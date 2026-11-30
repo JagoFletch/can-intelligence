@@ -27,17 +27,24 @@ type App struct {
 }
 
 type Status struct {
-	AdapterConnected bool   `json:"adapter_connected"`
-	AdapterName      string `json:"adapter_name"`
-	InterfaceExists  bool   `json:"interface_exists"`
-	InterfaceState   string `json:"interface_state"`
-	InterfaceDetails string `json:"interface_details"`
-	CaptureStatus    string `json:"capture_status"`
-	DatabaseFrames   int64  `json:"database_frames"`
-	DatabaseCaptures int64  `json:"database_captures"`
-	DatabaseSignals  int64  `json:"database_signals"`
-	DatabaseMessages int64  `json:"database_messages"`
-	ServerTime       string `json:"server_time"`
+	AdapterConnected       bool   `json:"adapter_connected"`
+	AdapterName            string `json:"adapter_name"`
+	InterfaceExists        bool   `json:"interface_exists"`
+	InterfaceState         string `json:"interface_state"`
+	InterfaceDetails       string `json:"interface_details"`
+	CaptureStatus          string `json:"capture_status"`
+	DatabaseFrames         int64  `json:"database_frames"`
+	DatabaseCaptures       int64  `json:"database_captures"`
+	DatabaseSignals        int64  `json:"database_signals"`
+	DatabaseMessages       int64  `json:"database_messages"`
+	ServerTime             string `json:"server_time"`
+	Mode                   string `json:"mode"`
+	CaptureInterface       string `json:"capture_interface"`
+	NetworkType            string `json:"network_type"`
+	ModeError              string `json:"mode_error,omitempty"`
+	CaptureInterfaceExists bool   `json:"capture_interface_exists"`
+	CaptureInterfaceUp     bool   `json:"capture_interface_up"`
+	CaptureInterfaceState  string `json:"capture_interface_state"`
 }
 
 func main() {
@@ -245,9 +252,9 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 	usbOutput := commandOutput(ctx, "lsusb")
 	status.AdapterConnected = strings.Contains(usbOutput, "1d50:606f")
 
+	// Physical CANable interface: always report can0 here.
 	_, statErr := os.Stat("/sys/class/net/can0")
 	status.InterfaceExists = statErr == nil
-
 	if status.InterfaceExists {
 		if data, err := os.ReadFile("/sys/class/net/can0/operstate"); err == nil {
 			status.InterfaceState = strings.TrimSpace(string(data))
@@ -255,6 +262,31 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		status.InterfaceDetails = commandOutput(ctx, "ip", "-details", "link", "show", "can0")
 	} else {
 		status.InterfaceState = "Not present"
+	}
+
+	// Selected capture source: vcan0 in HOME, can0 in VAN.
+	source, sourceErr := selectedCaptureSource()
+	if sourceErr != nil {
+		status.Mode = "Unavailable"
+		status.ModeError = sourceErr.Error()
+		status.CaptureInterfaceState = "Unavailable"
+	} else {
+		status.CaptureInterface = source.interfaceName
+		status.NetworkType = source.networkType
+		status.Mode = source.mode
+
+		interfacePath := "/sys/class/net/" + source.interfaceName
+		_, statErr := os.Stat(interfacePath)
+		status.CaptureInterfaceExists = statErr == nil
+		status.CaptureInterfaceUp = status.CaptureInterfaceExists && interfaceIsUp(source.interfaceName)
+
+		if status.CaptureInterfaceExists {
+			if data, err := os.ReadFile(interfacePath + "/operstate"); err == nil {
+				status.CaptureInterfaceState = strings.TrimSpace(string(data))
+			}
+		} else {
+			status.CaptureInterfaceState = "Not present"
+		}
 	}
 
 	counts := []struct {
@@ -502,7 +534,9 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       <div class="panel-body">
         <div class="status-row"><span>USB adapter</span><span id="usb-detail">—</span></div>
         <div class="status-row"><span>Linux interface</span><span id="can-detail">—</span></div>
-        <div class="status-row"><span>Capture engine</span><span>Not yet implemented</span></div>
+        <div class="status-row"><span>Selected mode</span><span id="selected-mode">Checking</span></div>
+        <div class="status-row"><span>Capture source</span><span id="selected-capture-source">Checking</span></div>
+        <div class="status-row"><span>Capture engine</span><span>Implemented</span></div>
         <div class="status-row"><span>Database captures</span><span id="captures">—</span></div>
         <div class="status-row"><span>Known CAN IDs</span><span id="messages">—</span></div>
       </div>
@@ -513,12 +547,12 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   <section id="monitor" hidden>
     <div class="eyebrow">OBSERVATION</div>
     <h2>Live CAN monitor</h2>
-    <p class="intro">Capture and inspect CAN frames using the isolated virtual CAN interface.</p>
+    <p class="intro">Capture and inspect frames from the source selected by the HOME/VAN switch.</p>
 
     <div class="notice">
-      <strong>Virtual test mode · vcan0</strong><br>
-      This screen currently captures software-generated test frames only.
-      It does not start or configure the physical vehicle interface.
+      <strong id="monitor-mode-title">Checking selected capture mode</strong><br>
+      The selected capture source is determined by the physical HOME/VAN switch.
+      Physical CAN configuration is managed separately in Hardware.
       No CAN messages are transmitted by the capture application.
     </div>
 
@@ -531,7 +565,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       <div class="card">
         <div class="metric-label">Frames received</div>
         <div class="metric-value" id="capture-received">0</div>
-        <div class="metric-note">Read from vcan0</div>
+        <div class="metric-note" id="capture-source-note">Selected capture interface</div>
       </div>
       <div class="card">
         <div class="metric-label">Frames saved</div>
@@ -547,19 +581,19 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 
     <div class="panel">
       <div class="panel-head">
-        <strong>Virtual capture controls</strong>
-        <span class="metric-note">vcan0 only</span>
+        <strong id="capture-controls-title">Capture controls</strong>
+        <span class="metric-note" id="capture-controls-source">Selected source</span>
       </div>
       <div class="panel-body">
         <div class="control-grid">
           <button type="button" class="action-button primary"
             id="capture-start-button"
-            onclick="startVirtualCapture()">
-            Start virtual capture
+            onclick="startCapture()">
+            Start capture
           </button>
           <button type="button" class="action-button danger"
             id="capture-stop-button"
-            onclick="stopVirtualCapture()"
+            onclick="stopCapture()"
             disabled>
             Stop capture
           </button>
@@ -571,7 +605,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
         </div>
         <div id="capture-control-message" class="control-message"
           role="status" aria-live="polite">
-          Ready to capture software test frames.
+          Waiting for the selected capture source.
         </div>
       </div>
     </div>
@@ -826,18 +860,21 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       </div>
     </div>
 
-    <div class="notice">
-      HS-CAN is configured for 500 kbit/s. Configuration enables
-      listen-only mode but does not start the interface.
-      Only start listening when the CANable is connected to the
-      confirmed HS-CAN connections on the vehicle (OBD pins 6 and 14).
-      No CAN messages will be transmitted.
+    <div class="notice" id="can-mode-notice">
+      Physical HS-CAN controls are available only in verified VAN mode.
+      The interface must be configured at 500 kbit/s in listen-only mode
+      before listening can start. The application never transmits CAN messages.
     </div>
   </section>
   <footer>CAN Intelligence · Local vehicle research system · <span id="updated">Waiting for first update</span></footer>
 </main>
 <script>
 const $ = id => document.getElementById(id);
+let selectedCaptureMode = "Unavailable";
+let selectedCaptureInterface = "";
+let selectedCaptureAvailable = false;
+let captureIsRunning = false;
+
 
 function setText(id, value) {
   const element = $(id);
@@ -849,6 +886,17 @@ async function refresh() {
     const response = await fetch('/api/status', {cache:'no-store'});
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const s = await response.json();
+
+    selectedCaptureMode = s.network_type === 'virtual' ? 'HOME' : s.network_type === 'physical' ? 'VAN' : 'Unavailable';
+    selectedCaptureInterface = s.capture_interface || '';
+    selectedCaptureAvailable = s.capture_interface_exists === true && s.capture_interface_up === true;
+
+    setText('selected-mode', selectedCaptureMode);
+    setText('selected-capture-source', selectedCaptureInterface || 'Unavailable');
+    setText('monitor-mode-title', selectedCaptureMode === 'HOME' ? 'HOME mode · virtual testing' : selectedCaptureMode === 'VAN' ? 'VAN mode · passive HS-CAN' : 'Capture mode unavailable');
+    setText('capture-source-note', selectedCaptureInterface ? 'Read from ' + selectedCaptureInterface : 'No capture interface selected');
+    setText('capture-controls-source', selectedCaptureInterface || 'No interface');
+    setText('capture-controls-title', selectedCaptureMode === 'VAN' ? 'Physical HS-CAN capture controls' : selectedCaptureMode === 'HOME' ? 'Virtual capture controls' : 'Capture controls');
 
     setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
     setText('adapter-note', s.adapter_connected ? 'CANable V2 · gs_usb' : 'USB adapter not detected');
@@ -892,6 +940,9 @@ async function refreshCAN() {
     const adapterReady = s.adapter_connected && s.interface_exists;
     const running = s.interface_up === true;
     const protectedMode = s.listen_only === true;
+    const physicalControlsEnabled = s.physical_controls_enabled === true;
+
+    setText('can-mode-notice', s.mode === 'HOME' ? 'HOME mode is active. Physical HS-CAN controls are disabled. Switch to VAN mode and reboot to enable them.' : physicalControlsEnabled ? 'VAN mode is active. HS-CAN must be configured at 500 kbit/s in listen-only mode before listening can start. The application never transmits CAN messages.' : 'The selected mode could not be verified. Physical HS-CAN controls are disabled.');
 
     setText('hardware-adapter', s.adapter_connected ? 'Connected' : 'Not detected');
     setText('hardware-interface', s.interface_exists ? 'can0 present' : 'Not present');
@@ -899,11 +950,14 @@ async function refreshCAN() {
     setText('can-mode-status', protectedMode ? 'Verified · listen-only' : 'Not verified');
     setText('can-running-status', running ? 'Running' : 'Stopped');
 
-    $('can-configure-button').disabled = !adapterReady || running;
-    $('can-start-button').disabled = !adapterReady || running || !protectedMode;
+    $('can-configure-button').disabled = !physicalControlsEnabled || !adapterReady || running;
+    $('can-start-button').disabled = !physicalControlsEnabled || !adapterReady || running || !protectedMode;
     $('can-stop-button').disabled = !s.interface_exists || !running;
 
-    if (!adapterReady) {
+    if (!physicalControlsEnabled) {
+      setCANMessage(s.mode === "HOME" ? "HOME mode: physical HS-CAN controls are disabled. Switch to VAN mode and reboot to enable them." : "Physical CAN controls are unavailable because the selected mode could not be verified.", "error");
+    }
+    else if (!adapterReady) {
       setCANMessage('CANable adapter or can0 interface is not available.');
     } else if (running && protectedMode) {
       setCANMessage('CAN interface is running in verified listen-only mode.', 'success');
@@ -996,15 +1050,19 @@ async function refreshCapture() {
       s.started_at ? 'Started ' + new Date(s.started_at).toLocaleTimeString() : 'Not started'
     );
 
-    $('capture-start-button').disabled = s.running;
+    $("capture-start-button").disabled = s.running || !selectedCaptureAvailable;
     $('capture-stop-button').disabled = !s.running;
 
     if (s.error) {
       setCaptureMessage('Capture error: ' + s.error, 'error');
     } else if (s.running) {
-      setCaptureMessage('Capturing software test frames from vcan0.', 'success');
+      setCaptureMessage('Capturing from ' + (s.interface || selectedCaptureInterface) + (selectedCaptureMode === 'VAN' ? ' in passive listen-only mode.' : ' for virtual testing.'), 'success');
+    } else if (!selectedCaptureInterface) {
+      setCaptureMessage("No capture source is selected. Check the active network mode.", "error");
+    } else if (!selectedCaptureAvailable) {
+      setCaptureMessage(selectedCaptureMode === "VAN" ? "HS-CAN is selected but not running. Configure and start listen-only mode in Hardware first." : "The virtual CAN interface is not available or UP.", "error");
     } else if (!s.capture_id) {
-      setCaptureMessage('Ready to capture software test frames.');
+      setCaptureMessage('Waiting for the selected capture source.');
     } else {
       setCaptureMessage('Capture stopped. Stored frames remain in the database.', 'success');
     }
@@ -1110,11 +1168,11 @@ async function performCaptureAction(path, payload) {
   }
 }
 
-function startVirtualCapture() {
-  performCaptureAction('/api/capture/start', {interface:'vcan0'});
+function startCapture() {
+  performCaptureAction('/api/capture/start');
 }
 
-function stopVirtualCapture() {
+function stopCapture() {
   performCaptureAction('/api/capture/stop');
 }
 
