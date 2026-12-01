@@ -237,15 +237,19 @@ func (m *CaptureManager) start() error {
 	}
 
 	if source.networkType == "physical" {
-		if source.interfaceName != "can0" || source.bitrate != 500000 {
+		if source.interfaceName != "can0" {
 			return fmt.Errorf("physical capture source is not an approved HS-CAN configuration")
 		}
 		if !canAdapterPresent() || !canInterfacePresent() {
 			return fmt.Errorf("CANable adapter or can0 interface not detected")
 		}
-		if !canDetailsAreSafe(canInterfaceDetails()) {
-			return fmt.Errorf("can0 is not verified at 500000 bit/s in listen-only mode")
+		details := canInterfaceDetails()
+		bitrate, supported := configuredCANBitrate(details)
+		if !supported || !canDetailsAreSafeAtBitrate(details, bitrate) {
+			return fmt.Errorf("can0 must be configured at 125000 or 500000 bit/s in verified listen-only mode")
 		}
+		// Record the actual interface bitrate, not the VAN mode's default.
+		source.bitrate = bitrate
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
