@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"fmt"
 	"path/filepath"
 	"testing"
 	"time"
@@ -176,13 +175,21 @@ func TestAnalysisStatusReturnsLatestRun(t *testing.T) {
 func TestAnalysisCandidateLimitIsBounded(t *testing.T) {
 	db, reader := newAnalysisTestDatabases(t)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	_, err := db.Exec(`
-		INSERT INTO networks (id, name, created_at) VALUES (1, 'Test', ?);
-		INSERT INTO can_messages (id, network_id, can_id, is_extended) VALUES (1, 1, 291, 0);
+	if _, err := db.Exec(`
+		INSERT INTO networks (id, name, created_at) VALUES (1, 'Test', ?)
+	`, now); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
+		INSERT INTO can_messages (id, network_id, can_id, is_extended)
+		VALUES (1, 1, 291, 0)
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`
 		INSERT INTO signal_analysis_runs (id, status, started_at, max_frame_id, total_messages)
 		VALUES (1, 'completed', ?, 0, 1)
-	`, now, now)
-	if err != nil {
+	`, now); err != nil {
 		t.Fatal(err)
 	}
 	for i := 0; i < 3; i++ {
@@ -208,5 +215,4 @@ func TestAnalysisCandidateLimitIsBounded(t *testing.T) {
 	if candidates[0].CANID != "0x123" || candidates[0].NetworkName != "Test" {
 		t.Fatalf("unexpected candidate details: %+v", candidates[0])
 	}
-	_ = fmt.Sprintf("%v", candidates)
 }
