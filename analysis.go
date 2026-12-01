@@ -174,11 +174,14 @@ func (m *SignalAnalysisManager) run(runID int64) {
 		}
 	}
 
-	var failed int
+	var failed, processed int64
 	if err := m.db.QueryRow(`
-		SELECT COUNT(*) FROM signal_analysis_message_state
-		WHERE run_id = ? AND status = 'failed'
-	`, runID).Scan(&failed); err != nil {
+		SELECT
+			SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END),
+			SUM(CASE WHEN status IN ('completed', 'failed') THEN 1 ELSE 0 END)
+		FROM signal_analysis_message_state
+		WHERE run_id = ?
+	`, runID).Scan(&failed, &processed); err != nil {
 		m.failRun(runID, err)
 		return
 	}
@@ -190,9 +193,9 @@ func (m *SignalAnalysisManager) run(runID int64) {
 	}
 	_, err := m.db.Exec(`
 		UPDATE signal_analysis_runs
-		SET status = ?, completed_at = ?, error = ?
+		SET status = ?, completed_at = ?, error = ?, processed_messages = ?
 		WHERE id = ?
-	`, status, time.Now().UTC().Format(time.RFC3339Nano), runError, runID)
+	`, status, time.Now().UTC().Format(time.RFC3339Nano), runError, processed, runID)
 	if err != nil {
 		m.failRun(runID, err)
 	}
@@ -387,6 +390,8 @@ func (m *SignalAnalysisManager) Status() (SignalAnalysisStatus, error) {
 	}
 	if result.TotalMessages > 0 {
 		result.Progress = float64(result.ProcessedMessages) / float64(result.TotalMessages) * 100
+	} else if result.Status == "completed" {
+		result.Progress = 100
 	}
 	if err := m.db.QueryRow(`
 		SELECT COUNT(*) FROM signal_candidates WHERE run_id = ?
