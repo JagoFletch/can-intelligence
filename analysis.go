@@ -199,11 +199,21 @@ func (m *SignalAnalysisManager) run(runID int64) {
 }
 
 func (m *SignalAnalysisManager) failRun(runID int64, cause error) {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, _ = m.db.Exec(`
+		UPDATE signal_analysis_message_state
+		SET status = 'failed', error = ?, updated_at = ?
+		WHERE run_id = ? AND status = 'running'
+	`, cause.Error(), now, runID)
 	_, _ = m.db.Exec(`
 		UPDATE signal_analysis_runs
-		SET status = 'failed', completed_at = ?, error = ?
+		SET status = 'failed', completed_at = ?, error = ?,
+		    processed_messages = (
+				SELECT COUNT(*) FROM signal_analysis_message_state
+				WHERE run_id = ? AND status IN ('completed', 'failed')
+		    )
 		WHERE id = ?
-	`, time.Now().UTC().Format(time.RFC3339Nano), cause.Error(), runID)
+	`, now, cause.Error(), runID, runID)
 }
 
 func (m *SignalAnalysisManager) processMessage(runID, messageID int64) error {
