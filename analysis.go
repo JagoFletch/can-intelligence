@@ -223,17 +223,26 @@ func (m *SignalAnalysisManager) processMessage(runID, messageID int64) error {
 		return fmt.Errorf("cannot read analysis snapshot: %w", err)
 	}
 
-	// Analyse the most frequently observed data length for this message.
-	// This avoids mixing different payload layouts or remote-frame DLCs.
+	// Choose the dominant DLC inside this run's frame snapshot. The live
+	// catalogue can continue changing while analysis is in progress.
 	var dlc int
 	err := m.reader.QueryRow(`
-		SELECT d.dlc
-		FROM message_dlc_stats d
-		WHERE d.message_id = ?
-		  AND d.dlc BETWEEN 1 AND 8
-		ORDER BY d.frame_count DESC, d.dlc
+		SELECT f.dlc
+		FROM can_frames f
+		JOIN captures c ON c.id = f.capture_id
+		JOIN can_messages m
+		  ON m.network_id = c.network_id
+		 AND m.can_id = f.can_id
+		 AND m.is_extended = f.is_extended
+		WHERE m.id = ?
+		  AND f.id <= ?
+		  AND f.is_remote = 0
+		  AND f.is_error = 0
+		  AND f.dlc BETWEEN 1 AND 8
+		GROUP BY f.dlc
+		ORDER BY COUNT(*) DESC, f.dlc
 		LIMIT 1
-	`, messageID).Scan(&dlc)
+	`, messageID, maxFrameID).Scan(&dlc)
 	if err == sql.ErrNoRows {
 		return m.completeEmptyMessage(runID, messageID, 0)
 	}
