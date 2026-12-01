@@ -782,6 +782,56 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 
     <div class="notice">Message discovery records which CAN messages have been observed, how frequently they occur and their data lengths. It does not yet establish what those messages mean.</div>
 
+    <div class="section-title">Historical signal analysis</div>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Analyse stored CAN frames</strong>
+        <span class="metric-note" id="analysis-status-label">Not yet run</span>
+      </div>
+      <div class="panel-body">
+        <p class="metric-note">Analysis works through the stored history one message at a time. It uses a fixed frame snapshot, leaves live capture running, and resumes an interrupted run after an application restart. Initial candidates cover changing bytes and adjacent 16-bit values; they are not confirmed vehicle functions or physical units.</p>
+        <div class="status-row">
+          <span id="analysis-progress-text">No analysis has been run.</span>
+          <span id="analysis-candidate-count">0 candidates</span>
+        </div>
+        <progress id="analysis-progress" value="0" max="100" style="width:100%;height:12px"></progress>
+        <div class="control-grid" style="margin-top:12px">
+          <button type="button" class="action-button primary" id="analysis-start-button" onclick="startSignalAnalysis()">Analyse stored frames</button>
+        </div>
+        <div id="analysis-control-message" class="control-message" role="status" aria-live="polite">Analysis has not started.</div>
+      </div>
+    </div>
+
+    <div class="section-title">Signal candidates</div>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Fields showing variation</strong>
+        <span class="metric-note" id="analysis-result-count">No candidates yet</span>
+      </div>
+      <div class="panel-body" style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap">
+          <thead>
+            <tr>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Network</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">CAN ID</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Field</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Samples</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Unique values</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Observed range</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Change rate</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Evidence score</th>
+            </tr>
+          </thead>
+          <tbody id="analysis-candidate-rows">
+            <tr><td colspan="8" style="padding:18px 8px;color:var(--muted)">Run analysis to identify changing fields.</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel-body">
+        <div class="metric-note">Evidence score measures sample quantity, observed variation and value diversity. It is not confidence in a signal's meaning.</div>
+      </div>
+    </div>
+
     <div class="section-title">Discovered message catalogue</div>
     <div class="panel">
       <div class="panel-head">
@@ -1010,7 +1060,7 @@ async function refreshCAN() {
     } else if (running && protectedMode) {
       setCANMessage('CAN interface is running in verified listen-only mode.', 'success');
     } else if (protectedMode) {
-      setCANMessage('Configured for 500 kbit/s in listen-only mode. Interface is stopped.', 'success');
+      setCANMessage('Configured for ' + (configuredBitrate / 1000) + ' kbit/s in listen-only mode. Interface is stopped.', 'success');
     } else {
       setCANMessage('Interface detected. Configure HS-CAN before starting.');
     }
@@ -1388,6 +1438,85 @@ async function refreshDatabase() {
   }
 }
 
+async function refreshSignalAnalysis() {
+  try {
+    const responses = await Promise.all([
+      fetch('/api/analysis/status', {cache:'no-store'}),
+      fetch('/api/discoveries/candidates', {cache:'no-store'})
+    ]);
+    for (const response of responses) {
+      if (!response.ok) throw new Error('Analysis API returned HTTP ' + response.status);
+    }
+    const [status, candidateData] = await Promise.all(
+      responses.map(response => response.json())
+    );
+    const candidates = candidateData.candidates || [];
+    const running = status.status === 'running';
+    $('analysis-start-button').disabled = running;
+    $('analysis-progress').value = Number(status.progress || 0);
+    setText('analysis-candidate-count', Number(status.candidate_count || 0).toLocaleString() + ' candidates');
+    if (!status.id) {
+      setText('analysis-status-label', 'Not yet run');
+      setText('analysis-progress-text', 'No analysis has been run.');
+      setText('analysis-control-message', 'Analysis has not started.');
+    } else {
+      setText('analysis-status-label', status.status);
+      setText('analysis-progress-text',
+        Number(status.processed_messages || 0).toLocaleString() + ' of ' +
+        Number(status.total_messages || 0).toLocaleString() + ' messages processed · ' +
+        Number(status.progress || 0).toFixed(1) + '%');
+      setText('analysis-control-message',
+        status.error || (running ? 'Analysis is running. Live capture continues independently.' :
+          status.status === 'completed' ? 'Analysis completed for the stored frame snapshot.' :
+          'Analysis did not complete successfully.'));
+    }
+    const body = $('analysis-candidate-rows');
+    if (candidates.length === 0) {
+      showDatabaseTableMessage('analysis-candidate-rows', 8,
+        status.id ? 'No variable fields met the current evidence threshold.' :
+          'Run analysis to identify changing fields.');
+    } else {
+      body.replaceChildren();
+      for (const candidate of candidates) {
+        const row = document.createElement('tr');
+        addDatabaseCell(row, candidate.network_name);
+        addDatabaseCell(row, candidate.can_id + ' · ' + candidate.format);
+        addDatabaseCell(row, candidate.start_bit + '–' +
+          (candidate.start_bit + candidate.bit_length - 1) + ' (' +
+          candidate.bit_length + '-bit, ' + candidate.byte_order + ')');
+        addDatabaseCell(row, Number(candidate.samples).toLocaleString());
+        addDatabaseCell(row, Number(candidate.unique_values).toLocaleString());
+        addDatabaseCell(row, candidate.minimum + '–' + candidate.maximum);
+        addDatabaseCell(row, (Number(candidate.change_rate) * 100).toFixed(1) + '%');
+        addDatabaseCell(row, (Number(candidate.confidence) * 100).toFixed(1) + '%');
+        body.appendChild(row);
+      }
+    }
+    setText('analysis-result-count', candidates.length.toLocaleString() + ' shown · maximum 200');
+  } catch (error) {
+    setText('analysis-status-label', 'Unavailable');
+    setText('analysis-control-message', 'Unable to load analysis: ' + error.message);
+  }
+}
+
+async function startSignalAnalysis() {
+  $('analysis-start-button').disabled = true;
+  setText('analysis-control-message', 'Starting analysis…');
+  try {
+    const response = await fetch('/api/analysis/start', {
+      method: 'POST',
+      cache: 'no-store'
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Could not start analysis');
+    setText('analysis-control-message', 'Analysis run #' + result.run_id + ' has started.');
+    await refreshSignalAnalysis();
+  } catch (error) {
+    setText('analysis-control-message', 'Could not start analysis: ' + error.message);
+    $('analysis-start-button').disabled = false;
+  }
+}
+
 function renderDiscoveredMessages() {
   const filter = ($('discovery-filter').value || '').trim().toLowerCase();
   const filtered = discoveredMessages.filter(message => {
@@ -1442,6 +1571,7 @@ function renderDiscoveredMessages() {
 
 async function refreshDiscoveries() {
   try {
+    await refreshSignalAnalysis();
     const response = await fetch('/api/discoveries/messages', {cache:'no-store'});
     if (!response.ok) throw new Error('Discoveries API returned HTTP ' + response.status);
 
