@@ -47,7 +47,7 @@ func TestProcessMessageStoresCandidatesAndProgress(t *testing.T) {
 	_, err := db.Exec(`
 		INSERT INTO networks
 			(id, name, interface, created_at, network_type, network_key)
-		VALUES (1, 'Test network', 'vcan0', ?, 'virtual', 'virtual:test')
+		VALUES (2, 'Test network', 'vcan0', ?, 'virtual', 'virtual:test')
 	`, now)
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestProcessMessageStoresCandidatesAndProgress(t *testing.T) {
 	_, err = db.Exec(`
 		INSERT INTO captures
 			(id, started_at, interface, mode, network_id)
-		VALUES (1, ?, 'vcan0', 'virtual', 1)
+		VALUES (1, ?, 'vcan0', 'virtual', 2)
 	`, now)
 	if err != nil {
 		t.Fatal(err)
@@ -63,7 +63,7 @@ func TestProcessMessageStoresCandidatesAndProgress(t *testing.T) {
 	_, err = db.Exec(`
 		INSERT INTO can_messages
 			(id, network_id, can_id, is_extended, total_frames)
-		VALUES (1, 1, 291, 0, 120)
+		VALUES (1, 2, 291, 0, 120)
 	`)
 	if err != nil {
 		t.Fatal(err)
@@ -176,13 +176,13 @@ func TestAnalysisCandidateLimitIsBounded(t *testing.T) {
 	db, reader := newAnalysisTestDatabases(t)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	if _, err := db.Exec(`
-		INSERT INTO networks (id, name, created_at) VALUES (1, 'Test', ?)
+		INSERT INTO networks (id, name, created_at) VALUES (2, 'Test', ?)
 	`, now); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := db.Exec(`
 		INSERT INTO can_messages (id, network_id, can_id, is_extended)
-		VALUES (1, 1, 291, 0)
+		VALUES (1, 2, 291, 0)
 	`); err != nil {
 		t.Fatal(err)
 	}
