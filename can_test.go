@@ -54,6 +54,29 @@ func TestCanDetailsAreSafe(t *testing.T) {
 	}
 }
 
+func TestConfiguredCANBitrate(t *testing.T) {
+	tests := []struct {
+		name    string
+		details string
+		want    int
+		ok      bool
+	}{
+		{"125 kbit/s", "can0: bitrate 125000 listen-only", 125000, true},
+		{"500 kbit/s", "can0: bitrate 500000 listen-only", 500000, true},
+		{"unsupported bitrate", "can0: bitrate 250000 listen-only", 0, false},
+		{"missing bitrate", "can0: listen-only", 0, false},
+		{"invalid bitrate", "can0: bitrate invalid listen-only", 0, false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, ok := configuredCANBitrate(tt.details)
+			if got != tt.want || ok != tt.ok {
+				t.Fatalf("configuredCANBitrate() = (%d, %v), want (%d, %v)", got, ok, tt.want, tt.ok)
+			}
+		})
+	}
+}
+
 func TestCanDetailsAreSafeAtBitrate(t *testing.T) {
 	tests := []struct {
 		name    string
