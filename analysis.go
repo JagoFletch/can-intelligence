@@ -177,8 +177,8 @@ func (m *SignalAnalysisManager) run(runID int64) {
 	var failed, processed int64
 	if err := m.db.QueryRow(`
 		SELECT
-			SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END),
-			SUM(CASE WHEN status IN ('completed', 'failed') THEN 1 ELSE 0 END)
+			COALESCE(SUM(CASE WHEN status = 'failed' THEN 1 ELSE 0 END), 0),
+			COALESCE(SUM(CASE WHEN status IN ('completed', 'failed') THEN 1 ELSE 0 END), 0)
 		FROM signal_analysis_message_state
 		WHERE run_id = ?
 	`, runID).Scan(&failed, &processed); err != nil {
