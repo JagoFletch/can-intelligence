@@ -294,6 +294,26 @@ func (a *App) handleCANStop(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+// configuredCANBitrate returns the configured bitrate only when it is one of
+// the two supported physical capture rates.
+func configuredCANBitrate(details string) (int, bool) {
+	fields := strings.Fields(strings.ToLower(details))
+	for i, field := range fields {
+		if field != "bitrate" || i+1 >= len(fields) {
+			continue
+		}
+		bitrate, err := strconv.Atoi(fields[i+1])
+		if err != nil {
+			return 0, false
+		}
+		if bitrate == 125000 || bitrate == 500000 {
+			return bitrate, true
+		}
+		return 0, false
+	}
+	return 0, false
+}
+
 // canDetailsAreSafe verifies the normal HS-CAN bitrate and listen-only mode.
 func canDetailsAreSafe(details string) bool {
 	return canDetailsAreSafeAtBitrate(details, 125000) || canDetailsAreSafeAtBitrate(details, 500000)
