@@ -814,7 +814,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
             <tr>
               <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Network</th>
               <th style="padding:10px 8px;border-bottom:1px solid var(--line)">CAN ID</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Field</th>
+              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Byte offset / field</th>
               <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Samples</th>
               <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Unique values</th>
               <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Observed range</th>
@@ -1481,9 +1481,8 @@ async function refreshSignalAnalysis() {
         const row = document.createElement('tr');
         addDatabaseCell(row, candidate.network_name);
         addDatabaseCell(row, candidate.can_id + ' · ' + candidate.format);
-        addDatabaseCell(row, candidate.start_bit + '–' +
-          (candidate.start_bit + candidate.bit_length - 1) + ' (' +
-          candidate.bit_length + '-bit, ' + candidate.byte_order + ')');
+        addDatabaseCell(row, 'Byte ' + Math.floor(candidate.start_bit / 8) +
+          ' · ' + candidate.bit_length + '-bit · ' + candidate.byte_order);
         addDatabaseCell(row, Number(candidate.samples).toLocaleString());
         addDatabaseCell(row, Number(candidate.unique_values).toLocaleString());
         addDatabaseCell(row, candidate.minimum + '–' + candidate.maximum);
