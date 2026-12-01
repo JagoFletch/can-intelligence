@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net/url"
 	"os"
 	"os/exec"
 	"strconv"
@@ -22,8 +23,9 @@ const (
 )
 
 type App struct {
-	db      *sql.DB
-	capture *CaptureManager
+	db       *sql.DB
+	capture  *CaptureManager
+	analysis *SignalAnalysisManager
 }
 
 type Status struct {
@@ -69,8 +71,24 @@ func main() {
 		log.Fatalf("Cannot initialise database: %v", err)
 	}
 
+	readerURL := url.URL{Scheme: "file", Path: dbPath}
+	readerDSN := readerURL.String() + "?mode=ro&_busy_timeout=5000&_query_only=1"
+	readerDB, err := sql.Open("sqlite3", readerDSN)
+	if err != nil {
+		log.Fatalf("Cannot open read-only analysis database: %v", err)
+	}
+	defer readerDB.Close()
+	readerDB.SetMaxOpenConns(1)
+	if err := readerDB.Ping(); err != nil {
+		log.Fatalf("Cannot access read-only analysis database: %v", err)
+	}
+
 	captureManager := NewCaptureManager(db)
-	app := &App{db: db, capture: captureManager}
+	analysisManager := NewSignalAnalysisManager(db, readerDB)
+	if err := analysisManager.Resume(); err != nil {
+		log.Fatalf("Cannot resume interrupted signal analysis: %v", err)
+	}
+	app := &App{db: db, capture: captureManager, analysis: analysisManager}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", app.handleHome)
@@ -89,6 +107,9 @@ func main() {
 	mux.HandleFunc("/api/database/captures", app.handleDatabaseCaptures)
 	mux.HandleFunc("/api/database/frames", app.handleDatabaseFrames)
 	mux.HandleFunc("/api/discoveries/messages", app.handleDiscoveredMessages)
+	mux.HandleFunc("/api/analysis/start", app.handleAnalysisStart)
+	mux.HandleFunc("/api/analysis/status", app.handleAnalysisStatus)
+	mux.HandleFunc("/api/discoveries/candidates", app.handleSignalCandidates)
 
 	server := &http.Server{
 		Addr:              listenAddress,
