@@ -73,13 +73,15 @@ func TestTrainingRecoveryMarksRunningSessionsInterrupted(t *testing.T) {
 
 func TestTrainingHandlersRequireExpectedMethods(t *testing.T) {
 	app:=&App{}
-	tests:=[]struct{name string;handler http.HandlerFunc}{
-		{"status",app.handleTrainingStatus},{"start",app.handleTrainingStart},
-		{"advance",app.handleTrainingAdvance},{"finish",app.handleTrainingFinish},
+	tests:=[]struct{name string;handler http.HandlerFunc;want int}{
+		{"status",app.handleTrainingStatus,http.StatusOK},
+		{"start",app.handleTrainingStart,http.StatusMethodNotAllowed},
+		{"advance",app.handleTrainingAdvance,http.StatusMethodNotAllowed},
+		{"finish",app.handleTrainingFinish,http.StatusMethodNotAllowed},
 	}
 	for _,test:=range tests{t.Run(test.name,func(t *testing.T){
 		recorder:=httptest.NewRecorder();request:=httptest.NewRequest(http.MethodGet,"/",nil)
 		test.handler(recorder,request)
-		if recorder.Code!=http.StatusMethodNotAllowed{t.Fatalf("status=%d, want 405",recorder.Code)}
+		if recorder.Code!=test.want{t.Fatalf("status=%d, want %d",recorder.Code,test.want)}
 	})}
 }
