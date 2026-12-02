@@ -32,7 +32,7 @@ func trainingProtocol(key, title, description string, phases ...trainingPhaseDef
 
 func windowTrainingProtocol(key, title, window, direction, press, starting string) trainingProtocolDefinition {
 	return trainingProtocol(key, title, "Observe the "+window+" window moving "+direction+".",
-		trainingPhase(key+"_baseline", "Window position baseline", "With ignition at position II and the engine OFF, set the "+window+" window to the stated starting position: "+starting+" Keep the window path clear and do not touch other controls."),
+		trainingPhase(key+"_baseline", "Window position baseline", "Before starting this exercise, position the "+window+" window as follows: "+starting+". With ignition at position II and the engine OFF, confirm it is already in that position. Do not touch the switch during this baseline. Keep the window path clear."),
 		trainingPhase(key+"_command", "Operate "+window+" window "+direction, "Use the switch for the "+window+" window. "+press+" Keep hands, fingers and objects clear of the window opening. Do not touch other controls."),
 		trainingPhase(key+"_settled", "Window movement completed", "Release the switch and allow the window to stop moving. Leave the control untouched while this phase records."))
 }
@@ -41,7 +41,7 @@ func gearTrainingProtocol(key, gear string) trainingProtocolDefinition {
 	label := gear
 	return trainingProtocol(key, "Select "+label+" gear", "Observe the manual gearbox position for "+label+".",
 		trainingPhase(key+"_neutral", "Gearbox in neutral", "Engine OFF, vehicle stationary on level ground and handbrake firmly applied. Confirm the gear lever is in neutral. Do not touch the pedals or lever during this baseline."),
-		trainingPhase(key+"_selected", label+" selected", "Keep the engine OFF and handbrake firmly applied. Fully depress the clutch, select "+label+" without forcing the lever, then keep the clutch depressed and the lever steady. Do not start the engine."),
+		trainingPhase(key+"_selected", label+" selected", "Turn the ignition to position II without starting the engine. Keep the handbrake firmly applied. Fully depress the clutch, select "+label+" without forcing the lever, then keep the clutch depressed and the lever steady."),
 		trainingPhase(key+"_returned", "Return to neutral", "With the clutch still fully depressed, return the lever to neutral. Keep the engine OFF and handbrake applied."))
 }
 
