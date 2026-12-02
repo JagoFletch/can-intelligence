@@ -291,3 +291,37 @@ func TestCaptureStopsWhenDatabaseCannotSaveFrames(t *testing.T) {
 		t.Fatalf("capture frame_count = %d, want 0", frameCount)
 	}
 }
+
+func TestCaptureNeedsInterfaceShutdown(t *testing.T) {
+	tests := []struct {
+		name         string
+		interfaceName string
+		cancel       bool
+		captureFailed bool
+		want         bool
+	}{
+		{name: "normal physical stop", interfaceName: "can0", cancel: true, want: false},
+		{name: "unexpected physical exit", interfaceName: "can0", want: true},
+		{name: "physical storage failure", interfaceName: "can0", cancel: true, captureFailed: true, want: true},
+		{name: "physical scanner failure", interfaceName: "can0", cancel: true, captureFailed: true, want: true},
+		{name: "virtual capture failure", interfaceName: "vcan0", cancel: true, captureFailed: true, want: false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if test.cancel {
+				cancel()
+			}
+
+			session := &captureSession{
+				interfaceName: test.interfaceName,
+				ctx:           ctx,
+			}
+			if got := captureNeedsInterfaceShutdown(session, test.captureFailed); got != test.want {
+				t.Fatalf("captureNeedsInterfaceShutdown() = %v, want %v", got, test.want)
+			}
+		})
+	}
+}
