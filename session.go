@@ -174,7 +174,7 @@ func (a *App) handleSessionStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if err := a.capture.stop(); err != nil {
+	if err := a.capture.stopAndWait(); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
