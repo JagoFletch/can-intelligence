@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - feature/message-discovery
+      - feature/unified-capture-controller
   pull_request:
     branches:
       - feature/message-discovery
