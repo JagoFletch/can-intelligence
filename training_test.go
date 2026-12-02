@@ -127,6 +127,28 @@ func TestTrainingSessionStoresPhaseBoundaries(t *testing.T) {
 	if len(statusResult.Phases[0].CANIDs) != 1 || statusResult.Phases[0].CANIDs[0] != "0x123" {
 		t.Fatalf("unexpected phase CAN IDs: %+v", statusResult.Phases[0].CANIDs)
 	}
+	if len(statusResult.Phases[0].Messages) != 1 ||
+		statusResult.Phases[0].Messages[0].FramesSaved != 1 ||
+		statusResult.Phases[0].Messages[0].DistinctPayloads != 1 {
+		t.Fatalf("unexpected per-message payload summary: %+v", statusResult.Phases[0].Messages)
+	}
+}
+
+func TestTrainingSchemaAllowsFutureProtocolNames(t *testing.T) {
+	db := newTrainingTestDB(t)
+	_, err := db.Exec(`INSERT INTO training_sessions
+		(protocol,status,started_at,capture_id,network_id,interface,bitrate)
+		VALUES ('future_protocol','completed','2026-12-02T10:00:00Z',1,1,'can0',125000)`)
+	if err != nil {
+		t.Fatalf("schema still rejects a new training protocol: %v", err)
+	}
+	var violations int
+	if err := db.QueryRow("SELECT COUNT(*) FROM pragma_foreign_key_check").Scan(&violations); err != nil {
+		t.Fatal(err)
+	}
+	if violations != 0 {
+		t.Fatalf("foreign key violations after protocol insert: %d", violations)
+	}
 }
 
 func TestTrainingRecoveryMarksRunningSessionsInterrupted(t *testing.T) {
