@@ -28,6 +28,7 @@ type App struct {
 	db       *sql.DB
 	capture  *CaptureManager
 	analysis *SignalAnalysisManager
+	training *TrainingManager
 }
 
 type Status struct {
@@ -75,6 +76,9 @@ func main() {
 	if err := recoverInterruptedCaptures(db); err != nil {
 		log.Fatalf("Cannot recover interrupted capture sessions: %v", err)
 	}
+	if err := recoverInterruptedTrainingSessions(db); err != nil {
+		log.Fatalf("Cannot recover interrupted guided training sessions: %v", err)
+	}
 
 	readerURL := url.URL{Scheme: "file", Path: dbPath}
 	readerDSN := readerURL.String() + "?mode=ro&_busy_timeout=5000&_query_only=1"
@@ -93,7 +97,8 @@ func main() {
 	if err := analysisManager.Resume(); err != nil {
 		log.Fatalf("Cannot resume interrupted signal analysis: %v", err)
 	}
-	app := &App{db: db, capture: captureManager, analysis: analysisManager}
+	trainingManager := NewTrainingManager(db, captureManager)
+	app := &App{db: db, capture: captureManager, analysis: analysisManager, training: trainingManager}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", app.handleHome)
@@ -115,6 +120,10 @@ func main() {
 	mux.HandleFunc("/api/analysis/start", app.handleAnalysisStart)
 	mux.HandleFunc("/api/analysis/status", app.handleAnalysisStatus)
 	mux.HandleFunc("/api/discoveries/candidates", app.handleSignalCandidates)
+	mux.HandleFunc("/api/training/status", app.handleTrainingStatus)
+	mux.HandleFunc("/api/training/start", app.handleTrainingStart)
+	mux.HandleFunc("/api/training/advance", app.handleTrainingAdvance)
+	mux.HandleFunc("/api/training/finish", app.handleTrainingFinish)
 
 	server := &http.Server{
 		Addr:              listenAddress,
@@ -583,6 +592,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   <button data-view="monitor">Live monitor</button>
   <button data-view="database">Database</button>
   <button data-view="discoveries">Discoveries</button>
+  <button data-view="training">Guided training</button>
   <button data-view="hardware">Hardware</button>
 </nav>
 </div>
@@ -917,6 +927,53 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       </div>
     </div>
   </section>
+
+  <section id="training" hidden>
+    <div class="eyebrow">CONTROLLED OBSERVATIONS</div>
+    <h2>Guided vehicle training</h2>
+    <p class="intro">Record controlled, user-confirmed changes in vehicle state and compare the CAN traffic before, during and after each action.</p>
+    <div class="notice">
+      <strong>Safety requirements</strong><br>
+      Vehicle stationary on level ground, handbrake applied, gearbox in neutral and engine kept OFF throughout. Never perform these tests while driving. The system only listens to CAN and never transmits messages.
+    </div>
+    <div class="panel">
+      <div class="panel-head"><strong>Training exercise</strong><span class="metric-note" id="training-readiness">Checking VAN mode…</span></div>
+      <div class="panel-body">
+        <div id="training-start-panel">
+          <p class="metric-note">Each exercise records three phases: a baseline, the requested action, and a return to the original state. Pressing the confirmation button marks the boundary between phases.</p>
+          <label for="training-protocol-select" class="metric-label">Choose an exercise</label>
+          <select id="training-protocol-select" style="display:block;width:100%;margin-top:7px;padding:12px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit">
+            <option value="ignition">Ignition OFF / position II / OFF</option>
+            <option value="brake">Brake pedal released / pressed / released</option>
+            <option value="accelerator">Accelerator released / pressed / released</option>
+          </select>
+          <div class="metric-note" style="margin-top:10px">Starting an exercise automatically starts a new physical HS-CAN capture in verified listen-only mode. Stop any existing capture first.</div>
+          <div class="control-grid"><button type="button" class="action-button primary" id="training-start-button" onclick="startTraining()">Start guided training</button></div>
+        </div>
+        <div id="training-active-panel" hidden>
+          <div class="status-row"><span id="training-progress">Phase 1 of 3</span><span id="training-session-label">Session —</span></div>
+          <div style="height:7px;background:var(--bg);border-radius:6px;overflow:hidden;margin:12px 0 18px"><div id="training-progress-bar" style="height:100%;width:0;background:var(--accent);transition:width .2s"></div></div>
+          <div class="eyebrow">CURRENT INSTRUCTION</div>
+          <h3 id="training-phase-title" style="font-size:20px;margin:8px 0">Waiting for training session</h3>
+          <p id="training-phase-instruction" style="font-size:15px;line-height:1.6;color:var(--text)"></p>
+          <div class="metric-note" id="training-phase-started"></div>
+          <div class="control-grid">
+            <button type="button" class="action-button primary" id="training-next-button" onclick="advanceTraining()">I've completed this step</button>
+            <button type="button" class="action-button danger" id="training-abort-button" onclick="abortTraining()">Abandon training</button>
+          </div>
+        </div>
+        <div id="training-message" class="control-message" role="status" aria-live="polite">Guided training is available only in verified VAN mode.</div>
+      </div>
+    </div>
+    <div class="section-title">How the evidence is stored</div>
+    <div class="panel"><div class="panel-body">
+      <div class="status-row"><span>User action</span><span>Stored as a confirmed label</span></div>
+      <div class="status-row"><span>CAN evidence</span><span>Raw frames retained unchanged</span></div>
+      <div class="status-row"><span>Phase boundaries</span><span>Capture and frame ID ranges recorded</span></div>
+      <div class="status-row"><span>Interpretation</span><span>Not automatically assigned to a CAN signal</span></div>
+    </div></div>
+  </section>
+
   <section id="hardware" hidden>
     <div class="eyebrow">CONNECTIONS</div><h2>Hardware and configuration</h2>
     <p class="intro">The physical adapter and Linux network interface detected by the Raspberry Pi.</p>
@@ -1649,6 +1706,114 @@ async function refreshDiscoveries() {
 
 $('discovery-filter').addEventListener('input', renderDiscoveredMessages);
 
+
+/* Guided training */
+
+let trainingSession = null;
+let trainingRequestRunning = false;
+
+function setTrainingMessage(message, type = '') {
+  const element = $('training-message');
+  element.textContent = message;
+  element.className = 'control-message' + (type ? ' ' + type : '');
+}
+
+async function refreshTraining() {
+  try {
+    const response = await fetch('/api/training/status', {cache:'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const result = await response.json();
+    trainingSession = result.session || null;
+    const active = trainingSession && trainingSession.status === 'running';
+    $('training-start-panel').hidden = !!active;
+    $('training-active-panel').hidden = !active;
+    const ready = selectedCaptureMode === 'VAN' && selectedCaptureAvailable && !captureIsRunning;
+    setText('training-readiness', selectedCaptureMode !== 'VAN' ? 'VAN mode required' :
+      !selectedCaptureAvailable ? 'CANable unavailable' :
+      captureIsRunning && !active ? 'Stop current capture first' : 'VAN mode · receive-only');
+    $('training-start-button').disabled = !ready || trainingRequestRunning || !!active;
+    if (active && trainingSession.phase) {
+      const phase = trainingSession.phase;
+      const index = Number(trainingSession.phase_index || phase.sequence || 1);
+      const count = Number(trainingSession.phase_count || 3);
+      setText('training-progress', 'Phase ' + index + ' of ' + count);
+      setText('training-session-label', 'Session #' + trainingSession.id);
+      $('training-progress-bar').style.width = ((index / count) * 100) + '%';
+      setText('training-phase-title', phase.label);
+      setText('training-phase-instruction', phase.instruction);
+      setText('training-phase-started', 'Recording since ' + new Date(phase.started_at).toLocaleTimeString());
+      $('training-next-button').textContent = index >= count ? 'Finish training' : "I've completed this step";
+      $('training-next-button').disabled = trainingRequestRunning;
+      $('training-abort-button').disabled = trainingRequestRunning;
+      setTrainingMessage('Capture is running. Complete the instruction, then confirm to mark the next phase boundary.', 'success');
+    } else if (trainingSession) {
+      const summary = 'Last session #' + trainingSession.id + ' · ' + trainingSession.title + ' · ' + trainingSession.status;
+      setTrainingMessage(trainingSession.error ? summary + ' · ' + trainingSession.error : summary,
+        trainingSession.status === 'completed' ? 'success' : '');
+    } else {
+      setTrainingMessage(ready ? 'Ready to start a controlled training exercise.' :
+        'Guided training requires verified VAN mode, a detected CANable adapter and no other active capture.');
+    }
+  } catch (error) {
+    setTrainingMessage('Unable to load guided training status: ' + error.message, 'error');
+    $('training-start-button').disabled = true;
+  }
+}
+
+async function trainingPost(path, payload, successMessage) {
+  if (trainingRequestRunning) return;
+  trainingRequestRunning = true;
+  $('training-start-button').disabled = true;
+  $('training-next-button').disabled = true;
+  $('training-abort-button').disabled = true;
+  setTrainingMessage('Recording training action…');
+  try {
+    const response = await fetch(path, {
+      method:'POST', cache:'no-store',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Training request failed');
+    trainingSession = result.session || trainingSession;
+    setTrainingMessage(successMessage, 'success');
+    await refreshCapture();
+    await refreshCAN();
+    await refreshTraining();
+  } catch (error) {
+    setTrainingMessage('Training action failed: ' + error.message, 'error');
+    await refreshTraining();
+  } finally {
+    trainingRequestRunning = false;
+    await refreshTraining();
+  }
+}
+
+function startTraining() {
+  const protocol = $('training-protocol-select').value;
+  const bitrate = Number($('can-bitrate-select').value);
+  trainingPost('/api/training/start', {protocol,bitrate},
+    'Training started. Follow each instruction and confirm only after completing the action.');
+}
+
+function advanceTraining() {
+  if (!trainingSession) return;
+  const sessionID = trainingSession.id;
+  if (Number(trainingSession.phase_index) >= Number(trainingSession.phase_count)) {
+    trainingPost('/api/training/finish', {session_id:sessionID},
+      'Training completed. Raw CAN evidence and phase labels have been saved.');
+  } else {
+    trainingPost('/api/training/advance', {session_id:sessionID},
+      'Phase recorded. Follow the next instruction.');
+  }
+}
+
+function abortTraining() {
+  if (!trainingSession || !confirm('Abandon this training session? The captured frames will be retained, but the session will be labelled as aborted.')) return;
+  trainingPost('/api/training/finish', {session_id:trainingSession.id,aborted:true},
+    'Training abandoned. Captured frames have been retained.');
+}
+
 /* Dashboard navigation */
 
 document.querySelectorAll('nav button').forEach(button => {
@@ -1672,12 +1837,16 @@ document.querySelectorAll('nav button').forEach(button => {
     if (button.dataset.view === "discoveries") {
       refreshDiscoveries();
     }
+    if (button.dataset.view === "training") {
+      refreshTraining();
+    }
   });
 });
 
 refresh();
 refreshCAN();
 refreshCapture();
+refreshTraining();
 
 setInterval(refresh, 3000);
 setInterval(refreshCAN, 3000);
@@ -1686,6 +1855,7 @@ setInterval(refreshCapture, 1500);
 setInterval(() => {
   if (!$("database").hidden) refreshDatabase();
   if (!$("discoveries").hidden) refreshDiscoveries();
+  if (!$("training").hidden) refreshTraining();
 }, 10000);
 </script>
 </body>

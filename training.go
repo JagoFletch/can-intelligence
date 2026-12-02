@@ -1,0 +1,224 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"sync"
+	"time"
+)
+
+type trainingPhaseDefinition struct {
+	Key string
+	Label string
+	Instruction string
+}
+type trainingProtocolDefinition struct {
+	Key string
+	Title string
+	Description string
+	Phases []trainingPhaseDefinition
+}
+var trainingProtocols = map[string]trainingProtocolDefinition{
+	"ignition": {Key:"ignition", Title:"Ignition state", Description:"Compare ignition OFF, position II and the return to OFF.", Phases: []trainingPhaseDefinition{
+		{Key:"ignition_off", Label:"Ignition OFF baseline", Instruction:"Ensure the ignition is fully OFF. Keep your hands away from all controls and allow this baseline phase to record."},
+		{Key:"position_ii", Label:"Ignition position II", Instruction:"Turn the key to position II. Do not start the engine. Leave all other controls untouched while this phase records."},
+		{Key:"ignition_off_return", Label:"Return to ignition OFF", Instruction:"Turn the key fully back to OFF. Leave all other controls untouched while the return phase records."},
+	}},
+	"brake": {Key:"brake", Title:"Brake pedal", Description:"Compare the brake pedal released, pressed and released again.", Phases: []trainingPhaseDefinition{
+		{Key:"brake_released", Label:"Brake released baseline", Instruction:"With ignition at position II and the engine OFF, keep the brake pedal completely released. Do not touch other controls."},
+		{Key:"brake_pressed", Label:"Brake pedal pressed", Instruction:"Press the brake pedal firmly and hold it steady. Keep the vehicle stationary and do not touch other controls."},
+		{Key:"brake_released_return", Label:"Brake pedal released", Instruction:"Release the brake pedal fully and leave it untouched while this return phase records."},
+	}},
+	"accelerator": {Key:"accelerator", Title:"Accelerator pedal", Description:"Compare the accelerator pedal released, pressed and released again.", Phases: []trainingPhaseDefinition{
+		{Key:"accelerator_released", Label:"Accelerator released baseline", Instruction:"With ignition at position II and the engine OFF, keep the accelerator pedal completely released. Do not touch other controls."},
+		{Key:"accelerator_pressed", Label:"Accelerator pedal pressed", Instruction:"Press the accelerator smoothly to a moderate position and hold it steady. Do not start the engine."},
+		{Key:"accelerator_released_return", Label:"Accelerator pedal released", Instruction:"Release the accelerator pedal fully and leave it untouched while this return phase records."},
+	}},
+}
+
+type TrainingManager struct { db *sql.DB; capture *CaptureManager; mu sync.Mutex }
+type trainingStartRequest struct { Protocol string `json:"protocol"`; Bitrate int `json:"bitrate"` }
+type trainingActionRequest struct { SessionID int64 `json:"session_id"`; Aborted bool `json:"aborted,omitempty"` }
+type trainingPhaseStatus struct {
+	Sequence int `json:"sequence"`
+	Key string `json:"key"`
+	Label string `json:"label"`
+	Instruction string `json:"instruction"`
+	StartedAt string `json:"started_at"`
+	StartFrameID int64 `json:"start_frame_id"`
+}
+type trainingSessionStatus struct {
+	ID int64 `json:"id"`
+	Protocol string `json:"protocol"`
+	Title string `json:"title"`
+	Status string `json:"status"`
+	StartedAt string `json:"started_at"`
+	EndedAt string `json:"ended_at"`
+	CaptureID int64 `json:"capture_id"`
+	PhaseIndex int `json:"phase_index"`
+	PhaseCount int `json:"phase_count"`
+	Phase *trainingPhaseStatus `json:"phase"`
+	Error string `json:"error,omitempty"`
+}
+
+func NewTrainingManager(db *sql.DB, capture *CaptureManager) *TrainingManager {
+	return &TrainingManager{db:db, capture:capture}
+}
+
+func createTrainingSession(db *sql.DB, protocol string, captureID int64) (int64,error) {
+	definition,ok:=trainingProtocols[protocol]; if !ok { return 0,fmt.Errorf("unknown training protocol %q",protocol) }
+	tx,err:=db.Begin(); if err!=nil{return 0,err}
+	rollback:=func(cause error)(int64,error){_ = tx.Rollback();return 0,cause}
+	var active int
+	if err:=tx.QueryRow("SELECT COUNT(*) FROM training_sessions WHERE status = 'running'").Scan(&active);err!=nil{return rollback(err)}
+	if active!=0{return rollback(fmt.Errorf("a guided training session is already running"))}
+	var networkID sql.NullInt64; var iface string; var bitrate sql.NullInt64
+	if err:=tx.QueryRow("SELECT network_id, interface, bitrate FROM captures WHERE id = ?",captureID).Scan(&networkID,&iface,&bitrate);err!=nil{return rollback(fmt.Errorf("cannot find capture session %d: %w",captureID,err))}
+	if iface!="can0" || !networkID.Valid{return rollback(fmt.Errorf("guided training requires a recorded physical HS-CAN capture"))}
+	var frameID int64
+	if err:=tx.QueryRow("SELECT COALESCE(MAX(id), 0) FROM can_frames WHERE capture_id = ?",captureID).Scan(&frameID);err!=nil{return rollback(err)}
+	now:=time.Now().UTC().Format(time.RFC3339Nano)
+	var bitrateValue any; if bitrate.Valid{bitrateValue=bitrate.Int64}
+	result,err:=tx.Exec("INSERT INTO training_sessions (protocol,status,started_at,capture_id,network_id,interface,bitrate) VALUES (?,'running',?,?,?,?,?)",protocol,now,captureID,networkID.Int64,iface,bitrateValue)
+	if err!=nil{return rollback(fmt.Errorf("cannot create guided training session: %w",err))}
+	sessionID,err:=result.LastInsertId();if err!=nil{return rollback(err)}
+	first:=definition.Phases[0]
+	_,err=tx.Exec("INSERT INTO training_phases (training_session_id,sequence,phase_key,label,instruction,started_at,start_frame_id) VALUES (?,1,?,?,?,?,?)",sessionID,first.Key,first.Label,first.Instruction,now,frameID)
+	if err!=nil{return rollback(fmt.Errorf("cannot create initial training phase: %w",err))}
+	if err:=tx.Commit();err!=nil{return 0,fmt.Errorf("cannot commit guided training session: %w",err)}
+	return sessionID,nil
+}
+
+func advanceTrainingPhase(db *sql.DB,sessionID int64) error {
+	tx,err:=db.Begin();if err!=nil{return err}
+	rollback:=func(cause error)error{_ = tx.Rollback();return cause}
+	var protocol,status string;var captureID int64
+	if err:=tx.QueryRow("SELECT protocol,status,capture_id FROM training_sessions WHERE id = ?",sessionID).Scan(&protocol,&status,&captureID);err!=nil{return rollback(fmt.Errorf("cannot find training session: %w",err))}
+	if status!="running"{return rollback(fmt.Errorf("training session is not running"))}
+	definition,ok:=trainingProtocols[protocol];if !ok{return rollback(fmt.Errorf("training protocol %q is unavailable",protocol))}
+	var phaseID int64;var sequence int
+	err=tx.QueryRow("SELECT id,sequence FROM training_phases WHERE training_session_id = ? AND ended_at IS NULL ORDER BY sequence DESC LIMIT 1",sessionID).Scan(&phaseID,&sequence)
+	if err==sql.ErrNoRows{return rollback(fmt.Errorf("training session has no active phase"))};if err!=nil{return rollback(err)}
+	if sequence>=len(definition.Phases){return rollback(fmt.Errorf("the final training phase is already active; finish the session instead"))}
+	var frameID int64
+	if err:=tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM can_frames WHERE capture_id = ?",captureID).Scan(&frameID);err!=nil{return rollback(err)}
+	now:=time.Now().UTC().Format(time.RFC3339Nano)
+	result,err:=tx.Exec("UPDATE training_phases SET ended_at = ?,confirmed_at = ?,end_frame_id = ? WHERE id = ? AND ended_at IS NULL",now,now,frameID,phaseID)
+	if err!=nil{return rollback(err)};changed,err:=result.RowsAffected();if err!=nil{return rollback(err)};if changed!=1{return rollback(fmt.Errorf("training phase changed before it could be confirmed"))}
+	next:=definition.Phases[sequence]
+	_,err=tx.Exec("INSERT INTO training_phases (training_session_id,sequence,phase_key,label,instruction,started_at,start_frame_id) VALUES (?,?,?,?,?,?,?)",sessionID,sequence+1,next.Key,next.Label,next.Instruction,now,frameID)
+	if err!=nil{return rollback(fmt.Errorf("cannot create next training phase: %w",err))}
+	if err:=tx.Commit();err!=nil{return fmt.Errorf("cannot commit training phase transition: %w",err)}
+	return nil
+}
+
+func finishTrainingSession(db *sql.DB,sessionID int64,finalStatus,reason string) error {
+	if finalStatus!="completed"&&finalStatus!="aborted"&&finalStatus!="failed"&&finalStatus!="interrupted"{return fmt.Errorf("invalid final training status %q",finalStatus)}
+	tx,err:=db.Begin();if err!=nil{return err}
+	rollback:=func(cause error)error{_ = tx.Rollback();return cause}
+	var captureID int64;var status string
+	if err:=tx.QueryRow("SELECT capture_id,status FROM training_sessions WHERE id = ?",sessionID).Scan(&captureID,&status);err!=nil{return rollback(fmt.Errorf("cannot find training session: %w",err))}
+	if status!="running"{return rollback(fmt.Errorf("training session is not running"))}
+	var frameID int64
+	if err:=tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM can_frames WHERE capture_id = ?",captureID).Scan(&frameID);err!=nil{return rollback(err)}
+	now:=time.Now().UTC().Format(time.RFC3339Nano)
+	var confirmedAt any;if finalStatus=="completed"{confirmedAt=now}
+	if _,err:=tx.Exec("UPDATE training_phases SET ended_at = ?,confirmed_at = ?,end_frame_id = ? WHERE training_session_id = ? AND ended_at IS NULL",now,confirmedAt,frameID,sessionID);err!=nil{return rollback(err)}
+	var reasonValue any;if reason!=""{reasonValue=reason}
+	if _,err:=tx.Exec("UPDATE training_sessions SET status = ?,ended_at = ?,error = ? WHERE id = ? AND status = 'running'",finalStatus,now,reasonValue,sessionID);err!=nil{return rollback(err)}
+	if err:=tx.Commit();err!=nil{return fmt.Errorf("cannot commit training completion: %w",err)}
+	return nil
+}
+
+func recoverInterruptedTrainingSessions(db *sql.DB) error {
+	rows,err:=db.Query("SELECT id FROM training_sessions WHERE status = 'running' ORDER BY id");if err!=nil{return fmt.Errorf("cannot find interrupted training sessions: %w",err)}
+	var ids []int64
+	for rows.Next(){var id int64;if err:=rows.Scan(&id);err!=nil{_ = rows.Close();return err};ids=append(ids,id)}
+	rowsErr:=rows.Err();closeErr:=rows.Close();if rowsErr!=nil{return rowsErr};if closeErr!=nil{return closeErr}
+	for _,id:=range ids{if err:=finishTrainingSession(db,id,"interrupted","Application restarted before training was completed.");err!=nil{return fmt.Errorf("cannot recover training session %d: %w",id,err)}}
+	return nil
+}
+
+func (m *TrainingManager) Status() (*trainingSessionStatus,error) {
+	var result trainingSessionStatus
+	err:=m.db.QueryRow("SELECT id,protocol,status,started_at,COALESCE(ended_at,''),capture_id,COALESCE(error,'') FROM training_sessions ORDER BY id DESC LIMIT 1").Scan(&result.ID,&result.Protocol,&result.Status,&result.StartedAt,&result.EndedAt,&result.CaptureID,&result.Error)
+	if err==sql.ErrNoRows{return nil,nil};if err!=nil{return nil,err}
+	definition,ok:=trainingProtocols[result.Protocol];if ok{result.Title=definition.Title;result.PhaseCount=len(definition.Phases)}
+	if result.Status=="running"{
+		var phase trainingPhaseStatus
+		err:=m.db.QueryRow("SELECT sequence,phase_key,label,instruction,started_at,start_frame_id FROM training_phases WHERE training_session_id = ? AND ended_at IS NULL ORDER BY sequence DESC LIMIT 1",result.ID).Scan(&phase.Sequence,&phase.Key,&phase.Label,&phase.Instruction,&phase.StartedAt,&phase.StartFrameID)
+		if err==nil{result.PhaseIndex=phase.Sequence;result.Phase=&phase}else if err!=sql.ErrNoRows{return nil,err}
+	}
+	return &result,nil
+}
+
+func (a *App) handleTrainingStatus(w http.ResponseWriter,r *http.Request){
+	if r.Method!=http.MethodGet{writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"GET required"});return}
+	if a.training==nil{writeJSON(w,http.StatusOK,map[string]any{"session":nil});return}
+	status,err:=a.training.Status();if err!=nil{writeJSON(w,http.StatusInternalServerError,map[string]string{"error":err.Error()});return}
+	writeJSON(w,http.StatusOK,map[string]any{"session":status})
+}
+
+func (a *App) handleTrainingStart(w http.ResponseWriter,r *http.Request){
+	if r.Method!=http.MethodPost{writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"POST required"});return}
+	if a.training==nil||a.capture==nil{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Guided training is unavailable"});return}
+	var request trainingStartRequest;r.Body=http.MaxBytesReader(w,r.Body,1024)
+	if err:=json.NewDecoder(r.Body).Decode(&request);err!=nil&&err!=io.EOF{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid training start request"});return}
+	if _,ok:=trainingProtocols[request.Protocol];!ok{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Select a valid training exercise"});return}
+	if request.Bitrate!=125000&&request.Bitrate!=500000{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Select either 125000 or 500000 bit/s"});return}
+	canControlMutex.Lock();defer canControlMutex.Unlock()
+	if a.capture.hasActiveSession(){writeJSON(w,http.StatusConflict,map[string]string{"error":"Stop the existing capture before starting guided training"});return}
+	source,err:=selectedCaptureSource();if err!=nil{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":err.Error()});return}
+	if source.networkType!="physical"||source.interfaceName!="can0"{writeJSON(w,http.StatusForbidden,map[string]string{"error":"Guided vehicle training is available only in verified VAN mode"});return}
+	if err:=requireVANMode();err!=nil{writeJSON(w,http.StatusForbidden,map[string]string{"error":err.Error()});return}
+	if err:=prepareManagedCaptureSource(source,request.Bitrate);err!=nil{writeJSON(w,http.StatusConflict,map[string]string{"error":err.Error()});return}
+	if err:=a.capture.start();err!=nil{_,_ = canCommand("link","set","can0","down");writeJSON(w,http.StatusConflict,map[string]string{"error":err.Error()});return}
+	captureID:=a.capture.getStatus().CaptureID
+	sessionID,err:=createTrainingSession(a.db,request.Protocol,captureID)
+	if err!=nil{_ = a.capture.stopAndWait();writeJSON(w,http.StatusConflict,map[string]string{"error":err.Error()});return}
+	status,err:=a.training.Status()
+	if err!=nil{_ = a.capture.stopAndWait();_ = finishTrainingSession(a.db,sessionID,"failed",err.Error());writeJSON(w,http.StatusInternalServerError,map[string]string{"error":err.Error()});return}
+	writeJSON(w,http.StatusOK,map[string]any{"success":true,"message":"Guided training started. CAN capture is receive-only.","session":status})
+}
+
+func (a *App) handleTrainingAdvance(w http.ResponseWriter,r *http.Request){
+	if r.Method!=http.MethodPost{writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"POST required"});return}
+	if a.training==nil||a.capture==nil{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Guided training is unavailable"});return}
+	var request trainingActionRequest;r.Body=http.MaxBytesReader(w,r.Body,1024)
+	if err:=json.NewDecoder(r.Body).Decode(&request);err!=nil{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid training action"});return}
+	a.training.mu.Lock();defer a.training.mu.Unlock()
+	var captureID int64;var status string
+	if err:=a.db.QueryRow("SELECT capture_id,status FROM training_sessions WHERE id = ?",request.SessionID).Scan(&captureID,&status);err!=nil{writeJSON(w,http.StatusNotFound,map[string]string{"error":"Training session not found"});return}
+	captureStatus:=a.capture.getStatus()
+	if status!="running"||!captureStatus.Running||captureStatus.CaptureID!=captureID{writeJSON(w,http.StatusConflict,map[string]string{"error":"The training capture is no longer running. Finish or abandon this session."});return}
+	if err:=advanceTrainingPhase(a.db,request.SessionID);err!=nil{writeJSON(w,http.StatusConflict,map[string]string{"error":err.Error()});return}
+	result,err:=a.training.Status();if err!=nil{writeJSON(w,http.StatusInternalServerError,map[string]string{"error":err.Error()});return}
+	writeJSON(w,http.StatusOK,map[string]any{"success":true,"session":result})
+}
+
+func (a *App) handleTrainingFinish(w http.ResponseWriter,r *http.Request){
+	if r.Method!=http.MethodPost{writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"POST required"});return}
+	if a.training==nil||a.capture==nil{writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"Guided training is unavailable"});return}
+	var request trainingActionRequest;r.Body=http.MaxBytesReader(w,r.Body,1024)
+	if err:=json.NewDecoder(r.Body).Decode(&request);err!=nil{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid training action"});return}
+	canControlMutex.Lock();defer canControlMutex.Unlock()
+	a.training.mu.Lock();defer a.training.mu.Unlock()
+	var captureID int64;var status string
+	if err:=a.db.QueryRow("SELECT capture_id,status FROM training_sessions WHERE id = ?",request.SessionID).Scan(&captureID,&status);err!=nil{writeJSON(w,http.StatusNotFound,map[string]string{"error":"Training session not found"});return}
+	if status!="running"{writeJSON(w,http.StatusConflict,map[string]string{"error":"Training session is not running"});return}
+	captureStatus:=a.capture.getStatus()
+	if a.capture.hasActiveSession(){
+		if captureStatus.CaptureID!=captureID{writeJSON(w,http.StatusConflict,map[string]string{"error":"A different capture is active; training was not stopped"});return}
+		if err:=a.capture.stopAndWait();err!=nil{writeJSON(w,http.StatusConflict,map[string]string{"error":err.Error()});return}
+	}
+	finalStatus:="completed";reason:=""
+	if request.Aborted{finalStatus="aborted"}
+	captureStatus=a.capture.getStatus()
+	if captureStatus.CaptureID==captureID&&captureStatus.Error!=""{finalStatus="failed";reason=captureStatus.Error}
+	if err:=finishTrainingSession(a.db,request.SessionID,finalStatus,reason);err!=nil{writeJSON(w,http.StatusConflict,map[string]string{"error":err.Error()});return}
+	result,err:=a.training.Status();if err!=nil{writeJSON(w,http.StatusInternalServerError,map[string]string{"error":err.Error()});return}
+	writeJSON(w,http.StatusOK,map[string]any{"success":true,"session":result})
+}
