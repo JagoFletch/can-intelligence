@@ -53,8 +53,21 @@ func TestTrainingProtocolsHaveExplicitPhases(t *testing.T) {
 			seen[phase.Key] = true
 		}
 	}
-	if got := len(trainingProtocols["hazards"].Phases); got != 5 {
-		t.Fatalf("hazard exercise has %d phases, want 5", got)
+	if got := len(trainingProtocols["hazards"].Phases); got != 9 {
+		t.Fatalf("hazard exercise has %d phases, want 9", got)
+	}
+	for key, protocol := range trainingProtocols {
+		if len(protocol.Phases) != 9 {
+			t.Errorf("%s has %d phases, want 9 for two repetitions", key, len(protocol.Phases))
+		}
+		for i, phase := range protocol.Phases {
+			if i%2 == 0 && (phase.Kind != "observe" || phase.DurationSeconds != 8) {
+				t.Errorf("%s phase %d should be an 8-second observation: %+v", key, i+1, phase)
+			}
+			if i%2 == 1 && (phase.Kind != "action" || phase.DurationSeconds != 0) {
+				t.Errorf("%s phase %d should wait for user confirmation: %+v", key, i+1, phase)
+			}
+		}
 	}
 	for _, key := range []string{"passenger_window_up", "passenger_window_down", "driver_window_up_short", "driver_window_down_short", "driver_window_up_long", "driver_window_down_long", "gear_1", "gear_2", "gear_3", "gear_4", "gear_5", "gear_6", "gear_reverse"} {
 		if _, ok := trainingProtocols[key]; !ok {

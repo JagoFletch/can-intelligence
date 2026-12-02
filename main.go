@@ -974,13 +974,15 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
               <option value="gear_reverse">Reverse gear</option>
             </optgroup>
           </select>
-          <div id="training-protocol-preview" class="panel" style="margin-top:14px">
+          <details style="margin-top:12px"><summary class="metric-note" style="cursor:pointer">Exercise overview and safety instructions</summary>
+          <div id="training-protocol-preview" class="panel" style="margin-top:10px">
             <div class="panel-body">
               <strong id="training-preview-title">Loading exercise instructions…</strong>
               <p id="training-preview-description" class="metric-note"></p>
               <ol id="training-preview-phases" style="padding-left:22px;line-height:1.6"></ol>
             </div>
           </div>
+          </details>
           <div class="metric-note" style="margin-top:10px">Starting an exercise automatically starts a new physical HS-CAN capture in verified listen-only mode. Stop any existing capture first. Some body functions may be carried on MS-CAN, which this current setup does not record.</div>
           <div class="control-grid"><button type="button" class="action-button primary" id="training-start-button" onclick="startTraining()">Start guided training</button></div>
         </div>
@@ -991,6 +993,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
           <h3 id="training-phase-title" style="font-size:20px;margin:8px 0">Waiting for training session</h3>
           <p id="training-phase-instruction" style="font-size:15px;line-height:1.6;color:var(--text)"></p>
           <div class="metric-note" id="training-phase-started"></div>
+          <div id="training-countdown" style="font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;margin:12px 0" aria-live="off"></div>
           <div class="control-grid">
             <button type="button" class="action-button primary" id="training-next-button" onclick="advanceTraining()">I've completed this step</button>
             <button type="button" class="action-button danger" id="training-abort-button" onclick="abortTraining()">Abandon training</button>
@@ -999,7 +1002,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
         <div id="training-message" class="control-message" role="status" aria-live="polite">Guided training is available only in verified VAN mode.</div>
       </div>
     </div>
-    <div class="section-title" id="training-results-title">Capture results</div>
+    <details id="training-session-details" style="margin-top:18px"><summary style="cursor:pointer;font-weight:600;padding:10px 0">Session details and CAN evidence</summary>
     <div class="panel" id="training-results-panel">
       <div class="panel-head">
         <strong id="training-results-heading">Training session evidence</strong>
@@ -1034,6 +1037,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       <div class="status-row"><span>Phase boundaries</span><span>Capture and frame ID ranges recorded</span></div>
       <div class="status-row"><span>Interpretation</span><span>Not automatically assigned to a CAN signal</span></div>
     </div></div>
+    </details>
   </section>
 
   <section id="hardware" hidden>
@@ -1864,17 +1868,21 @@ async function refreshTraining() {
     if (active && trainingSession.phase) {
       const phase = trainingSession.phase;
       const index = Number(trainingSession.phase_index || phase.sequence || 1);
-      const count = Number(trainingSession.phase_count || 3);
-      setText('training-progress', 'Phase ' + index + ' of ' + count);
+      const count = Number(trainingSession.phase_count || 9);
+      const match = String(phase.key || '').match(/_repeat_(\d+)/);
+      const actionProgress = match ? ' · repetition ' + match[1] + ' of 2' : '';
+      setText('training-progress', 'Step ' + index + ' of ' + count + actionProgress);
       setText('training-session-label', 'Session #' + trainingSession.id);
       $('training-progress-bar').style.width = ((index / count) * 100) + '%';
       setText('training-phase-title', phase.label);
       setText('training-phase-instruction', phase.instruction);
-      setText('training-phase-started', 'Recording since ' + new Date(phase.started_at).toLocaleTimeString());
-      $('training-next-button').textContent = index >= count ? 'Finish training' : "I've completed this step";
-      $('training-next-button').disabled = trainingRequestRunning;
+      const isObservation = phase.kind === 'observe';
+      setText('training-phase-started', isObservation ? 'Recording this state automatically' : 'Waiting for your confirmation after completing the action');
+      $('training-countdown').textContent = '';
+      $('training-next-button').textContent = isObservation ? 'Recording…' : (index >= count ? 'Finish training' : "I've completed this action");
+      $('training-next-button').disabled = trainingRequestRunning || isObservation;
       $('training-abort-button').disabled = trainingRequestRunning;
-      setTrainingMessage('Capture is running. Complete the instruction, then confirm to mark the next phase boundary.', 'success');
+      setTrainingMessage(isObservation ? 'Please leave the control untouched. This observation will advance automatically.' : 'Complete the action, then confirm when you are ready.', 'success');
     } else if (trainingSession) {
       const summary = 'Last session #' + trainingSession.id + ' · ' + trainingSession.title + ' · ' + trainingSession.status;
       setTrainingMessage(trainingSession.error ? summary + ' · ' + trainingSession.error : summary,
@@ -1923,6 +1931,21 @@ function startTraining() {
   const bitrate = Number($('can-bitrate-select').value);
   trainingPost('/api/training/start', {protocol,bitrate},
     'Training started. Follow each instruction and confirm only after completing the action.');
+}
+
+let trainingAutoAdvanceKey = '';
+function tickTrainingCountdown() {
+  if (!trainingSession || trainingSession.status !== 'running' || !trainingSession.phase || trainingRequestRunning) return;
+  const phase = trainingSession.phase;
+  if (phase.kind !== 'observe' || !phase.duration_seconds) return;
+  const key = trainingSession.id + ':' + phase.sequence;
+  const elapsed = (Date.now() - new Date(phase.started_at).getTime()) / 1000;
+  const remaining = Math.max(0, Math.ceil(phase.duration_seconds - elapsed));
+  setText('training-countdown', remaining > 0 ? remaining + 's' : 'Completing…');
+  if (remaining === 0 && trainingAutoAdvanceKey !== key) {
+    trainingAutoAdvanceKey = key;
+    advanceTraining();
+  }
 }
 
 function advanceTraining() {
@@ -1981,6 +2004,7 @@ refreshTrainingProtocolPreview();
 setInterval(refresh, 3000);
 setInterval(refreshCAN, 3000);
 setInterval(refreshCapture, 1500);
+setInterval(tickTrainingCountdown, 250);
 
 setInterval(() => {
   if (!$("database").hidden) refreshDatabase();
