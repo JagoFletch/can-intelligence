@@ -934,7 +934,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
     <p class="intro">Record controlled, user-confirmed changes in vehicle state and compare the CAN traffic before, during and after each action.</p>
     <div class="notice">
       <strong>Safety requirements</strong><br>
-      Vehicle stationary on level ground, handbrake applied, gearbox in neutral and engine kept OFF throughout. Never perform these tests while driving. The system only listens to CAN and never transmits messages.
+      Vehicle stationary on level ground, handbrake firmly applied and engine OFF throughout. Follow each exercise's specific instructions; for gear selection, fully depress the clutch and never force the lever. Keep all window openings clear. Never perform these tests while driving. The system only listens to CAN and never transmits messages.
     </div>
     <div class="panel">
       <div class="panel-head"><strong>Training exercise</strong><span class="metric-note" id="training-readiness">Checking VAN mode…</span></div>
@@ -1000,7 +1000,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       <div class="panel-body">
         <div class="status-row"><span>Frames saved</span><strong id="training-result-frames">0</strong></div>
         <div class="status-row"><span>Distinct CAN IDs observed</span><strong id="training-result-ids">0</strong></div>
-        <div class="status-row"><span>Capture source</span><strong>HS-CAN · can0 · receive-only</strong></div>
+        <div class="status-row"><span>Capture source</span><strong id="training-result-source">HS-CAN · can0 · receive-only</strong></div>
       </div>
       <div class="panel-body" style="overflow-x:auto">
         <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap">
@@ -1008,7 +1008,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
             <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Phase</th>
             <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Frames saved</th>
             <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Distinct IDs</th>
-            <th style="padding:10px 8px;border-bottom:1px solid var(--line)">CAN IDs observed</th>
+            <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Per-ID frames / distinct payloads</th>
           </tr></thead>
           <tbody id="training-phase-result-rows">
             <tr><td colspan="4" style="padding:18px 8px;color:var(--muted)">Waiting for phase evidence…</td></tr>
@@ -1016,7 +1016,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
         </table>
       </div>
       <div class="panel-body">
-        <div class="metric-note">These are saved raw-frame counts and observed CAN identifiers, not decoded meanings. A missing ID on this HS-CAN capture does not rule out activity on MS-CAN.</div>
+        <div class="metric-note">Payload variants count distinct complete byte sequences for each CAN ID in that phase. This helps distinguish repeated traffic from changing payloads, but does not decode byte meanings or prove a signal's purpose. A missing ID on this HS-CAN capture does not rule out activity on MS-CAN.</div>
       </div>
     </div>
     <div class="section-title">How the evidence is stored</div>
@@ -1783,6 +1783,10 @@ function renderTrainingResults(session) {
   setText('training-results-status', session.status);
   setText('training-result-frames', Number(session.frames_saved || 0).toLocaleString());
   setText('training-result-ids', Number(session.distinct_can_ids || 0).toLocaleString());
+  const bitrate = Number(session.bitrate || 0);
+  setText('training-result-source',
+    'HS-CAN · ' + (session.interface || 'can0') + ' · ' +
+    (bitrate ? (bitrate / 1000) + ' kbit/s' : 'bitrate unknown') + ' · receive-only');
 
   const body = $('training-phase-result-rows');
   body.replaceChildren();
@@ -1795,7 +1799,11 @@ function renderTrainingResults(session) {
     addDatabaseCell(row, phase.label);
     addDatabaseCell(row, Number(phase.frames_saved || 0).toLocaleString());
     addDatabaseCell(row, Number(phase.distinct_can_ids || 0).toLocaleString());
-    addDatabaseCell(row, (phase.can_ids || []).length ? phase.can_ids.join(', ') : 'No CAN IDs observed');
+    const activity = (phase.messages || []).map(message =>
+      message.can_id + ': ' + Number(message.frames_saved || 0).toLocaleString() +
+      ' frames / ' + Number(message.distinct_payloads || 0).toLocaleString() + ' payloads'
+    ).join(' · ');
+    addDatabaseCell(row, activity || 'No CAN IDs observed');
     body.appendChild(row);
   }
 }
