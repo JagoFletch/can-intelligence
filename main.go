@@ -1054,10 +1054,10 @@ async function refreshCAN() {
     setText('can-mode-status', protectedMode ? 'Verified · listen-only' : 'Not verified');
     setText('can-running-status', running ? 'Running' : 'Stopped');
 
-    $('can-configure-button').disabled = !physicalControlsEnabled || !adapterReady || running;
-    $('can-sweep-button').disabled = !physicalControlsEnabled || !adapterReady || running || bitrateSweepRunning;
-    $('can-start-button').disabled = !physicalControlsEnabled || !adapterReady || running || !protectedMode;
-    $('can-stop-button').disabled = !s.interface_exists || !running;
+    $('can-configure-button').disabled = !physicalControlsEnabled || !adapterReady || running || captureIsRunning;
+    $('can-sweep-button').disabled = !physicalControlsEnabled || !adapterReady || running || bitrateSweepRunning || captureIsRunning;
+    $('can-start-button').disabled = !physicalControlsEnabled || !adapterReady || running || !protectedMode || captureIsRunning;
+    $('can-stop-button').disabled = !s.interface_exists || !running || captureIsRunning;
 
     if (!physicalControlsEnabled) {
       setCANMessage(s.mode === "HOME" ? "HOME mode: physical HS-CAN controls are disabled. Switch to VAN mode and reboot to enable them." : "Physical CAN controls are unavailable because the selected mode could not be verified.", "error");
@@ -1170,6 +1170,7 @@ async function refreshCapture() {
     if (!response.ok) throw new Error('HTTP ' + response.status);
 
     const s = await response.json();
+    captureIsRunning = s.running === true;
 
     setText('capture-state', s.running ? 'Running' : 'Stopped');
     setText('capture-interface', 'Interface: ' + (s.interface || 'None'));
