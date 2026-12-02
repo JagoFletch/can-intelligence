@@ -491,22 +491,39 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			}
 		}
 	}
+	captureFailed := storageFailed
 	if err := <-scanErrors; err != nil {
 		m.setCaptureError(err)
+		captureFailed = true
+		session.cancel()
 	}
 
 	if !storageFailed {
 		if !flush() {
 			storageFailed = true
+			captureFailed = true
 			session.cancel()
 		}
 	}
 	waitErr := cmd.Wait()
 
-	m.mu.Lock()
-	if waitErr != nil && session.ctx.Err() == nil && m.status.Error == "" {
-		m.status.Error = waitErr.Error()
+	if session.ctx.Err() == nil {
+		captureFailed = true
+		if waitErr != nil {
+			m.setCaptureError(fmt.Errorf("candump exited unexpectedly: %w", waitErr))
+		} else {
+			m.setCaptureError(fmt.Errorf("candump exited unexpectedly"))
+		}
 	}
+
+	if captureNeedsInterfaceShutdown(session, captureFailed) {
+		output, err := canCommand("link", "set", "can0", "down")
+		if err != nil {
+			m.setCaptureError(fmt.Errorf("capture failed and can0 could not be brought DOWN: %s (%w)", output, err))
+		}
+	}
+
+	m.mu.Lock()
 	m.status.Running = false
 	m.mu.Unlock()
 
@@ -525,6 +542,16 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		m.session = nil
 	}
 	m.mu.Unlock()
+}
+
+// captureNeedsInterfaceShutdown ensures a failed physical capture does not
+// leave can0 running after candump has stopped. Normal user-requested stops
+// leave interface shutdown to the session stop handler.
+func captureNeedsInterfaceShutdown(session *captureSession, captureFailed bool) bool {
+	if session == nil || session.interfaceName != "can0" {
+		return false
+	}
+	return captureFailed || session.ctx.Err() == nil
 }
 
 func (m *CaptureManager) setCaptureError(err error) {
