@@ -120,6 +120,7 @@ func main() {
 	mux.HandleFunc("/api/analysis/start", app.handleAnalysisStart)
 	mux.HandleFunc("/api/analysis/status", app.handleAnalysisStatus)
 	mux.HandleFunc("/api/discoveries/candidates", app.handleSignalCandidates)
+	mux.HandleFunc("/api/training/protocol", app.handleTrainingProtocol)
 	mux.HandleFunc("/api/training/status", app.handleTrainingStatus)
 	mux.HandleFunc("/api/training/start", app.handleTrainingStart)
 	mux.HandleFunc("/api/training/advance", app.handleTrainingAdvance)
@@ -973,6 +974,13 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
               <option value="gear_reverse">Reverse gear</option>
             </optgroup>
           </select>
+          <div id="training-protocol-preview" class="panel" style="margin-top:14px">
+            <div class="panel-body">
+              <strong id="training-preview-title">Loading exercise instructions…</strong>
+              <p id="training-preview-description" class="metric-note"></p>
+              <ol id="training-preview-phases" style="padding-left:22px;line-height:1.6"></ol>
+            </div>
+          </div>
           <div class="metric-note" style="margin-top:10px">Starting an exercise automatically starts a new physical HS-CAN capture in verified listen-only mode. Stop any existing capture first. Some body functions may be carried on MS-CAN, which this current setup does not record.</div>
           <div class="control-grid"><button type="button" class="action-button primary" id="training-start-button" onclick="startTraining()">Start guided training</button></div>
         </div>
@@ -991,8 +999,8 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
         <div id="training-message" class="control-message" role="status" aria-live="polite">Guided training is available only in verified VAN mode.</div>
       </div>
     </div>
-    <div class="section-title" id="training-results-title" hidden>Capture results</div>
-    <div class="panel" id="training-results-panel" hidden>
+    <div class="section-title" id="training-results-title">Capture results</div>
+    <div class="panel" id="training-results-panel">
       <div class="panel-head">
         <strong id="training-results-heading">Training session evidence</strong>
         <span class="metric-note" id="training-results-status">—</span>
@@ -1760,6 +1768,7 @@ async function refreshDiscoveries() {
 
 $('discovery-filter').addEventListener('input', renderDiscoveredMessages);
 
+$('training-protocol-select').addEventListener('change', refreshTrainingProtocolPreview);
 
 /* Guided training */
 
@@ -1772,16 +1781,48 @@ function setTrainingMessage(message, type = '') {
   element.className = 'control-message' + (type ? ' ' + type : '');
 }
 
+async function refreshTrainingProtocolPreview() {
+  const key = $('training-protocol-select').value;
+  const title = $('training-preview-title');
+  const description = $('training-preview-description');
+  const phases = $('training-preview-phases');
+  title.textContent = 'Loading exercise instructions…';
+  description.textContent = '';
+  phases.replaceChildren();
+  try {
+    const response = await fetch('/api/training/protocol?key=' + encodeURIComponent(key), {cache:'no-store'});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Unable to load exercise');
+    title.textContent = result.title;
+    description.textContent = result.description;
+    for (const phase of result.phases || []) {
+      const item = document.createElement('li');
+      const label = document.createElement('strong');
+      label.textContent = phase.label + ': ';
+      const instruction = document.createElement('span');
+      instruction.textContent = phase.instruction;
+      item.append(label, instruction);
+      phases.appendChild(item);
+    }
+  } catch (error) {
+    title.textContent = 'Exercise instructions unavailable';
+    description.textContent = error.message;
+  }
+}
+
 function renderTrainingResults(session) {
-  const panel = $('training-results-panel');
-  const title = $('training-results-title');
+  const body = $('training-phase-result-rows');
+  body.replaceChildren();
   if (!session || !Array.isArray(session.phases)) {
-    panel.hidden = true;
-    title.hidden = true;
+    setText('training-results-heading', 'Training session evidence');
+    setText('training-results-status', 'Awaiting first session');
+    setText('training-result-frames', '0');
+    setText('training-result-ids', '0');
+    setText('training-result-source', 'No capture recorded yet');
+    showDatabaseTableMessage('training-phase-result-rows', 4,
+      'No training sessions recorded yet. Results will appear here after the first exercise.');
     return;
   }
-  panel.hidden = false;
-  title.hidden = false;
   setText('training-results-heading', 'Session #' + session.id + ' · ' + (session.title || session.protocol));
   setText('training-results-status', session.status);
   setText('training-result-frames', Number(session.frames_saved || 0).toLocaleString());
@@ -1791,12 +1832,6 @@ function renderTrainingResults(session) {
     'HS-CAN · ' + (session.interface || 'can0') + ' · ' +
     (bitrate ? (bitrate / 1000) + ' kbit/s' : 'bitrate unknown') + ' · receive-only');
 
-  const body = $('training-phase-result-rows');
-  body.replaceChildren();
-  if (session.phases.length === 0) {
-    showDatabaseTableMessage('training-phase-result-rows', 4, 'No phase evidence is available.');
-    return;
-  }
   for (const phase of session.phases) {
     const row = document.createElement('tr');
     addDatabaseCell(row, phase.label);
@@ -1941,6 +1976,7 @@ refresh();
 refreshCAN();
 refreshCapture();
 refreshTraining();
+refreshTrainingProtocolPreview();
 
 setInterval(refresh, 3000);
 setInterval(refreshCAN, 3000);

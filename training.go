@@ -439,6 +439,31 @@ func loadTrainingPhaseResults(db *sql.DB, sessionID, captureID int64) ([]trainin
 	}
 	return results, nil
 }
+func (a *App) handleTrainingProtocol(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
+		return
+	}
+	key := r.URL.Query().Get("key")
+	protocol, ok := trainingProtocols[key]
+	if !ok {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Training exercise not found"})
+		return
+	}
+	type phaseResponse struct {
+		Label       string `json:"label"`
+		Instruction string `json:"instruction"`
+	}
+	phases := make([]phaseResponse, 0, len(protocol.Phases))
+	for _, phase := range protocol.Phases {
+		phases = append(phases, phaseResponse{Label: phase.Label, Instruction: phase.Instruction})
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"key": protocol.Key, "title": protocol.Title,
+		"description": protocol.Description, "phases": phases,
+	})
+}
+
 func (a *App) handleTrainingStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
