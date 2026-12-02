@@ -369,24 +369,40 @@ func loadTrainingPhaseResults(db *sql.DB, sessionID, captureID int64) ([]trainin
 	if err != nil {
 		return nil, err
 	}
-	defer rows.Close()
-
-	var results []trainingPhaseResult
+	type phaseBoundary struct {
+		result trainingPhaseResult
+		start  int64
+		end    int64
+	}
+	var boundaries []phaseBoundary
 	for rows.Next() {
-		var phase trainingPhaseResult
-		var startID, endID int64
-		if err := rows.Scan(&phase.Sequence, &phase.Key, &phase.Label, &phase.StartedAt, &phase.EndedAt, &startID, &endID); err != nil {
+		var item phaseBoundary
+		if err := rows.Scan(&item.result.Sequence, &item.result.Key, &item.result.Label, &item.result.StartedAt, &item.result.EndedAt, &item.start, &item.end); err != nil {
+			_ = rows.Close()
 			return nil, err
 		}
+		boundaries = append(boundaries, item)
+	}
+	if err := rows.Err(); err != nil {
+		_ = rows.Close()
+		return nil, err
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+
+	results := make([]trainingPhaseResult, 0, len(boundaries))
+	for _, item := range boundaries {
+		phase := item.result
 		if err := db.QueryRow(
 			"SELECT COUNT(*) FROM can_frames WHERE capture_id = ? AND id > ? AND id <= ?",
-			captureID, startID, endID,
+			captureID, item.start, item.end,
 		).Scan(&phase.FramesSaved); err != nil {
 			return nil, err
 		}
 		idRows, err := db.Query(
 			"SELECT DISTINCT can_id FROM can_frames WHERE capture_id = ? AND id > ? AND id <= ? ORDER BY can_id",
-			captureID, startID, endID,
+			captureID, item.start, item.end,
 		)
 		if err != nil {
 			return nil, err
@@ -408,9 +424,6 @@ func loadTrainingPhaseResults(db *sql.DB, sessionID, captureID int64) ([]trainin
 		}
 		phase.DistinctCANIDs = len(phase.CANIDs)
 		results = append(results, phase)
-	}
-	if err := rows.Err(); err != nil {
-		return nil, err
 	}
 	return results, nil
 }
