@@ -70,6 +70,9 @@ func main() {
 	if err := initialiseDatabase(db); err != nil {
 		log.Fatalf("Cannot initialise database: %v", err)
 	}
+	if err := recoverInterruptedCaptures(db); err != nil {
+		log.Fatalf("Cannot recover interrupted capture sessions: %v", err)
+	}
 
 	readerURL := url.URL{Scheme: "file", Path: dbPath}
 	readerDSN := readerURL.String() + "?mode=ro&_busy_timeout=5000&_query_only=1"
@@ -99,6 +102,8 @@ func main() {
 	mux.HandleFunc("/api/can/start", app.handleCANStart)
 	mux.HandleFunc("/api/can/stop", app.handleCANStop)
 	mux.HandleFunc("/api/can/bitrate-sweep", app.handleBitrateSweep)
+	mux.HandleFunc("/api/session/start", app.handleSessionStart)
+	mux.HandleFunc("/api/session/stop", app.handleSessionStop)
 	mux.HandleFunc("/api/capture/status", app.capture.handleCaptureStatus)
 	mux.HandleFunc("/api/capture/start", app.capture.handleCaptureStart)
 	mux.HandleFunc("/api/capture/stop", app.capture.handleCaptureStop)
@@ -572,12 +577,12 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   <section id="monitor" hidden>
     <div class="eyebrow">OBSERVATION</div>
     <h2>Live CAN monitor</h2>
-    <p class="intro">Capture and inspect frames from the source selected by the HOME/VAN switch.</p>
+    <p class="intro">Start one complete recording session from the source selected by the HOME/VAN switch.</p>
 
     <div class="notice">
       <strong id="monitor-mode-title">Checking selected capture mode</strong><br>
       The selected capture source is determined by the physical HOME/VAN switch.
-      Physical CAN configuration is managed separately in Hardware.
+      Starting a session prepares CAN automatically in verified listen-only mode.
       No CAN messages are transmitted by the capture application.
     </div>
 
@@ -984,7 +989,9 @@ async function refresh() {
 
     selectedCaptureMode = s.network_type === 'virtual' ? 'HOME' : s.network_type === 'physical' ? 'VAN' : 'Unavailable';
     selectedCaptureInterface = s.capture_interface || '';
-    selectedCaptureAvailable = s.capture_interface_exists === true && s.capture_interface_up === true;
+    selectedCaptureAvailable = s.network_type === "physical"
+      ? s.adapter_connected === true && s.interface_exists === true
+      : s.capture_interface_exists === true && s.capture_interface_up === true;
 
     setText('selected-mode', selectedCaptureMode);
     setText('selected-capture-source', selectedCaptureInterface || 'Unavailable');
@@ -1193,7 +1200,7 @@ async function refreshCapture() {
     } else if (!s.capture_id) {
       setCaptureMessage('Waiting for the selected capture source.');
     } else {
-      setCaptureMessage('Capture stopped. Stored frames remain in the database.', 'success');
+      setCaptureMessage('Session stopped. Stored frames remain in the database.', 'success');
     }
 
     if (!captureDisplayPaused) {
@@ -1298,11 +1305,14 @@ async function performCaptureAction(path, payload) {
 }
 
 function startCapture() {
-  performCaptureAction('/api/capture/start');
+  const payload = selectedCaptureMode === "VAN"
+    ? {bitrate: Number($('can-bitrate-select').value)}
+    : {};
+  performCaptureAction('/api/session/start', payload);
 }
 
 function stopCapture() {
-  performCaptureAction('/api/capture/stop');
+  performCaptureAction('/api/session/stop');
 }
 
 function toggleCapturePause() {
