@@ -1,7 +1,9 @@
 package main
 
 import (
+	"context"
 	"testing"
+	"time"
 )
 
 func TestParseCandumpTimestamp(t *testing.T) {
@@ -157,5 +159,52 @@ func TestCaptureManagerHasActiveSession(t *testing.T) {
 
 	if manager.hasActiveSession() {
 		t.Fatal("capture manager should report no active session after finalisation")
+	}
+}
+
+func TestCaptureManagerStopAndWaitWaitsForFinalisation(t *testing.T) {
+	manager := NewCaptureManager(nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	manager.mu.Lock()
+	manager.session = &captureSession{
+		ctx:    ctx,
+		cancel: cancel,
+		done:   done,
+	}
+	manager.mu.Unlock()
+
+	result := make(chan error, 1)
+	go func() {
+		result <- manager.stopAndWait()
+	}()
+
+	if ctx.Err() == nil {
+		t.Fatal("stopAndWait should cancel the capture process")
+	}
+
+	select {
+	case err := <-result:
+		t.Fatalf("stopAndWait returned before capture finalisation: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	close(done)
+
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("stopAndWait returned an error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stopAndWait did not return after capture finalisation")
+	}
+}
+
+func TestCaptureManagerStopAndWaitWithoutActiveSession(t *testing.T) {
+	manager := NewCaptureManager(nil)
+	if err := manager.stopAndWait(); err != nil {
+		t.Fatalf("stopAndWait without an active session returned an error: %v", err)
 	}
 }
