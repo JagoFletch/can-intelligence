@@ -105,8 +105,6 @@ func main() {
 	mux.HandleFunc("/api/session/start", app.handleSessionStart)
 	mux.HandleFunc("/api/session/stop", app.handleSessionStop)
 	mux.HandleFunc("/api/capture/status", app.capture.handleCaptureStatus)
-	mux.HandleFunc("/api/capture/start", app.capture.handleCaptureStart)
-	mux.HandleFunc("/api/capture/stop", app.capture.handleCaptureStop)
 	mux.HandleFunc("/api/capture/frames", app.capture.handleRecentFrames)
 	mux.HandleFunc("/api/database/summary", app.handleDatabaseSummary)
 	mux.HandleFunc("/api/database/captures", app.handleDatabaseCaptures)
@@ -894,6 +892,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
         <span class="metric-note">Receive-only operation</span>
       </div>
       <div class="panel-body">
+        <p class="metric-note">For normal recording, use Start session on the Live Monitor page. The session controller configures and starts CAN automatically. These controls remain available for hardware checks and manual diagnostics.</p>
 
         <div class="status-row">
           <label for="can-bitrate-select">CAN bitrate</label>
