@@ -294,11 +294,11 @@ func TestCaptureStopsWhenDatabaseCannotSaveFrames(t *testing.T) {
 
 func TestCaptureNeedsInterfaceShutdown(t *testing.T) {
 	tests := []struct {
-		name         string
+		name          string
 		interfaceName string
-		cancel       bool
+		cancel        bool
 		captureFailed bool
-		want         bool
+		want          bool
 	}{
 		{name: "normal physical stop", interfaceName: "can0", cancel: true, want: false},
 		{name: "unexpected physical exit", interfaceName: "can0", want: true},
