@@ -1409,7 +1409,9 @@ async function refreshDatabase() {
         addDatabaseCell(row, bitrate);
         addDatabaseCell(row, Number(capture.frame_count || 0).toLocaleString());
         addDatabaseCell(row, capture.ended_at
-          ? formatDatabaseTime(capture.ended_at)
+          ? (String(capture.description || '').includes('[interrupted by application restart]')
+            ? 'Interrupted · ' + formatDatabaseTime(capture.ended_at)
+            : formatDatabaseTime(capture.ended_at))
           : 'In progress');
         captureBody.appendChild(row);
       }
