@@ -991,7 +991,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
         <div id="training-message" class="control-message" role="status" aria-live="polite">Guided training is available only in verified VAN mode.</div>
       </div>
     </div>
-    <div class="section-title">Capture results</div>
+    <div class="section-title" id="training-results-title" hidden>Capture results</div>
     <div class="panel" id="training-results-panel" hidden>
       <div class="panel-head">
         <strong id="training-results-heading">Training session evidence</strong>
@@ -1774,11 +1774,14 @@ function setTrainingMessage(message, type = '') {
 
 function renderTrainingResults(session) {
   const panel = $('training-results-panel');
+  const title = $('training-results-title');
   if (!session || !Array.isArray(session.phases)) {
     panel.hidden = true;
+    title.hidden = true;
     return;
   }
   panel.hidden = false;
+  title.hidden = false;
   setText('training-results-heading', 'Session #' + session.id + ' · ' + (session.title || session.protocol));
   setText('training-results-status', session.status);
   setText('training-result-frames', Number(session.frames_saved || 0).toLocaleString());
