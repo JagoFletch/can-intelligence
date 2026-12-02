@@ -180,8 +180,10 @@ func TestCaptureManagerStopAndWaitWaitsForFinalisation(t *testing.T) {
 		result <- manager.stopAndWait()
 	}()
 
-	if ctx.Err() == nil {
-		t.Fatal("stopAndWait should cancel the capture process")
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("stopAndWait did not cancel the capture process")
 	}
 
 	select {
