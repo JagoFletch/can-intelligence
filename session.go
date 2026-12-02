@@ -179,16 +179,6 @@ func (a *App) handleSessionStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if status.Interface == "can0" {
-		output, err := canCommand("link", "set", "can0", "down")
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{
-				"error": "Capture stopped, but can0 could not be brought DOWN: " + output,
-			})
-			return
-		}
-	}
-
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "Capture session stopped and finalised.",
