@@ -10,8 +10,10 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -124,8 +126,48 @@ func main() {
 	log.Printf("Database: %s", dbPath)
 	log.Printf("Web interface: http://0.0.0.0:8090")
 
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("Web server failed: %v", err)
+	serverErrors := make(chan error, 1)
+	go func() {
+		serverErrors <- server.ListenAndServe()
+	}()
+
+	shutdown := func(reason string) {
+		log.Printf("Shutting down CAN Intelligence: %s", reason)
+
+		shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		if err := server.Shutdown(shutdownContext); err != nil {
+			log.Printf("HTTP server shutdown did not complete cleanly: %v", err)
+			_ = server.Close()
+		}
+
+		if captureManager.hasActiveSession() {
+			captureStatus := captureManager.getStatus()
+			if err := captureManager.stop(); err != nil {
+				log.Printf("Could not stop capture session cleanly: %v", err)
+			}
+			if captureStatus.Interface == "can0" {
+				output, err := canCommand("link", "set", "can0", "down")
+				if err != nil {
+					log.Printf("Could not bring can0 DOWN during shutdown: %s (%v)", output, err)
+				}
+			}
+		}
+	}
+
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+
+	select {
+	case received := <-signals:
+		shutdown(received.String())
+	case err := <-serverErrors:
+		if err != nil && err != http.ErrServerClosed {
+			shutdown("HTTP server failure")
+			log.Fatalf("Web server failed: %v", err)
+		}
 	}
 }
 
