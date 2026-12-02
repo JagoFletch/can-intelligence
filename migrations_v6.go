@@ -8,7 +8,9 @@ import (
 
 func migrateToV6(db *sql.DB) error {
 	tx, err := db.Begin()
-	if err != nil { return fmt.Errorf("cannot begin migration: %w", err) }
+	if err != nil {
+		return fmt.Errorf("cannot begin migration: %w", err)
+	}
 	rollback := func(cause error) error { _ = tx.Rollback(); return cause }
 	steps := []string{
 		"CREATE TABLE training_sessions (" +
@@ -26,15 +28,33 @@ func migrateToV6(db *sql.DB) error {
 		"INSERT INTO schema_version(version,applied_at) VALUES (6,?)",
 	}
 	for i, statement := range steps {
-		if i == len(steps)-1 { _, err = tx.Exec(statement,time.Now().UTC().Format(time.RFC3339Nano)) } else { _, err = tx.Exec(statement) }
-		if err != nil { return rollback(fmt.Errorf("migration step %d failed: %w",i+1,err)) }
+		if i == len(steps)-1 {
+			_, err = tx.Exec(statement, time.Now().UTC().Format(time.RFC3339Nano))
+		} else {
+			_, err = tx.Exec(statement)
+		}
+		if err != nil {
+			return rollback(fmt.Errorf("migration step %d failed: %w", i+1, err))
+		}
 	}
-	rows,err:=tx.Query("PRAGMA foreign_key_check")
-	if err!=nil{return rollback(fmt.Errorf("cannot check foreign keys: %w",err))}
-	hasViolation:=rows.Next();rowsErr:=rows.Err();closeErr:=rows.Close()
-	if hasViolation{return rollback(fmt.Errorf("foreign-key violation during migration 6"))}
-	if rowsErr!=nil{return rollback(fmt.Errorf("foreign-key check failed: %w",rowsErr))}
-	if closeErr!=nil{return rollback(fmt.Errorf("cannot close foreign-key check: %w",closeErr))}
-	if err:=tx.Commit();err!=nil{return fmt.Errorf("cannot commit migration: %w",err)}
+	rows, err := tx.Query("PRAGMA foreign_key_check")
+	if err != nil {
+		return rollback(fmt.Errorf("cannot check foreign keys: %w", err))
+	}
+	hasViolation := rows.Next()
+	rowsErr := rows.Err()
+	closeErr := rows.Close()
+	if hasViolation {
+		return rollback(fmt.Errorf("foreign-key violation during migration 6"))
+	}
+	if rowsErr != nil {
+		return rollback(fmt.Errorf("foreign-key check failed: %w", rowsErr))
+	}
+	if closeErr != nil {
+		return rollback(fmt.Errorf("cannot close foreign-key check: %w", closeErr))
+	}
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("cannot commit migration: %w", err)
+	}
 	return nil
 }
