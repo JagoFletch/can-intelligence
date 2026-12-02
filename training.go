@@ -22,22 +22,62 @@ type trainingProtocolDefinition struct {
 	Phases      []trainingPhaseDefinition
 }
 
+func trainingPhase(key, label, instruction string) trainingPhaseDefinition {
+	return trainingPhaseDefinition{Key: key, Label: label, Instruction: instruction}
+}
+
+func trainingProtocol(key, title, description string, phases ...trainingPhaseDefinition) trainingProtocolDefinition {
+	return trainingProtocolDefinition{Key: key, Title: title, Description: description, Phases: phases}
+}
+
+func windowTrainingProtocol(key, title, window, direction, press, starting string) trainingProtocolDefinition {
+	return trainingProtocol(key, title, "Observe the "+window+" window moving "+direction+".",
+		trainingPhase(key+"_baseline", "Window position baseline", "With ignition at position II and the engine OFF, set the "+window+" window to the stated starting position: "+starting+" Keep the window path clear and do not touch other controls."),
+		trainingPhase(key+"_command", "Operate "+window+" window "+direction, "Use the switch for the "+window+" window. "+press+" Keep hands, fingers and objects clear of the window opening. Do not touch other controls."),
+		trainingPhase(key+"_settled", "Window movement completed", "Release the switch and allow the window to stop moving. Leave the control untouched while this phase records."))
+}
+
+func gearTrainingProtocol(gear string) trainingProtocolDefinition {
+	key := "gear_" + gear
+	label := gear
+	return trainingProtocol(key, "Select "+label+" gear", "Observe the manual gearbox position for "+label+".",
+		trainingPhase(key+"_neutral", "Gearbox in neutral", "Engine OFF, vehicle stationary on level ground and handbrake firmly applied. Confirm the gear lever is in neutral. Do not touch the pedals or lever during this baseline."),
+		trainingPhase(key+"_selected", label+" selected", "Keep the engine OFF and handbrake firmly applied. Fully depress the clutch, select "+label+" without forcing the lever, then keep the clutch depressed and the lever steady. Do not start the engine."),
+		trainingPhase(key+"_returned", "Return to neutral", "With the clutch still fully depressed, return the lever to neutral. Keep the engine OFF and handbrake applied."))
+}
+
 var trainingProtocols = map[string]trainingProtocolDefinition{
-	"ignition": {Key: "ignition", Title: "Ignition state", Description: "Compare ignition OFF, position II and the return to OFF.", Phases: []trainingPhaseDefinition{
-		{Key: "ignition_off", Label: "Ignition OFF baseline", Instruction: "Ensure the ignition is fully OFF. Keep your hands away from all controls and allow this baseline phase to record."},
-		{Key: "position_ii", Label: "Ignition position II", Instruction: "Turn the key to position II. Do not start the engine. Leave all other controls untouched while this phase records."},
-		{Key: "ignition_off_return", Label: "Return to ignition OFF", Instruction: "Turn the key fully back to OFF. Leave all other controls untouched while the return phase records."},
-	}},
-	"brake": {Key: "brake", Title: "Brake pedal", Description: "Compare the brake pedal released, pressed and released again.", Phases: []trainingPhaseDefinition{
-		{Key: "brake_released", Label: "Brake released baseline", Instruction: "With ignition at position II and the engine OFF, keep the brake pedal completely released. Do not touch other controls."},
-		{Key: "brake_pressed", Label: "Brake pedal pressed", Instruction: "Press the brake pedal firmly and hold it steady. Keep the vehicle stationary and do not touch other controls."},
-		{Key: "brake_released_return", Label: "Brake pedal released", Instruction: "Release the brake pedal fully and leave it untouched while this return phase records."},
-	}},
-	"accelerator": {Key: "accelerator", Title: "Accelerator pedal", Description: "Compare the accelerator pedal released, pressed and released again.", Phases: []trainingPhaseDefinition{
-		{Key: "accelerator_released", Label: "Accelerator released baseline", Instruction: "With ignition at position II and the engine OFF, keep the accelerator pedal completely released. Do not touch other controls."},
-		{Key: "accelerator_pressed", Label: "Accelerator pedal pressed", Instruction: "Press the accelerator smoothly to a moderate position and hold it steady. Do not start the engine."},
-		{Key: "accelerator_released_return", Label: "Accelerator pedal released", Instruction: "Release the accelerator pedal fully and leave it untouched while this return phase records."},
-	}},
+	"ignition": trainingProtocol("ignition", "Ignition state", "Compare ignition OFF, position II and the return to OFF.",
+		trainingPhase("ignition_off", "Ignition OFF baseline", "Ensure the ignition is fully OFF. Keep your hands away from all controls and allow this baseline phase to record."),
+		trainingPhase("position_ii", "Ignition position II", "Turn the key to position II. Do not start the engine. Leave all other controls untouched while this phase records."),
+		trainingPhase("ignition_off_return", "Return to ignition OFF", "Turn the key fully back to OFF. Leave all other controls untouched while the return phase records.")),
+	"brake": trainingProtocol("brake", "Brake pedal", "Compare the brake pedal released, pressed and released again.",
+		trainingPhase("brake_released", "Brake released baseline", "With ignition at position II and the engine OFF, keep the brake pedal completely released. Do not touch other controls."),
+		trainingPhase("brake_pressed", "Brake pedal pressed", "Press the brake pedal firmly and hold it steady. Keep the vehicle stationary and do not touch other controls."),
+		trainingPhase("brake_released_return", "Brake pedal released", "Release the brake pedal fully and leave it untouched while this return phase records.")),
+	"accelerator": trainingProtocol("accelerator", "Accelerator pedal", "Compare the accelerator pedal released, pressed and released again.",
+		trainingPhase("accelerator_released", "Accelerator released baseline", "With ignition at position II and the engine OFF, keep the accelerator pedal completely released. Do not touch other controls."),
+		trainingPhase("accelerator_pressed", "Accelerator pedal pressed", "Press the accelerator smoothly to a moderate position and hold it steady. Do not start the engine."),
+		trainingPhase("accelerator_released_return", "Accelerator pedal released", "Release the accelerator pedal fully and leave it untouched while this return phase records.")),
+	"hazards": trainingProtocol("hazards", "Hazard warning switch", "Separate the switch activation/deactivation events from the vehicle's automatic flashing cycle.",
+		trainingPhase("hazards_off_baseline", "Hazards OFF baseline", "With ignition OFF, confirm the hazard warning lights are not flashing. Leave the hazard switch untouched for this baseline."),
+		trainingPhase("hazards_switch_on", "Switch hazards ON", "Press the hazard warning switch once to activate the hazards, then release the switch. Confirm the lights begin flashing. Do not operate any other control."),
+		trainingPhase("hazards_flashing", "Automatic hazard flashing", "Leave the hazard switch untouched. Allow at least five complete ON/OFF flash cycles to occur. This phase is specifically to capture the repeated automatic flashing behaviour."),
+		trainingPhase("hazards_switch_off", "Switch hazards OFF", "Press the hazard warning switch once to deactivate the hazards, then release it. Do not operate any other control."),
+		trainingPhase("hazards_off_return", "Hazards OFF confirmation", "Confirm the hazard lights have stopped flashing. Leave the switch untouched for a short final baseline.")),
+	"passenger_window_up": windowTrainingProtocol("passenger_window_up", "Passenger window up", "passenger", "up", "Press and hold the UP switch until the window reaches its upper position, then release.", "partly open"),
+	"passenger_window_down": windowTrainingProtocol("passenger_window_down", "Passenger window down", "passenger", "down", "Press and hold the DOWN switch until the window reaches its lower position, then release.", "closed"),
+	"driver_window_up_short": windowTrainingProtocol("driver_window_up_short", "Driver window up · short press", "driver", "up", "Give the UP switch a brief tap (less than half a second), then release it. Observe whether the window moves and whether it continues after release.", "partly open"),
+	"driver_window_down_short": windowTrainingProtocol("driver_window_down_short", "Driver window down · short press", "driver", "down", "Give the DOWN switch a brief tap (less than half a second), then release it. Observe whether the window moves and whether it continues after release.", "closed"),
+	"driver_window_up_long": windowTrainingProtocol("driver_window_up_long", "Driver window up · long press", "driver", "up", "Hold the UP switch continuously for about two seconds, then release it. Observe whether the window continues moving after release.", "partly open"),
+	"driver_window_down_long": windowTrainingProtocol("driver_window_down_long", "Driver window down · long press", "driver", "down", "Hold the DOWN switch continuously for about two seconds, then release it. Observe whether the window continues moving after release.", "closed"),
+	"gear_1": gearTrainingProtocol("1st gear"),
+	"gear_2": gearTrainingProtocol("2nd gear"),
+	"gear_3": gearTrainingProtocol("3rd gear"),
+	"gear_4": gearTrainingProtocol("4th gear"),
+	"gear_5": gearTrainingProtocol("5th gear"),
+	"gear_6": gearTrainingProtocol("6th gear"),
+	"gear_reverse": gearTrainingProtocol("reverse gear"),
 }
 
 type TrainingManager struct {
