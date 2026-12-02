@@ -148,6 +148,13 @@ func (a *App) handleCANConfigure(w http.ResponseWriter, r *http.Request) {
 	canControlMutex.Lock()
 	defer canControlMutex.Unlock()
 
+	if a.capture != nil && a.capture.hasActiveSession() {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "Stop the capture session before changing CAN interface state",
+		})
+		return
+	}
+
 	if !canAdapterPresent() || !canInterfacePresent() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"error": "CANable adapter or can0 interface not detected",
@@ -219,6 +226,13 @@ func (a *App) handleCANStart(w http.ResponseWriter, r *http.Request) {
 	canControlMutex.Lock()
 	defer canControlMutex.Unlock()
 
+	if a.capture != nil && a.capture.hasActiveSession() {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "Stop the capture session before changing CAN interface state",
+		})
+		return
+	}
+
 	if !canAdapterPresent() || !canInterfacePresent() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
 			"error": "CANable adapter or can0 interface not detected",
@@ -272,6 +286,13 @@ func (a *App) handleCANStop(w http.ResponseWriter, r *http.Request) {
 
 	canControlMutex.Lock()
 	defer canControlMutex.Unlock()
+
+	if a.capture != nil && a.capture.hasActiveSession() {
+		writeJSON(w, http.StatusConflict, map[string]string{
+			"error": "Stop the capture session before stopping the CAN interface",
+		})
+		return
+	}
 
 	if !canInterfacePresent() {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{
