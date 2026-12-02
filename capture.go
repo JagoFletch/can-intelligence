@@ -374,15 +374,15 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 
-	flush := func() {
+	flush := func() bool {
 		if len(batch) == 0 {
-			return
+			return true
 		}
 
 		tx, err := m.db.Begin()
 		if err != nil {
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
 		stmt, err := tx.Prepare(`
@@ -394,7 +394,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		if err != nil {
 			_ = tx.Rollback()
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
 		for _, frame := range batch {
@@ -420,7 +420,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				_ = stmt.Close()
 				_ = tx.Rollback()
 				m.setCaptureError(err)
-				return
+				return false
 			}
 			if err := updateMessageDiscovery(tx, session.networkID, frame); err != nil {
 				_ = stmt.Close()
@@ -429,7 +429,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 					"message discovery failed for CAN ID 0x%X: %w",
 					frame.canID, err,
 				))
-				return
+				return false
 			}
 
 		}
@@ -443,12 +443,12 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		); err != nil {
 			_ = tx.Rollback()
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
 		if err := tx.Commit(); err != nil {
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
 		m.mu.Lock()
@@ -456,15 +456,23 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		m.mu.Unlock()
 
 		batch = batch[:0]
+		return true
 	}
 
+	storageFailed := false
 	for lines != nil {
 		select {
 		case <-ticker.C:
-			flush()
+			if !storageFailed && !flush() {
+				storageFailed = true
+				session.cancel()
+			}
 		case line, ok := <-lines:
 			if !ok {
 				lines = nil
+				continue
+			}
+			if storageFailed {
 				continue
 			}
 			frame, err := parseCandumpLine(line, session.interfaceName)
@@ -477,8 +485,9 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			m.status.FramesReceived++
 			m.status.LastFrameAt = frame.timestamp
 			m.mu.Unlock()
-			if len(batch) >= 100 {
-				flush()
+			if len(batch) >= 100 && !flush() {
+				storageFailed = true
+				session.cancel()
 			}
 		}
 	}
@@ -486,7 +495,12 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		m.setCaptureError(err)
 	}
 
-	flush()
+	if !storageFailed {
+		if !flush() {
+			storageFailed = true
+			session.cancel()
+		}
+	}
 	waitErr := cmd.Wait()
 
 	m.mu.Lock()
