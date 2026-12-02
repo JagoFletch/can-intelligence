@@ -34,13 +34,13 @@ func newTrainingTestDB(t *testing.T) *sql.DB {
 	return db
 }
 
-func TestTrainingProtocolsHaveThreeExplicitPhases(t *testing.T) {
+func TestTrainingProtocolsHaveExplicitPhases(t *testing.T) {
 	for key, protocol := range trainingProtocols {
 		if protocol.Key != key {
 			t.Errorf("%s protocol key = %q", key, protocol.Key)
 		}
-		if len(protocol.Phases) != 3 {
-			t.Errorf("%s has %d phases, want 3", key, len(protocol.Phases))
+		if len(protocol.Phases) < 3 {
+			t.Errorf("%s has %d phases, want at least 3", key, len(protocol.Phases))
 		}
 		seen := map[string]bool{}
 		for _, phase := range protocol.Phases {
@@ -51,6 +51,14 @@ func TestTrainingProtocolsHaveThreeExplicitPhases(t *testing.T) {
 				t.Errorf("%s contains duplicate phase key %q", key, phase.Key)
 			}
 			seen[phase.Key] = true
+		}
+	}
+	if got := len(trainingProtocols["hazards"].Phases); got != 5 {
+		t.Fatalf("hazard exercise has %d phases, want 5", got)
+	}
+	for _, key := range []string{"passenger_window_up", "passenger_window_down", "driver_window_up_short", "driver_window_down_short", "driver_window_up_long", "driver_window_down_long", "gear_1", "gear_2", "gear_3", "gear_4", "gear_5", "gear_6", "gear_reverse"} {
+		if _, ok := trainingProtocols[key]; !ok {
+			t.Errorf("missing training protocol %q", key)
 		}
 	}
 }
@@ -103,6 +111,21 @@ func TestTrainingSessionStoresPhaseBoundaries(t *testing.T) {
 	}
 	if phaseCount != 3 || confirmedCount != 3 {
 		t.Fatalf("phase count=%d confirmed=%d, want 3 and 3", phaseCount, confirmedCount)
+	}
+	manager := &TrainingManager{db: db}
+	statusResult, err := manager.Status()
+	if err != nil {
+		t.Fatalf("load training results: %v", err)
+	}
+	if statusResult.FramesSaved != 2 || statusResult.DistinctCANIDs != 1 {
+		t.Fatalf("session evidence frames=%d distinct IDs=%d, want 2 and 1", statusResult.FramesSaved, statusResult.DistinctCANIDs)
+	}
+	if len(statusResult.Phases) != 3 || statusResult.Phases[0].FramesSaved != 1 ||
+		statusResult.Phases[1].FramesSaved != 1 || statusResult.Phases[2].FramesSaved != 0 {
+		t.Fatalf("unexpected per-phase evidence: %+v", statusResult.Phases)
+	}
+	if len(statusResult.Phases[0].CANIDs) != 1 || statusResult.Phases[0].CANIDs[0] != "0x123" {
+		t.Fatalf("unexpected phase CAN IDs: %+v", statusResult.Phases[0].CANIDs)
 	}
 }
 
