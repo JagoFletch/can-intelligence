@@ -144,10 +144,9 @@ func main() {
 
 		if captureManager.hasActiveSession() {
 			captureStatus := captureManager.getStatus()
-			if err := captureManager.stop(); err != nil {
-				log.Printf("Could not stop capture session cleanly: %v", err)
-			}
-			if captureStatus.Interface == "can0" {
+			if err := captureManager.stopAndWait(); err != nil {
+				log.Printf("Could not confirm capture finalisation; leaving %s untouched: %v", captureStatus.Interface, err)
+			} else if captureStatus.Interface == "can0" {
 				output, err := canCommand("link", "set", "can0", "down")
 				if err != nil {
 					log.Printf("Could not bring can0 DOWN during shutdown: %s (%v)", output, err)
