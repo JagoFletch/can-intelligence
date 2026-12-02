@@ -1,8 +1,10 @@
 package main
 
 import (
+	"database/sql"
 	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strconv"
 	"time"
@@ -16,9 +18,7 @@ const interruptedCaptureMarker = "[interrupted by application restart]"
 
 // recoverInterruptedCaptures closes database records left open by an earlier
 // application process. A newly started process cannot still own those sessions.
-func recoverInterruptedCaptures(db interface {
-	Exec(query string, args ...any) (interface{ RowsAffected() (int64, error) }, error)
-}) error {
+func recoverInterruptedCaptures(db *sql.DB) error {
 	_, err := db.Exec(
 		`UPDATE captures
 		 SET ended_at = ?,
@@ -125,7 +125,7 @@ func (a *App) handleSessionStart(w http.ResponseWriter, r *http.Request) {
 	var request sessionStartRequest
 	if r.Body != nil {
 		r.Body = http.MaxBytesReader(w, r.Body, 1024)
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil && err.Error() != "EOF" {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil && err != io.EOF {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid session start request"})
 			return
 		}
