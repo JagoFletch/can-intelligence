@@ -2,6 +2,8 @@ package main
 
 import (
 	"context"
+	"os/exec"
+	"strings"
 	"testing"
 	"time"
 )
@@ -208,5 +210,84 @@ func TestCaptureManagerStopAndWaitWithoutActiveSession(t *testing.T) {
 	manager := NewCaptureManager(nil)
 	if err := manager.stopAndWait(); err != nil {
 		t.Fatalf("stopAndWait without an active session returned an error: %v", err)
+	}
+}
+
+func TestCaptureStopsWhenDatabaseCannotSaveFrames(t *testing.T) {
+	db := newDatabaseHandlerTestDB(t)
+
+	_, err := db.Exec(`
+		INSERT INTO captures
+			(id, started_at, interface, mode, frame_count, network_id)
+		VALUES
+			(2, '2026-12-02T10:00:00Z', 'vcan0', 'virtual', 0, 1)
+	`)
+	if err != nil {
+		t.Fatalf("cannot insert capture fixture: %v", err)
+	}
+
+	_, err = db.Exec(`
+		CREATE TRIGGER reject_capture_frames
+		BEFORE INSERT ON can_frames
+		BEGIN
+			SELECT RAISE(ABORT, 'simulated storage failure');
+		END
+	`)
+	if err != nil {
+		t.Fatalf("cannot create storage-failure trigger: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "sh", "-c",
+		"i=0; while [ \"$i\" -lt 5000 ]; do printf '(1730000000.123456) vcan0 123#11223344\\n'; i=$((i+1)); done")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("cannot open command output: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("cannot start frame source: %v", err)
+	}
+
+	manager := NewCaptureManager(db)
+	session := &captureSession{
+		id:            2,
+		networkID:     1,
+		interfaceName: "vcan0",
+		ctx:           ctx,
+		cancel:        cancel,
+		done:          make(chan struct{}),
+	}
+	manager.mu.Lock()
+	manager.session = session
+	manager.status = CaptureStatus{Running: true, CaptureID: 2, Interface: "vcan0"}
+	manager.mu.Unlock()
+
+	go manager.runCapture(session, cmd, stdout)
+
+	select {
+	case <-session.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("capture did not stop after the database rejected a frame batch")
+	}
+
+	status := manager.getStatus()
+	if status.Running {
+		t.Fatal("capture should no longer be running after a storage failure")
+	}
+	if !strings.Contains(status.Error, "simulated storage failure") {
+		t.Fatalf("capture error = %q, want simulated storage failure", status.Error)
+	}
+	if status.FramesSaved != 0 {
+		t.Fatalf("saved %d frames despite the database rejecting inserts", status.FramesSaved)
+	}
+
+	var frameCount int64
+	if err := db.QueryRow("SELECT frame_count FROM captures WHERE id = 2").Scan(&frameCount); err != nil {
+		t.Fatalf("cannot read final frame count: %v", err)
+	}
+	if frameCount != 0 {
+		t.Fatalf("capture frame_count = %d, want 0", frameCount)
 	}
 }
