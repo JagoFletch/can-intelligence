@@ -524,10 +524,7 @@ func (m *CaptureManager) setCaptureError(err error) {
 }
 
 func (m *CaptureManager) stop() error {
-	m.mu.Lock()
-	session := m.session
-	m.mu.Unlock()
-
+	session := m.activeCaptureSession()
 	if session == nil {
 		return fmt.Errorf("no capture is running")
 	}
@@ -540,6 +537,26 @@ func (m *CaptureManager) stop() error {
 	case <-time.After(5 * time.Second):
 		return fmt.Errorf("capture process did not stop within five seconds")
 	}
+}
+
+// stopAndWait is used during application shutdown. Unlike the HTTP stop
+// handler, shutdown must not proceed while the capture goroutine is still
+// draining candump output or finalising its database transaction.
+func (m *CaptureManager) stopAndWait() error {
+	session := m.activeCaptureSession()
+	if session == nil {
+		return nil
+	}
+
+	session.cancel()
+	<-session.done
+	return nil
+}
+
+func (m *CaptureManager) activeCaptureSession() *captureSession {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.session
 }
 
 func (m *CaptureManager) handleCaptureStatus(w http.ResponseWriter, r *http.Request) {
