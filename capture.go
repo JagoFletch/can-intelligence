@@ -544,14 +544,10 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	m.mu.Unlock()
 }
 
-// captureNeedsInterfaceShutdown ensures a failed physical capture does not
-// leave can0 running after candump has stopped. Normal user-requested stops
-// leave interface shutdown to the session stop handler.
-func captureNeedsInterfaceShutdown(session *captureSession, captureFailed bool) bool {
-	if session == nil || session.interfaceName != "can0" {
-		return false
-	}
-	return captureFailed || session.ctx.Err() == nil
+// captureNeedsInterfaceShutdown ensures can0 is brought DOWN whenever its
+// capture process exits, including normal stops and unexpected termination.
+func captureNeedsInterfaceShutdown(session *captureSession, _ bool) bool {
+	return session != nil && session.interfaceName == "can0"
 }
 
 func (m *CaptureManager) setCaptureError(err error) {
