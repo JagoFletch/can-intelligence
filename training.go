@@ -37,8 +37,7 @@ func windowTrainingProtocol(key, title, window, direction, press, starting strin
 		trainingPhase(key+"_settled", "Window movement completed", "Release the switch and allow the window to stop moving. Leave the control untouched while this phase records."))
 }
 
-func gearTrainingProtocol(gear string) trainingProtocolDefinition {
-	key := "gear_" + gear
+func gearTrainingProtocol(key, gear string) trainingProtocolDefinition {
 	label := gear
 	return trainingProtocol(key, "Select "+label+" gear", "Observe the manual gearbox position for "+label+".",
 		trainingPhase(key+"_neutral", "Gearbox in neutral", "Engine OFF, vehicle stationary on level ground and handbrake firmly applied. Confirm the gear lever is in neutral. Do not touch the pedals or lever during this baseline."),
@@ -71,13 +70,13 @@ var trainingProtocols = map[string]trainingProtocolDefinition{
 	"driver_window_down_short": windowTrainingProtocol("driver_window_down_short", "Driver window down · short press", "driver", "down", "Give the DOWN switch a brief tap (less than half a second), then release it. Observe whether the window moves and whether it continues after release.", "closed"),
 	"driver_window_up_long": windowTrainingProtocol("driver_window_up_long", "Driver window up · long press", "driver", "up", "Hold the UP switch continuously for about two seconds, then release it. Observe whether the window continues moving after release.", "partly open"),
 	"driver_window_down_long": windowTrainingProtocol("driver_window_down_long", "Driver window down · long press", "driver", "down", "Hold the DOWN switch continuously for about two seconds, then release it. Observe whether the window continues moving after release.", "closed"),
-	"gear_1": gearTrainingProtocol("1st gear"),
-	"gear_2": gearTrainingProtocol("2nd gear"),
-	"gear_3": gearTrainingProtocol("3rd gear"),
-	"gear_4": gearTrainingProtocol("4th gear"),
-	"gear_5": gearTrainingProtocol("5th gear"),
-	"gear_6": gearTrainingProtocol("6th gear"),
-	"gear_reverse": gearTrainingProtocol("reverse gear"),
+	"gear_1": gearTrainingProtocol("gear_1", "1st gear"),
+	"gear_2": gearTrainingProtocol("gear_2", "2nd gear"),
+	"gear_3": gearTrainingProtocol("gear_3", "3rd gear"),
+	"gear_4": gearTrainingProtocol("gear_4", "4th gear"),
+	"gear_5": gearTrainingProtocol("gear_5", "5th gear"),
+	"gear_6": gearTrainingProtocol("gear_6", "6th gear"),
+	"gear_reverse": gearTrainingProtocol("gear_reverse", "reverse gear"),
 }
 
 type TrainingManager struct {
@@ -101,18 +100,33 @@ type trainingPhaseStatus struct {
 	StartedAt    string `json:"started_at"`
 	StartFrameID int64  `json:"start_frame_id"`
 }
+
+type trainingPhaseResult struct {
+	Sequence       int      `json:"sequence"`
+	Key            string   `json:"key"`
+	Label          string   `json:"label"`
+	StartedAt      string   `json:"started_at"`
+	EndedAt        string   `json:"ended_at"`
+	FramesSaved    int64    `json:"frames_saved"`
+	DistinctCANIDs int      `json:"distinct_can_ids"`
+	CANIDs         []string `json:"can_ids"`
+}
+
 type trainingSessionStatus struct {
-	ID         int64                `json:"id"`
-	Protocol   string               `json:"protocol"`
-	Title      string               `json:"title"`
-	Status     string               `json:"status"`
-	StartedAt  string               `json:"started_at"`
-	EndedAt    string               `json:"ended_at"`
-	CaptureID  int64                `json:"capture_id"`
-	PhaseIndex int                  `json:"phase_index"`
-	PhaseCount int                  `json:"phase_count"`
-	Phase      *trainingPhaseStatus `json:"phase"`
-	Error      string               `json:"error,omitempty"`
+	ID             int64                 `json:"id"`
+	Protocol       string                `json:"protocol"`
+	Title          string                `json:"title"`
+	Status         string                `json:"status"`
+	StartedAt      string                `json:"started_at"`
+	EndedAt        string                `json:"ended_at"`
+	CaptureID      int64                 `json:"capture_id"`
+	PhaseIndex     int                   `json:"phase_index"`
+	PhaseCount     int                   `json:"phase_count"`
+	Phase          *trainingPhaseStatus  `json:"phase"`
+	FramesSaved    int64                 `json:"frames_saved"`
+	DistinctCANIDs int                   `json:"distinct_can_ids"`
+	Phases         []trainingPhaseResult `json:"phases"`
+	Error          string                `json:"error,omitempty"`
 }
 
 func NewTrainingManager(db *sql.DB, capture *CaptureManager) *TrainingManager {
@@ -326,9 +340,80 @@ func (m *TrainingManager) Status() (*trainingSessionStatus, error) {
 			return nil, err
 		}
 	}
+	phases, err := loadTrainingPhaseResults(m.db, result.ID, result.CaptureID)
+	if err != nil {
+		return nil, err
+	}
+	result.Phases = phases
+	seenIDs := make(map[string]bool)
+	for _, phase := range phases {
+		result.FramesSaved += phase.FramesSaved
+		for _, canID := range phase.CANIDs {
+			seenIDs[canID] = true
+		}
+	}
+	result.DistinctCANIDs = len(seenIDs)
 	return &result, nil
 }
 
+func loadTrainingPhaseResults(db *sql.DB, sessionID, captureID int64) ([]trainingPhaseResult, error) {
+	rows, err := db.Query(`
+		SELECT sequence,phase_key,label,started_at,COALESCE(ended_at,''),
+		       start_frame_id,
+		       COALESCE(end_frame_id,
+		         (SELECT MAX(id) FROM can_frames WHERE capture_id = ?), start_frame_id)
+		FROM training_phases
+		WHERE training_session_id = ?
+		ORDER BY sequence
+	`, captureID, sessionID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	var results []trainingPhaseResult
+	for rows.Next() {
+		var phase trainingPhaseResult
+		var startID, endID int64
+		if err := rows.Scan(&phase.Sequence, &phase.Key, &phase.Label, &phase.StartedAt, &phase.EndedAt, &startID, &endID); err != nil {
+			return nil, err
+		}
+		if err := db.QueryRow(
+			"SELECT COUNT(*) FROM can_frames WHERE capture_id = ? AND id > ? AND id <= ?",
+			captureID, startID, endID,
+		).Scan(&phase.FramesSaved); err != nil {
+			return nil, err
+		}
+		idRows, err := db.Query(
+			"SELECT DISTINCT can_id FROM can_frames WHERE capture_id = ? AND id > ? AND id <= ? ORDER BY can_id",
+			captureID, startID, endID,
+		)
+		if err != nil {
+			return nil, err
+		}
+		for idRows.Next() {
+			var canID int
+			if err := idRows.Scan(&canID); err != nil {
+				_ = idRows.Close()
+				return nil, err
+			}
+			phase.CANIDs = append(phase.CANIDs, fmt.Sprintf("0x%03X", canID))
+		}
+		if err := idRows.Err(); err != nil {
+			_ = idRows.Close()
+			return nil, err
+		}
+		if err := idRows.Close(); err != nil {
+			return nil, err
+		}
+		phase.DistinctCANIDs = len(phase.CANIDs)
+		results = append(results, phase)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return results, nil
+}
 func (a *App) handleTrainingStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
