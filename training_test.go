@@ -98,7 +98,7 @@ func TestTrainingSessionStoresPhaseBoundaries(t *testing.T) {
 	if err := db.QueryRow("SELECT phase_key,start_frame_id,end_frame_id FROM training_phases WHERE training_session_id=? AND sequence=1", sessionID).Scan(&firstKey, &firstStart, &firstEnd); err != nil {
 		t.Fatal(err)
 	}
-	if firstKey != "brake_released" || firstStart != 1 || firstEnd != 2 {
+	if firstKey != "brake_baseline" || firstStart != 1 || firstEnd != 2 {
 		t.Fatalf("unexpected baseline boundary: key=%s start=%d end=%d", firstKey, firstStart, firstEnd)
 	}
 	_, err = db.Exec("INSERT INTO can_frames (capture_id,timestamp,interface,can_id,dlc,data) VALUES (1,'2026-12-02T10:00:03Z','can0',291,1,X'03')")
