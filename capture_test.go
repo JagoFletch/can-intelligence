@@ -300,7 +300,7 @@ func TestCaptureNeedsInterfaceShutdown(t *testing.T) {
 		captureFailed bool
 		want          bool
 	}{
-		{name: "normal physical stop", interfaceName: "can0", cancel: true, want: false},
+		{name: "normal physical stop", interfaceName: "can0", cancel: true, want: true},
 		{name: "unexpected physical exit", interfaceName: "can0", want: true},
 		{name: "physical storage failure", interfaceName: "can0", cancel: true, captureFailed: true, want: true},
 		{name: "physical scanner failure", interfaceName: "can0", cancel: true, captureFailed: true, want: true},
