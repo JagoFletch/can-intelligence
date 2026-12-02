@@ -619,13 +619,13 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
           <button type="button" class="action-button primary"
             id="capture-start-button"
             onclick="startCapture()">
-            Start capture
+            Start session
           </button>
           <button type="button" class="action-button danger"
             id="capture-stop-button"
             onclick="stopCapture()"
             disabled>
-            Stop capture
+            Stop session
           </button>
           <button type="button" class="action-button"
             id="capture-pause-button"
@@ -1196,7 +1196,7 @@ async function refreshCapture() {
     } else if (!selectedCaptureInterface) {
       setCaptureMessage("No capture source is selected. Check the active network mode.", "error");
     } else if (!selectedCaptureAvailable) {
-      setCaptureMessage(selectedCaptureMode === "VAN" ? "HS-CAN is selected but not running. Configure and start listen-only mode in Hardware first." : "The virtual CAN interface is not available or UP.", "error");
+      setCaptureMessage(selectedCaptureMode === "VAN" ? "CANable adapter or can0 interface is not available." : "The virtual CAN interface is not available or UP.", "error");
     } else if (!s.capture_id) {
       setCaptureMessage('Waiting for the selected capture source.');
     } else {
