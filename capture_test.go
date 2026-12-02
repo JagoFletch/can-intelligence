@@ -294,7 +294,7 @@ func TestCaptureStopsWhenDatabaseCannotSaveFrames(t *testing.T) {
 
 func TestCaptureNeedsInterfaceShutdown(t *testing.T) {
 	tests := []struct {
-		name           string
+		name          string
 		interfaceName string
 		cancel        bool
 		captureFailed bool
