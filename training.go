@@ -101,15 +101,22 @@ type trainingPhaseStatus struct {
 	StartFrameID int64  `json:"start_frame_id"`
 }
 
+type trainingMessageResult struct {
+	CANID            string `json:"can_id"`
+	FramesSaved      int64  `json:"frames_saved"`
+	DistinctPayloads int64  `json:"distinct_payloads"`
+}
+
 type trainingPhaseResult struct {
-	Sequence       int      `json:"sequence"`
-	Key            string   `json:"key"`
-	Label          string   `json:"label"`
-	StartedAt      string   `json:"started_at"`
-	EndedAt        string   `json:"ended_at"`
-	FramesSaved    int64    `json:"frames_saved"`
-	DistinctCANIDs int      `json:"distinct_can_ids"`
-	CANIDs         []string `json:"can_ids"`
+	Sequence       int                     `json:"sequence"`
+	Key            string                  `json:"key"`
+	Label          string                  `json:"label"`
+	StartedAt      string                  `json:"started_at"`
+	EndedAt        string                  `json:"ended_at"`
+	FramesSaved    int64                   `json:"frames_saved"`
+	DistinctCANIDs int                     `json:"distinct_can_ids"`
+	CANIDs         []string                `json:"can_ids"`
+	Messages       []trainingMessageResult `json:"messages"`
 }
 
 type trainingSessionStatus struct {
@@ -120,6 +127,8 @@ type trainingSessionStatus struct {
 	StartedAt      string                `json:"started_at"`
 	EndedAt        string                `json:"ended_at"`
 	CaptureID      int64                 `json:"capture_id"`
+	Interface      string                `json:"interface"`
+	Bitrate        int                   `json:"bitrate"`
 	PhaseIndex     int                   `json:"phase_index"`
 	PhaseCount     int                   `json:"phase_count"`
 	Phase          *trainingPhaseStatus  `json:"phase"`
@@ -318,7 +327,7 @@ func recoverInterruptedTrainingSessions(db *sql.DB) error {
 
 func (m *TrainingManager) Status() (*trainingSessionStatus, error) {
 	var result trainingSessionStatus
-	err := m.db.QueryRow("SELECT id,protocol,status,started_at,COALESCE(ended_at,''),capture_id,COALESCE(error,'') FROM training_sessions ORDER BY id DESC LIMIT 1").Scan(&result.ID, &result.Protocol, &result.Status, &result.StartedAt, &result.EndedAt, &result.CaptureID, &result.Error)
+	err := m.db.QueryRow("SELECT id,protocol,status,started_at,COALESCE(ended_at,''),capture_id,interface,COALESCE(bitrate,0),COALESCE(error,'') FROM training_sessions ORDER BY id DESC LIMIT 1").Scan(&result.ID, &result.Protocol, &result.Status, &result.StartedAt, &result.EndedAt, &result.CaptureID, &result.Interface, &result.Bitrate, &result.Error)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -394,33 +403,36 @@ func loadTrainingPhaseResults(db *sql.DB, sessionID, captureID int64) ([]trainin
 	results := make([]trainingPhaseResult, 0, len(boundaries))
 	for _, item := range boundaries {
 		phase := item.result
-		if err := db.QueryRow(
-			"SELECT COUNT(*) FROM can_frames WHERE capture_id = ? AND id > ? AND id <= ?",
-			captureID, item.start, item.end,
-		).Scan(&phase.FramesSaved); err != nil {
-			return nil, err
-		}
-		idRows, err := db.Query(
-			"SELECT DISTINCT can_id FROM can_frames WHERE capture_id = ? AND id > ? AND id <= ? ORDER BY can_id",
+		messageRows, err := db.Query(
+			`SELECT can_id,COUNT(*),COUNT(DISTINCT hex(data))
+			 FROM can_frames
+			 WHERE capture_id = ? AND id > ? AND id <= ?
+			 GROUP BY can_id ORDER BY can_id`,
 			captureID, item.start, item.end,
 		)
 		if err != nil {
 			return nil, err
 		}
-		for idRows.Next() {
+		for messageRows.Next() {
 			var canID int
-			if err := idRows.Scan(&canID); err != nil {
-				_ = idRows.Close()
+			var message trainingMessageResult
+			if err := messageRows.Scan(&canID, &message.FramesSaved, &message.DistinctPayloads); err != nil {
+				_ = messageRows.Close()
 				return nil, err
 			}
-			phase.CANIDs = append(phase.CANIDs, fmt.Sprintf("0x%03X", canID))
+			message.CANID = fmt.Sprintf("0x%03X", canID)
+			phase.CANIDs = append(phase.CANIDs, message.CANID)
+			phase.Messages = append(phase.Messages, message)
 		}
-		if err := idRows.Err(); err != nil {
-			_ = idRows.Close()
+		if err := messageRows.Err(); err != nil {
+			_ = messageRows.Close()
 			return nil, err
 		}
-		if err := idRows.Close(); err != nil {
+		if err := messageRows.Close(); err != nil {
 			return nil, err
+		}
+		for _, message := range phase.Messages {
+			phase.FramesSaved += message.FramesSaved
 		}
 		phase.DistinctCANIDs = len(phase.CANIDs)
 		results = append(results, phase)
