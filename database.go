@@ -25,6 +25,7 @@ type databaseCapture struct {
 	Bitrate     *int64 `json:"bitrate"`
 	FrameCount  int64  `json:"frame_count"`
 	NetworkName string `json:"network_name"`
+	Description string `json:"description"`
 }
 
 type databaseFrame struct {
@@ -98,7 +99,8 @@ func (a *App) handleDatabaseCaptures(w http.ResponseWriter, r *http.Request) {
 	rows, err := a.db.Query(`
 		SELECT c.id, c.started_at, COALESCE(c.ended_at, ''),
 		       c.interface, c.mode, c.bitrate, c.frame_count,
-		       COALESCE(n.name, 'Unassigned network')
+		       COALESCE(n.name, 'Unassigned network'),
+		       COALESCE(c.description, '')
 		FROM captures c
 		LEFT JOIN networks n ON n.id = c.network_id
 		ORDER BY c.id DESC
@@ -116,7 +118,7 @@ func (a *App) handleDatabaseCaptures(w http.ResponseWriter, r *http.Request) {
 		if err := rows.Scan(
 			&item.ID, &item.StartedAt, &item.EndedAt,
 			&item.Interface, &item.Mode, &item.Bitrate,
-			&item.FrameCount, &item.NetworkName,
+			&item.FrameCount, &item.NetworkName, &item.Description,
 		); err != nil {
 			http.Error(w, "Cannot read capture record: "+err.Error(), http.StatusInternalServerError)
 			return
