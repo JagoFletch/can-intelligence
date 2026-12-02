@@ -40,7 +40,7 @@ func windowTrainingProtocol(key, title, window, direction, press, starting strin
 func gearTrainingProtocol(key, gear string) trainingProtocolDefinition {
 	label := gear
 	return trainingProtocol(key, "Select "+label+" gear", "Observe the manual gearbox position for "+label+".",
-		trainingPhase(key+"_neutral", "Gearbox in neutral", "Engine OFF, vehicle stationary on level ground and handbrake firmly applied. Confirm the gear lever is in neutral. Do not touch the pedals or lever during this baseline."),
+		trainingPhase(key+"_neutral", "Gearbox in neutral", "With ignition at position II and the engine OFF, keep the vehicle stationary on level ground with the handbrake firmly applied. Confirm the gear lever is in neutral. Do not touch the pedals or lever during this baseline."),
 		trainingPhase(key+"_selected", label+" selected", "Turn the ignition to position II without starting the engine. Keep the handbrake firmly applied. Fully depress the clutch, select "+label+" without forcing the lever, then keep the clutch depressed and the lever steady."),
 		trainingPhase(key+"_returned", "Return to neutral", "With the clutch still fully depressed, return the lever to neutral. Keep the engine OFF and handbrake applied."))
 }
@@ -60,9 +60,9 @@ var trainingProtocols = map[string]trainingProtocolDefinition{
 		trainingPhase("accelerator_released_return", "Accelerator pedal released", "Release the accelerator pedal fully and leave it untouched while this return phase records.")),
 	"hazards": trainingProtocol("hazards", "Hazard warning switch", "Separate the switch activation/deactivation events from the vehicle's automatic flashing cycle.",
 		trainingPhase("hazards_off_baseline", "Hazards OFF baseline", "With ignition OFF, confirm the hazard warning lights are not flashing. Leave the hazard switch untouched for this baseline."),
-		trainingPhase("hazards_switch_on", "Switch hazards ON", "Press the hazard warning switch once to activate the hazards, then release the switch. Confirm the lights begin flashing. Do not operate any other control."),
+		trainingPhase("hazards_switch_on", "Switch hazards ON", "Press the hazard warning switch once to activate the hazards, release it, then immediately confirm this phase. Do not operate any other control."),
 		trainingPhase("hazards_flashing", "Automatic hazard flashing", "Leave the hazard switch untouched. Allow at least five complete ON/OFF flash cycles to occur. This phase is specifically to capture the repeated automatic flashing behaviour."),
-		trainingPhase("hazards_switch_off", "Switch hazards OFF", "Press the hazard warning switch once to deactivate the hazards, then release it. Do not operate any other control."),
+		trainingPhase("hazards_switch_off", "Switch hazards OFF", "Press the hazard warning switch once to deactivate the hazards, release it, then immediately confirm this phase. Do not operate any other control."),
 		trainingPhase("hazards_off_return", "Hazards OFF confirmation", "Confirm the hazard lights have stopped flashing. Leave the switch untouched for a short final baseline.")),
 	"passenger_window_up": windowTrainingProtocol("passenger_window_up", "Passenger window up", "passenger", "up", "Press and hold the UP switch until the window reaches its upper position, then release.", "partly open"),
 	"passenger_window_down": windowTrainingProtocol("passenger_window_down", "Passenger window down", "passenger", "down", "Press and hold the DOWN switch until the window reaches its lower position, then release.", "closed"),
