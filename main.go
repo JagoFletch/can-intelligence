@@ -940,14 +940,40 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       <div class="panel-head"><strong>Training exercise</strong><span class="metric-note" id="training-readiness">Checking VAN mode…</span></div>
       <div class="panel-body">
         <div id="training-start-panel">
-          <p class="metric-note">Each exercise records three phases: a baseline, the requested action, and a return to the original state. Pressing the confirmation button marks the boundary between phases.</p>
+          <p class="metric-note">Each exercise is divided into labelled phases. Confirm each boundary only after completing the instruction. Longer exercises deliberately separate a control action from the vehicle's automatic response.</p>
           <label for="training-protocol-select" class="metric-label">Choose an exercise</label>
           <select id="training-protocol-select" style="display:block;width:100%;margin-top:7px;padding:12px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit">
-            <option value="ignition">Ignition OFF / position II / OFF</option>
-            <option value="brake">Brake pedal released / pressed / released</option>
-            <option value="accelerator">Accelerator released / pressed / released</option>
+            <optgroup label="Ignition and pedals">
+              <option value="ignition">Ignition OFF / position II / OFF</option>
+              <option value="brake">Brake pedal released / pressed / released</option>
+              <option value="accelerator">Accelerator released / pressed / released</option>
+            </optgroup>
+            <optgroup label="Lighting">
+              <option value="hazards">Hazards ON / automatic flashing / OFF</option>
+            </optgroup>
+            <optgroup label="Passenger window">
+              <option value="passenger_window_up">Passenger window up</option>
+              <option value="passenger_window_down">Passenger window down</option>
+            </optgroup>
+            <optgroup label="Driver window · short press">
+              <option value="driver_window_up_short">Driver window up · short press</option>
+              <option value="driver_window_down_short">Driver window down · short press</option>
+            </optgroup>
+            <optgroup label="Driver window · long press">
+              <option value="driver_window_up_long">Driver window up · long press</option>
+              <option value="driver_window_down_long">Driver window down · long press</option>
+            </optgroup>
+            <optgroup label="Six-speed manual gearbox">
+              <option value="gear_1">1st gear</option>
+              <option value="gear_2">2nd gear</option>
+              <option value="gear_3">3rd gear</option>
+              <option value="gear_4">4th gear</option>
+              <option value="gear_5">5th gear</option>
+              <option value="gear_6">6th gear</option>
+              <option value="gear_reverse">Reverse gear</option>
+            </optgroup>
           </select>
-          <div class="metric-note" style="margin-top:10px">Starting an exercise automatically starts a new physical HS-CAN capture in verified listen-only mode. Stop any existing capture first.</div>
+          <div class="metric-note" style="margin-top:10px">Starting an exercise automatically starts a new physical HS-CAN capture in verified listen-only mode. Stop any existing capture first. Some body functions may be carried on MS-CAN, which this current setup does not record.</div>
           <div class="control-grid"><button type="button" class="action-button primary" id="training-start-button" onclick="startTraining()">Start guided training</button></div>
         </div>
         <div id="training-active-panel" hidden>
@@ -963,6 +989,34 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
           </div>
         </div>
         <div id="training-message" class="control-message" role="status" aria-live="polite">Guided training is available only in verified VAN mode.</div>
+      </div>
+    </div>
+    <div class="section-title">Capture results</div>
+    <div class="panel" id="training-results-panel" hidden>
+      <div class="panel-head">
+        <strong id="training-results-heading">Training session evidence</strong>
+        <span class="metric-note" id="training-results-status">—</span>
+      </div>
+      <div class="panel-body">
+        <div class="status-row"><span>Frames saved</span><strong id="training-result-frames">0</strong></div>
+        <div class="status-row"><span>Distinct CAN IDs observed</span><strong id="training-result-ids">0</strong></div>
+        <div class="status-row"><span>Capture source</span><strong>HS-CAN · can0 · receive-only</strong></div>
+      </div>
+      <div class="panel-body" style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap">
+          <thead><tr>
+            <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Phase</th>
+            <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Frames saved</th>
+            <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Distinct IDs</th>
+            <th style="padding:10px 8px;border-bottom:1px solid var(--line)">CAN IDs observed</th>
+          </tr></thead>
+          <tbody id="training-phase-result-rows">
+            <tr><td colspan="4" style="padding:18px 8px;color:var(--muted)">Waiting for phase evidence…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel-body">
+        <div class="metric-note">These are saved raw-frame counts and observed CAN identifiers, not decoded meanings. A missing ID on this HS-CAN capture does not rule out activity on MS-CAN.</div>
       </div>
     </div>
     <div class="section-title">How the evidence is stored</div>
@@ -1718,12 +1772,41 @@ function setTrainingMessage(message, type = '') {
   element.className = 'control-message' + (type ? ' ' + type : '');
 }
 
+function renderTrainingResults(session) {
+  const panel = $('training-results-panel');
+  if (!session || !Array.isArray(session.phases)) {
+    panel.hidden = true;
+    return;
+  }
+  panel.hidden = false;
+  setText('training-results-heading', 'Session #' + session.id + ' · ' + (session.title || session.protocol));
+  setText('training-results-status', session.status);
+  setText('training-result-frames', Number(session.frames_saved || 0).toLocaleString());
+  setText('training-result-ids', Number(session.distinct_can_ids || 0).toLocaleString());
+
+  const body = $('training-phase-result-rows');
+  body.replaceChildren();
+  if (session.phases.length === 0) {
+    showDatabaseTableMessage('training-phase-result-rows', 4, 'No phase evidence is available.');
+    return;
+  }
+  for (const phase of session.phases) {
+    const row = document.createElement('tr');
+    addDatabaseCell(row, phase.label);
+    addDatabaseCell(row, Number(phase.frames_saved || 0).toLocaleString());
+    addDatabaseCell(row, Number(phase.distinct_can_ids || 0).toLocaleString());
+    addDatabaseCell(row, (phase.can_ids || []).length ? phase.can_ids.join(', ') : 'No CAN IDs observed');
+    body.appendChild(row);
+  }
+}
+
 async function refreshTraining() {
   try {
     const response = await fetch('/api/training/status', {cache:'no-store'});
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const result = await response.json();
     trainingSession = result.session || null;
+    renderTrainingResults(trainingSession);
     const active = trainingSession && trainingSession.status === 'running';
     $('training-start-panel').hidden = !!active;
     $('training-active-panel').hidden = !active;
