@@ -177,6 +177,7 @@ type trainingPhaseStatus struct {
 	Instruction string `json:"instruction"`
 	Kind string `json:"kind"`
 	DurationSeconds int `json:"duration_seconds"`
+	RemainingMilliseconds int64 `json:"remaining_milliseconds"`
 	StartedAt    string `json:"started_at"`
 	StartFrameID int64  `json:"start_frame_id"`
 }
@@ -276,6 +277,18 @@ func createTrainingSession(db *sql.DB, protocol string, captureID int64) (int64,
 	return sessionID, nil
 }
 
+func requireTrainingPhaseElapsed(startedAt string, durationSeconds int, now time.Time) error {
+	start, err := time.Parse(time.RFC3339Nano, startedAt)
+	if err != nil {
+		return fmt.Errorf("cannot validate training phase start time: %w", err)
+	}
+	remaining := start.Add(time.Duration(durationSeconds) * time.Second).Sub(now)
+	if remaining > 0 {
+		return fmt.Errorf("this phase is still recording; please wait %d more second(s)", int((remaining+time.Second-1)/time.Second))
+	}
+	return nil
+}
+
 func advanceTrainingPhase(db *sql.DB, sessionID int64) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -296,7 +309,8 @@ func advanceTrainingPhase(db *sql.DB, sessionID int64) error {
 	}
 	var phaseID int64
 	var sequence int
-	err = tx.QueryRow("SELECT id,sequence FROM training_phases WHERE training_session_id = ? AND ended_at IS NULL ORDER BY sequence DESC LIMIT 1", sessionID).Scan(&phaseID, &sequence)
+	var phaseStartedAt string
+	err = tx.QueryRow("SELECT id,sequence,started_at FROM training_phases WHERE training_session_id = ? AND ended_at IS NULL ORDER BY sequence DESC LIMIT 1", sessionID).Scan(&phaseID, &sequence, &phaseStartedAt)
 	if err == sql.ErrNoRows {
 		return rollback(fmt.Errorf("training session has no active phase"))
 	}
@@ -305,6 +319,9 @@ func advanceTrainingPhase(db *sql.DB, sessionID int64) error {
 	}
 	if sequence >= len(definition.Phases) {
 		return rollback(fmt.Errorf("the final training phase is already active; finish the session instead"))
+	}
+	if err := requireTrainingPhaseElapsed(phaseStartedAt, definition.Phases[sequence-1].DurationSeconds, time.Now()); err != nil {
+		return rollback(err)
 	}
 	var frameID int64
 	if err := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM can_frames WHERE capture_id = ?", captureID).Scan(&frameID); err != nil {
@@ -349,6 +366,26 @@ func finishTrainingSession(db *sql.DB, sessionID int64, finalStatus, reason stri
 	}
 	if status != "running" {
 		return rollback(fmt.Errorf("training session is not running"))
+	}
+	if finalStatus == "completed" {
+		var protocol, phaseStartedAt string
+		var sequence int
+		if err := tx.QueryRow("SELECT protocol FROM training_sessions WHERE id = ?", sessionID).Scan(&protocol); err != nil {
+			return rollback(err)
+		}
+		definition, ok := trainingProtocols[protocol]
+		if !ok {
+			return rollback(fmt.Errorf("training protocol %q is unavailable", protocol))
+		}
+		if err := tx.QueryRow("SELECT sequence,started_at FROM training_phases WHERE training_session_id = ? AND ended_at IS NULL ORDER BY sequence DESC LIMIT 1", sessionID).Scan(&sequence, &phaseStartedAt); err != nil {
+			return rollback(fmt.Errorf("cannot find active final training phase: %w", err))
+		}
+		if sequence < 1 || sequence > len(definition.Phases) {
+			return rollback(fmt.Errorf("active training phase is invalid"))
+		}
+		if err := requireTrainingPhaseElapsed(phaseStartedAt, definition.Phases[sequence-1].DurationSeconds, time.Now()); err != nil {
+			return rollback(err)
+		}
 	}
 	var frameID int64
 	if err := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM can_frames WHERE capture_id = ?", captureID).Scan(&frameID); err != nil {
@@ -427,6 +464,15 @@ func (m *TrainingManager) Status() (*trainingSessionStatus, error) {
 			if definition, ok := trainingProtocols[result.Protocol]; ok && phase.Sequence > 0 && phase.Sequence <= len(definition.Phases) {
 			phase.Kind = definition.Phases[phase.Sequence-1].Kind
 			phase.DurationSeconds = definition.Phases[phase.Sequence-1].DurationSeconds
+			if started, parseErr := time.Parse(time.RFC3339Nano, phase.StartedAt); parseErr == nil {
+				remaining := time.Until(started.Add(time.Duration(phase.DurationSeconds) * time.Second))
+				if remaining > 0 {
+					phase.RemainingMilliseconds = remaining.Milliseconds()
+					if phase.RemainingMilliseconds == 0 {
+						phase.RemainingMilliseconds = 1
+					}
+				}
+			}
 		}
 		result.Phase = &phase
 		} else if err != sql.ErrNoRows {
