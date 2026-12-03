@@ -28,40 +28,13 @@ func observationPhase(key,label,instruction string) trainingPhaseDefinition {
 	return trainingPhaseDefinition{Key:key,Label:label,Instruction:instruction,Kind:"observe",DurationSeconds:8}
 }
 func actionPhase(key,label,instruction string) trainingPhaseDefinition {
-	instruction = clarifyTrainingAction(key, instruction)
-	return trainingPhaseDefinition{Key:key,Label:label,Instruction:instruction,Kind:"action"}
+	instruction = prepareTrainingAction(instruction)
+	return trainingPhaseDefinition{Key:key,Label:label,Instruction:instruction,Kind:"prepare",DurationSeconds:3}
 }
 
-func clarifyTrainingAction(key, instruction string) string {
-	switch {
-	case strings.Contains(key, "brake") && strings.Contains(key, "_return_"):
-		return instruction + " Release the pedal fully first, then tap the button below. The eight-second recording starts after confirmation. Keep the pedal fully released until the countdown ends."
-	case strings.Contains(key, "accelerator") && strings.Contains(key, "_return_"):
-		return instruction + " Release the pedal fully first, then tap the button below. The eight-second recording starts after confirmation. Keep the pedal fully released until the countdown ends."
-	case strings.Contains(key, "brake"), strings.Contains(key, "accelerator"):
-		return instruction + " Do this first, then tap the button while still holding the pedal steady. The eight-second recording starts only after you confirm. Keep holding until the countdown ends."
-	case strings.HasPrefix(key, "gear_") && strings.Contains(key, "_return_"):
-		return instruction + " Once the lever is back in neutral, tap the button below while keeping the clutch fully depressed. The eight-second recording starts after confirmation; keep the clutch depressed until it ends."
-	case strings.HasPrefix(key, "gear_"):
-		return instruction + " Once the gear is selected, tap the button below while keeping the clutch fully depressed and the lever steady. The eight-second recording starts after you confirm; keep the clutch depressed until it ends."
-	case strings.Contains(key, "window"):
-		if strings.Contains(key, "_short") || strings.Contains(key, "_long") {
-			return instruction + " Release the switch, then tap the confirmation button straight away. The eight-second recording starts after confirmation. Keep the switch released and allow the window to continue moving or stop naturally; do not touch the switch again."
-		}
-		return instruction + " Move the window to the instructed position and release the switch before tapping the button. The eight-second recording starts after confirmation. Leave the window in that position and do not touch the switch during the countdown."
-	case strings.Contains(key, "lock"):
-		return instruction + " Complete the lock or unlock action first, then tap the button below. The eight-second recording starts after confirmation. Leave the doors in that state until the countdown ends."
-	case strings.Contains(key, "door"):
-		return instruction + " Complete the movement first, then tap the button below. The eight-second recording starts after confirmation. Leave the door in that position until the countdown ends."
-	case strings.Contains(key, "hazards"):
-		return instruction + " Press and release the switch before tapping the button below. The eight-second recording starts after confirmation. Leave the switch untouched during the countdown."
-	case strings.Contains(key, "ignition"):
-		return instruction + " Complete the key movement first, then tap the button below. The eight-second recording starts after confirmation. Leave the key in this position until the countdown ends."
-	case strings.Contains(key, "_press_"):
-		return instruction + " Press and release the button first, then tap the button below. The eight-second recording starts after confirmation. Leave the control untouched during the countdown."
-	default:
-		return instruction + " Complete the action first, then tap the button below. The eight-second recording starts only after you confirm."
-	}
+func prepareTrainingAction(instruction string) string {
+	return "During the 3-second countdown, begin this action: " + instruction +
+		" The 8-second recording starts automatically when the countdown ends. Follow the instruction to keep the resulting control position or state unchanged during that recording."
 }
 
 func trainingObservationInstruction(key string, returning bool) string {
