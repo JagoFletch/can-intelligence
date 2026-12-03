@@ -37,3 +37,13 @@ This file records operational rules and project-specific reminders for future as
 - Use one-shot, clearly labelled command blocks and inspect before changing anything.
 - Keep commands conservative and explain what they will do.
 - Never ask the user to test while driving. Training tests must be stationary with the handbrake firmly applied and engine off unless the specific exercise explicitly requires ignition II.
+
+
+## Guided Training redesign (2026-12-03)
+
+- Keep each action prompt to one physical control action. Action countdowns are 5 seconds; observation windows remain 8 seconds.
+- Keep the active training screen concise: one current instruction, a clear action/recording label, and the countdown. Avoid paragraphs during an exercise.
+- Ignition protocol records position 0 baseline, position I settled, position II settled, the II-to-I transition/residual window, settled position I, and a final return to position 0.
+- Baseline recordings retain all background CAN traffic. They are reference conditions, not noise filters; analysis must distinguish background, state-specific and transition/residual activity later.
+- Provide a dedicated clutch released/depressed/released exercise. Gear-selection exercises must remain unavailable in the UI and rejected by the backend until the clutch pedal's CAN state has been independently identified and verified by the analysis system. Completing the clutch exercise alone is not proof of identification; do not infer or manually bypass this prerequisite.
+- Do not start capture or training during code changes or deployment. User must explicitly authorise any vehicle test.

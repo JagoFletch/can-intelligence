@@ -1028,11 +1028,12 @@ body.training-open { overflow:hidden; }
       <div class="panel-head"><strong>Training exercise</strong><span class="metric-note" id="training-readiness">Checking VAN mode…</span></div>
       <div class="panel-body">
         <div id="training-start-panel">
-          <p class="metric-note"><strong>How the timing works:</strong> Press Start once. The exercise then runs automatically. Each action is introduced by a 3-second countdown; begin the action while it counts down. An 8-second recording follows automatically. Keep the control in the instructed state throughout that recording. No further button presses are needed.</p>
+          <p class="metric-note"><strong>Timing:</strong> One action per step. A 5-second action countdown is followed by an 8-second recording. The exercise advances automatically. Baseline recordings retain background traffic; they do not filter it out.</p>
           <label for="training-protocol-select" class="metric-label">Choose an exercise</label>
           <select id="training-protocol-select" style="display:block;width:100%;margin-top:7px;padding:12px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit">
             <optgroup label="Ignition and pedals">
-              <option value="ignition">Ignition OFF / position II / OFF</option>
+              <option value="ignition">Ignition positions 0 / I / II and return transition</option>
+              <option value="clutch">Clutch pedal released / depressed / released</option>
               <option value="brake">Brake pedal released / pressed / released</option>
               <option value="accelerator">Accelerator released / pressed / released</option>
             </optgroup>
@@ -1051,14 +1052,14 @@ body.training-open { overflow:hidden; }
               <option value="driver_window_up_long">Driver window up · long press</option>
               <option value="driver_window_down_long">Driver window down · long press</option>
             </optgroup>
-            <optgroup label="Six-speed manual gearbox">
-              <option value="gear_1">1st gear</option>
-              <option value="gear_2">2nd gear</option>
-              <option value="gear_3">3rd gear</option>
-              <option value="gear_4">4th gear</option>
-              <option value="gear_5">5th gear</option>
-              <option value="gear_6">6th gear</option>
-              <option value="gear_reverse">Reverse gear</option>
+            <optgroup label="Six-speed manual gearbox · locked until clutch signal is verified">
+              <option value="gear_1" disabled>1st gear · locked</option>
+              <option value="gear_2" disabled>2nd gear · locked</option>
+              <option value="gear_3" disabled>3rd gear · locked</option>
+              <option value="gear_4" disabled>4th gear · locked</option>
+              <option value="gear_5" disabled>5th gear · locked</option>
+              <option value="gear_6" disabled>6th gear · locked</option>
+              <option value="gear_reverse" disabled>Reverse gear · locked</option>
             </optgroup>
             <optgroup label="Doors">
               <option value="driver_door">Driver door · open / closed</option>
@@ -1109,7 +1110,7 @@ body.training-open { overflow:hidden; }
           <div class="eyebrow">CURRENT INSTRUCTION</div>
           <div id="training-phase-visual" role="img" aria-label="Illustration of the current action"></div>
           <h3 id="training-phase-title" style="font-size:20px;margin:8px 0">Waiting for training session</h3>
-          <p id="training-phase-instruction" style="font-size:15px;line-height:1.6;color:var(--text)"></p>
+          <p id="training-phase-instruction" style="font-size:16px;line-height:1.4;color:var(--text);margin:8px 0"></p>
           <div class="metric-note" id="training-phase-started"></div>
           <div id="training-countdown" style="font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;margin:12px 0" aria-live="off"></div>
           <div class="control-grid">
@@ -2087,17 +2088,16 @@ async function refreshTraining() {
       setText('training-phase-instruction', phase.instruction);
       const isObservation = phase.kind === 'observe';
       setText('training-phase-started', isObservation
-        ? 'RECORDING · Keep the control exactly as instructed'
-        : 'ACTION · Begin now; recording starts when this countdown ends');
+        ? 'RECORDING · 8 seconds'
+        : 'ACTION · 5 seconds');
       $('training-countdown').textContent = '';
       $('training-next-button').hidden = true;
       $('training-abort-button').textContent = 'Stop test';
       $('training-next-button').disabled = true;
       $('training-abort-button').disabled = trainingRequestRunning;
-      setTrainingMessage(isObservation
-        ? 'The eight-second recording is in progress. Keep the control exactly as instructed; the test advances automatically.'
-        : 'Begin the instructed action during this three-second countdown. The eight-second recording starts automatically. No confirmation is needed.', 'success');
+      $('training-message').hidden = true;
     } else {
+      $('training-message').hidden = false;
       trainingPhaseClock = null;
       if (trainingSession) {
       const summary = 'Last session #' + trainingSession.id + ' · ' + trainingSession.title + ' · ' + trainingSession.status;

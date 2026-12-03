@@ -24,21 +24,26 @@ type trainingProtocolDefinition struct {
 	Description string
 	Phases []trainingPhaseDefinition
 }
+const trainingObservationDurationSeconds = 8
+const trainingActionDurationSeconds = 5
+
 func observationPhase(key,label,instruction string) trainingPhaseDefinition {
-	return trainingPhaseDefinition{Key:key,Label:label,Instruction:instruction,Kind:"observe",DurationSeconds:8}
+	return trainingPhaseDefinition{Key:key,Label:label,Instruction:instruction,Kind:"observe",DurationSeconds:trainingObservationDurationSeconds}
 }
 func actionPhase(key,label,instruction string) trainingPhaseDefinition {
 	instruction = prepareTrainingAction(instruction)
-	return trainingPhaseDefinition{Key:key,Label:label,Instruction:instruction,Kind:"prepare",DurationSeconds:3}
+	return trainingPhaseDefinition{Key:key,Label:label,Instruction:instruction,Kind:"prepare",DurationSeconds:trainingActionDurationSeconds}
 }
 
 func prepareTrainingAction(instruction string) string {
-	return "During the 3-second countdown, begin this action: " + instruction +
-		" The 8-second recording starts automatically when the countdown ends. Follow the instruction to keep the resulting control position or state unchanged during that recording."
+	return "Do this now: " + instruction + " The 8-second recording follows automatically."
 }
 
 func trainingObservationInstruction(key string, returning bool) string {
 	switch {
+	case strings.Contains(key, "clutch"):
+		if returning { return "Keep the clutch pedal fully released." }
+		return "Keep the clutch pedal fully depressed."
 	case strings.Contains(key, "brake"):
 		if returning { return "Keep the brake pedal fully released and untouched for the full eight-second recording." }
 		return "Keep pressing and holding the brake pedal steadily for the full eight-second recording. Do not release it until the countdown ends."
@@ -67,6 +72,29 @@ func trainingObservationInstruction(key string, returning bool) string {
 }
 func trainingProtocol(key,title,description string,phases ...trainingPhaseDefinition) trainingProtocolDefinition {
 	return trainingProtocolDefinition{Key:key,Title:title,Description:description,Phases:phases}
+}
+
+func ignitionTrainingProtocol() trainingProtocolDefinition {
+	return trainingProtocol("ignition", "Ignition positions 0, I and II",
+		"Record the settled states at positions 0, I and II, plus the transition and residual activity when returning from II to I.",
+		observationPhase("ignition_position_0_baseline", "Position 0 · baseline", "Keep the key at position 0. Do not touch it."),
+		actionPhase("ignition_to_position_1", "Turn key to position I", "Turn the key to position I."),
+		observationPhase("ignition_position_1", "Position I · settled", "Leave the key in position I."),
+		actionPhase("ignition_to_position_2", "Turn key to position II", "Turn the key to position II. Do not start the engine."),
+		observationPhase("ignition_position_2", "Position II · settled", "Leave the key in position II."),
+		actionPhase("ignition_return_to_position_1", "Return key to position I", "Turn the key back to position I."),
+		observationPhase("ignition_position_1_transition", "Position II → I · transition", "Keep the key in position I. This records transition and residual activity."),
+		observationPhase("ignition_position_1_settled", "Position I · settled", "Keep the key in position I."),
+		actionPhase("ignition_return_to_position_0", "Return key to position 0", "Turn the key to position 0."),
+		observationPhase("ignition_position_0_returned", "Position 0 · returned", "Leave the key at position 0."),
+	)
+}
+
+func trainingPrerequisiteError(protocol string) error {
+	if strings.HasPrefix(protocol, "gear_") {
+		return fmt.Errorf("gear-selection training is locked until the clutch pedal's CAN state has been independently identified and verified")
+	}
+	return nil
 }
 func repeatedTrainingProtocol(key,title,description,baselineLabel,baselineInstruction,actionLabel,actionInstruction,returnLabel,returnInstruction string) trainingProtocolDefinition {
 	phases:=[]trainingPhaseDefinition{observationPhase(key+"_baseline",baselineLabel,baselineInstruction)}
@@ -122,8 +150,9 @@ func momentaryButtonTrainingProtocol(key, title, control, instruction string) tr
 }
 
 var trainingProtocols=map[string]trainingProtocolDefinition{
-	"ignition":repeatedTrainingProtocol("ignition","Ignition state","Compare ignition OFF and position II over two separate repetitions.","Ignition OFF baseline","Ensure the ignition is fully OFF. Keep your hands away from all controls.","Turn ignition to position II","Turn the key to position II. Do not start the engine. Leave all other controls untouched.","Return ignition to OFF","Turn the key fully back to OFF. Leave all other controls untouched."),
-	"brake":repeatedTrainingProtocol("brake","Brake pedal","Press and release the brake pedal twice.","Brake released baseline","With ignition at position II and engine OFF, keep the brake pedal completely released.","Press brake pedal","Press the brake pedal firmly and hold it steady. Keep the vehicle stationary.","Release brake pedal","Release the brake pedal fully and leave it untouched."),
+	"ignition":ignitionTrainingProtocol(),
+	"clutch":repeatedTrainingProtocol("clutch","Clutch pedal","Press and release the clutch pedal twice.","Clutch released baseline","Vehicle stationary on level ground, handbrake firmly applied, engine OFF and gearbox in neutral. Keep the clutch fully released.","Press clutch pedal","Fully depress the clutch pedal and hold it steadily.","Release clutch pedal","Release the clutch pedal fully."),
+	"brake":repeatedTrainingProtocol("brake","Brake pedal","Press and release the brake pedal twice.","Brake released baseline","With ignition at position II and engine OFF, keep the brake pedal completely released.","Press brake pedal","Press and hold the brake pedal steadily.","Release brake pedal","Release the brake pedal fully."),
 	"accelerator":repeatedTrainingProtocol("accelerator","Accelerator pedal","Press and release the accelerator twice with the engine OFF.","Accelerator released baseline","With ignition at position II and engine OFF, keep the accelerator completely released.","Press accelerator","Press the accelerator smoothly to a moderate position and hold it steady. Do not start the engine.","Release accelerator","Release the accelerator fully and leave it untouched."),
 	"hazards":repeatedTrainingProtocol("hazards","Hazard warning switch","Switch the hazards on and off twice, recording the automatic flashing separately.","Hazards OFF baseline","With ignition OFF, confirm the hazard warning lights are not flashing.","Switch hazards ON","Press the hazard warning switch once to activate the hazards, then release it. Do not operate any other control.","Switch hazards OFF","Press the hazard warning switch once to deactivate the hazards, then release it."),
 	"passenger_window_up":windowTrainingProtocol("passenger_window_up","Passenger window up","passenger","up","Press and hold the UP switch until the window reaches its upper position, then release.","partly open"),
@@ -227,6 +256,9 @@ func createTrainingSession(db *sql.DB, protocol string, captureID int64) (int64,
 	definition, ok := trainingProtocols[protocol]
 	if !ok {
 		return 0, fmt.Errorf("unknown training protocol %q", protocol)
+	}
+	if err := trainingPrerequisiteError(protocol); err != nil {
+		return 0, err
 	}
 	tx, err := db.Begin()
 	if err != nil {
@@ -630,6 +662,10 @@ func (a *App) handleTrainingStart(w http.ResponseWriter, r *http.Request) {
 	}
 	if _, ok := trainingProtocols[request.Protocol]; !ok {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Select a valid training exercise"})
+		return
+	}
+	if err := trainingPrerequisiteError(request.Protocol); err != nil {
+		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 		return
 	}
 	if request.Bitrate != 125000 && request.Bitrate != 500000 {

@@ -3,6 +3,7 @@ package main
 import (
 	"database/sql"
 	"net/http"
+	"strings"
 	"net/http/httptest"
 	"testing"
 	"time"
@@ -38,8 +39,14 @@ func newTrainingTestDB(t *testing.T) *sql.DB {
 func TestTrainingProtocolsHaveExplicitPhases(t *testing.T) {
   for key, protocol := range trainingProtocols {
     if protocol.Key != key { t.Errorf("%s protocol key = %q", key, protocol.Key) }
-    if len(protocol.Phases) != 9 && len(protocol.Phases) != 5 {
-      t.Errorf("%s has %d phases, want 9 for state changes or 5 for momentary buttons", key, len(protocol.Phases))
+    wantPhases := 9
+    if key == "ignition" { wantPhases = 10 }
+    if strings.Contains(key, "button") || strings.HasPrefix(key, "infotainment_") ||
+      strings.HasPrefix(key, "speed_limiter") || strings.HasPrefix(key, "cruise_") {
+      wantPhases = 5
+    }
+    if len(protocol.Phases) != wantPhases {
+      t.Errorf("%s has %d phases, want %d", key, len(protocol.Phases), wantPhases)
     }
     seen := map[string]bool{}
     for _, phase := range protocol.Phases {
@@ -47,28 +54,17 @@ func TestTrainingProtocolsHaveExplicitPhases(t *testing.T) {
       if seen[phase.Key] { t.Errorf("%s contains duplicate phase key %q", key, phase.Key) }
       seen[phase.Key] = true
     }
-    if len(protocol.Phases) == 9 {
-      for i, phase := range protocol.Phases {
-        if i%2 == 0 && (phase.Kind != "observe" || phase.DurationSeconds != 8) {
-          t.Errorf("%s phase %d should be an 8-second observation: %+v", key, i+1, phase)
-        }
-        if i%2 == 1 && (phase.Kind != "prepare" || phase.DurationSeconds != 3) {
-          t.Errorf("%s phase %d should be a 3-second automatic action prompt: %+v", key, i+1, phase)
-        }
+    for i, phase := range protocol.Phases {
+      if phase.Kind == "observe" && phase.DurationSeconds != trainingObservationDurationSeconds {
+        t.Errorf("%s phase %d should be an %d-second observation: %+v", key, i+1, trainingObservationDurationSeconds, phase)
       }
-    } else {
-      for i, phase := range protocol.Phases {
-        if i%2 == 0 && (phase.Kind != "observe" || phase.DurationSeconds != 8) {
-          t.Errorf("%s phase %d should be an 8-second observation: %+v", key, i+1, phase)
-        }
-        if i%2 == 1 && (phase.Kind != "prepare" || phase.DurationSeconds != 3) {
-          t.Errorf("%s phase %d should be a 3-second automatic action prompt: %+v", key, i+1, phase)
-        }
+      if phase.Kind == "prepare" && phase.DurationSeconds != trainingActionDurationSeconds {
+        t.Errorf("%s phase %d should be a %d-second action prompt: %+v", key, i+1, trainingActionDurationSeconds, phase)
       }
     }
   }
   required := []string{
-    "passenger_window_up", "passenger_window_down", "driver_window_up_short", "driver_window_down_short",
+    "clutch", "passenger_window_up", "passenger_window_down", "driver_window_up_short", "driver_window_down_short",
     "driver_window_up_long", "driver_window_down_long", "gear_1", "gear_2", "gear_3", "gear_4", "gear_5",
     "gear_6", "gear_reverse", "driver_door", "passenger_door", "sliding_door", "front_doors_lock",
     "all_doors_lock", "lock_button", "unlock_button", "infotainment_left", "infotainment_right",
@@ -84,6 +80,32 @@ func TestTrainingProtocolsHaveExplicitPhases(t *testing.T) {
   for _, key := range []string{"driver_door", "passenger_door", "sliding_door", "front_doors_lock", "all_doors_lock"} {
     if got := len(trainingProtocols[key].Phases); got != 9 { t.Errorf("%s has %d phases, want 9", key, got) }
   }
+}
+
+func TestIgnitionProtocolSeparatesPositionsAndReturnTransition(t *testing.T) {
+	protocol := trainingProtocols["ignition"]
+	want := []string{"ignition_position_0_baseline", "ignition_to_position_1", "ignition_position_1", "ignition_to_position_2", "ignition_position_2", "ignition_return_to_position_1", "ignition_position_1_transition", "ignition_position_1_settled", "ignition_return_to_position_0", "ignition_position_0_returned"}
+	if len(protocol.Phases) != len(want) { t.Fatalf("ignition has %d phases, want %d", len(protocol.Phases), len(want)) }
+	for i, key := range want { if protocol.Phases[i].Key != key { t.Errorf("phase %d key=%q, want %q", i+1, protocol.Phases[i].Key, key) } }
+}
+
+func TestGearTrainingRequiresVerifiedClutchSignal(t *testing.T) {
+	db := newTrainingTestDB(t)
+	for _, protocol := range []string{"gear_1", "gear_2", "gear_3", "gear_4", "gear_5", "gear_6", "gear_reverse"} {
+		if _, err := createTrainingSession(db, protocol, 1); err == nil { t.Errorf("%s training was allowed without verified clutch identification", protocol) }
+	}
+	if err := trainingPrerequisiteError("clutch"); err != nil { t.Fatalf("clutch training unexpectedly blocked: %v", err) }
+}
+
+func TestTrainingStartHandlerRejectsGearBeforeStartingCapture(t *testing.T) {
+	db := newTrainingTestDB(t)
+	app := &App{db: db, capture: &CaptureManager{}, training: NewTrainingManager(db, nil)}
+	request := httptest.NewRequest(http.MethodPost, "/api/training/start", strings.NewReader(`{"protocol":"gear_1","bitrate":125000}`))
+	recorder := httptest.NewRecorder()
+	app.handleTrainingStart(recorder, request)
+	if recorder.Code != http.StatusForbidden {
+		t.Fatalf("gear training HTTP status=%d, want %d; body=%s", recorder.Code, http.StatusForbidden, recorder.Body.String())
+	}
 }
 
 func TestTrainingSessionStoresPhaseBoundaries(t *testing.T) {
