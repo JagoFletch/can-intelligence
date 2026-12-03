@@ -32,6 +32,21 @@ func newTrainingTestDB(t *testing.T) *sql.DB {
 		db.Close()
 		t.Fatalf("insert capture: %v", err)
 	}
+	sessionResult, err := db.Exec("INSERT INTO training_sessions (protocol,status,started_at,capture_id,network_id,interface,bitrate) VALUES ('vehicle_baseline','completed','2026-12-02T10:00:00Z',1,1,'can0',125000)")
+	if err != nil {
+		db.Close()
+		t.Fatalf("insert baseline test session: %v", err)
+	}
+	baselineSessionID, err := sessionResult.LastInsertId()
+	if err != nil {
+		db.Close()
+		t.Fatalf("read baseline test session ID: %v", err)
+	}
+	_, err = db.Exec("INSERT INTO vehicle_baselines (training_session_id,capture_id,network_id,interface,bitrate,started_at,completed_at,frame_count,distinct_can_ids) VALUES (?,1,1,'can0',125000,'2026-12-02T10:00:00Z','2026-12-02T10:01:00Z',100,42)", baselineSessionID)
+	if err != nil {
+		db.Close()
+		t.Fatalf("insert saved test baseline: %v", err)
+	}
 	t.Cleanup(func() { db.Close() })
 	return db
 }
@@ -40,7 +55,7 @@ func TestTrainingProtocolsHaveExplicitPhases(t *testing.T) {
   for key, protocol := range trainingProtocols {
     if protocol.Key != key { t.Errorf("%s protocol key = %q", key, protocol.Key) }
     wantPhases := 9
-    if key == "ignition" { wantPhases = 10 }
+    if key == "ignition" || key == vehicleBaselineProtocolKey { wantPhases = 10 }
     if strings.Contains(key, "button") || strings.HasPrefix(key, "infotainment_") ||
       strings.HasPrefix(key, "speed_limiter") || strings.HasPrefix(key, "cruise_") {
       wantPhases = 5
@@ -55,11 +70,20 @@ func TestTrainingProtocolsHaveExplicitPhases(t *testing.T) {
       seen[phase.Key] = true
     }
     for i, phase := range protocol.Phases {
-      if phase.Kind == "observe" && phase.DurationSeconds != trainingObservationDurationSeconds {
-        t.Errorf("%s phase %d should be an %d-second observation: %+v", key, i+1, trainingObservationDurationSeconds, phase)
-      }
-      if phase.Kind == "prepare" && phase.DurationSeconds != trainingActionDurationSeconds {
-        t.Errorf("%s phase %d should be a %d-second action prompt: %+v", key, i+1, trainingActionDurationSeconds, phase)
+      if key == vehicleBaselineProtocolKey {
+        if phase.Kind == "observe" && phase.DurationSeconds < 30 {
+          t.Errorf("baseline observation %s is too short: %d seconds", phase.Key, phase.DurationSeconds)
+        }
+        if phase.Kind == "prepare" && phase.DurationSeconds != trainingActionDurationSeconds {
+          t.Errorf("baseline action %s should be %d seconds", phase.Key, trainingActionDurationSeconds)
+        }
+      } else {
+        if phase.Kind == "observe" && phase.DurationSeconds != trainingObservationDurationSeconds {
+          t.Errorf("%s phase %d should be an %d-second observation: %+v", key, i+1, trainingObservationDurationSeconds, phase)
+        }
+        if phase.Kind == "prepare" && phase.DurationSeconds != trainingActionDurationSeconds {
+          t.Errorf("%s phase %d should be a %d-second action prompt: %+v", key, i+1, trainingActionDurationSeconds, phase)
+        }
       }
     }
   }
