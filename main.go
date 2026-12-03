@@ -2107,7 +2107,7 @@ async function refreshTraining() {
     vehicleBaselineRecorded = result.baseline_recorded === true;
     const protocolSelect = $('training-protocol-select');
     for (const option of protocolSelect.options) {
-      if (option.value) option.disabled = option.value !== vehicleBaselineProtocolKey && (!vehicleBaselineRecorded || option.value.startsWith('gear_'));
+      if (option.value) option.disabled = option.value !== 'vehicle_baseline' && (!vehicleBaselineRecorded || option.value.startsWith('gear_'));
     }
     if (!vehicleBaselineRecorded && protocolSelect.value !== vehicleBaselineProtocolKey) {
       protocolSelect.value = vehicleBaselineProtocolKey;
@@ -2124,7 +2124,7 @@ async function refreshTraining() {
       !selectedCaptureAvailable ? 'CANable unavailable' :
       captureIsRunning && !active ? 'Stop current capture first' :
       !vehicleBaselineRecorded ? 'Baseline required · start here' : 'VAN mode · receive-only');
-    const baselineAllowsStart = vehicleBaselineRecorded || protocolSelect.value === vehicleBaselineProtocolKey;
+    const baselineAllowsStart = vehicleBaselineRecorded || protocolSelect.value === 'vehicle_baseline';
     $('training-start-button').disabled = !ready || !baselineAllowsStart || trainingRequestRunning || !!active;
     if (active && trainingSession.phase) {
       const phase = trainingSession.phase;
