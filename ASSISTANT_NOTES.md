@@ -47,3 +47,11 @@ This file records operational rules and project-specific reminders for future as
 - Baseline recordings retain all background CAN traffic. They are reference conditions, not noise filters; analysis must distinguish background, state-specific and transition/residual activity later.
 - Provide a dedicated clutch released/depressed/released exercise. Gear-selection exercises must remain unavailable in the UI and rejected by the backend until the clutch pedal's CAN state has been independently identified and verified by the analysis system. Completing the clutch exercise alone is not proof of identification; do not infer or manually bypass this prerequisite.
 - Do not start capture or training during code changes or deployment. User must explicitly authorise any vehicle test.
+
+
+## Mandatory vehicle baseline
+
+- A dedicated `vehicle_baseline` guided test must be completed and saved before any other guided test can start. Enforce this in both the HTTP handler and `createTrainingSession`; UI disabling alone is not sufficient.
+- The baseline records ignition position 0, position I settled, position II settled, the II-to-I transition/residual period, settled position I, and returned position 0. Keep the engine OFF and retain every raw frame.
+- Observation timers: 60 seconds at initial position 0, 60 seconds at position I, 90 seconds at position II, 30 seconds for II-to-I transition/residual, 60 seconds at settled position I, and 60 seconds at returned position 0. Key movements have a 5-second action countdown.
+- Only a non-empty, successfully completed baseline is persisted in `vehicle_baselines`; save its metadata atomically with completion. Aborted, interrupted, failed, or empty captures must not unlock other tests. Historical ignition exercises do not count as this mandatory baseline.
