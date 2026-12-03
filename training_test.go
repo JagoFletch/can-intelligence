@@ -32,7 +32,12 @@ func newTrainingTestDB(t *testing.T) *sql.DB {
 		db.Close()
 		t.Fatalf("insert capture: %v", err)
 	}
-	sessionResult, err := db.Exec("INSERT INTO training_sessions (protocol,status,started_at,capture_id,network_id,interface,bitrate) VALUES ('vehicle_baseline','completed','2026-12-02T10:00:00Z',1,1,'can0',125000)")
+	_, err = db.Exec("INSERT INTO captures (started_at,interface,bitrate,mode,description,frame_count,network_id) VALUES ('2026-12-02T10:02:00Z','can0',125000,'listen-only','baseline fixture',0,1)")
+	if err != nil {
+		db.Close()
+		t.Fatalf("insert baseline capture: %v", err)
+	}
+	sessionResult, err := db.Exec("INSERT INTO training_sessions (protocol,status,started_at,capture_id,network_id,interface,bitrate) VALUES ('vehicle_baseline','completed','2026-12-02T10:02:00Z',2,1,'can0',125000)")
 	if err != nil {
 		db.Close()
 		t.Fatalf("insert baseline test session: %v", err)
@@ -42,7 +47,7 @@ func newTrainingTestDB(t *testing.T) *sql.DB {
 		db.Close()
 		t.Fatalf("read baseline test session ID: %v", err)
 	}
-	_, err = db.Exec("INSERT INTO vehicle_baselines (training_session_id,capture_id,network_id,interface,bitrate,started_at,completed_at,frame_count,distinct_can_ids) VALUES (?,1,1,'can0',125000,'2026-12-02T10:00:00Z','2026-12-02T10:01:00Z',100,42)", baselineSessionID)
+	_, err = db.Exec("INSERT INTO vehicle_baselines (training_session_id,capture_id,network_id,interface,bitrate,started_at,completed_at,frame_count,distinct_can_ids) VALUES (?,2,1,'can0',125000,'2026-12-02T10:02:00Z','2026-12-02T10:03:00Z',100,42)", baselineSessionID)
 	if err != nil {
 		db.Close()
 		t.Fatalf("insert saved test baseline: %v", err)
