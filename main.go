@@ -294,7 +294,29 @@ func initialiseDatabase(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	return applyMigrations(db)
+	if err := applyMigrations(db); err != nil {
+		return err
+	}
+	_, err = db.Exec(`
+		CREATE TABLE IF NOT EXISTS vehicle_baselines (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			training_session_id INTEGER NOT NULL UNIQUE,
+			capture_id INTEGER NOT NULL,
+			network_id INTEGER NOT NULL,
+			interface TEXT NOT NULL,
+			bitrate INTEGER NOT NULL,
+			started_at TEXT NOT NULL,
+			completed_at TEXT NOT NULL,
+			frame_count INTEGER NOT NULL CHECK(frame_count > 0),
+			distinct_can_ids INTEGER NOT NULL CHECK(distinct_can_ids > 0),
+			FOREIGN KEY(training_session_id) REFERENCES training_sessions(id),
+			FOREIGN KEY(capture_id) REFERENCES captures(id),
+			FOREIGN KEY(network_id) REFERENCES networks(id)
+		);
+		CREATE INDEX IF NOT EXISTS idx_vehicle_baselines_completed
+		ON vehicle_baselines(completed_at DESC);
+	`)
+	return err
 }
 
 func (a *App) handleHome(w http.ResponseWriter, r *http.Request) {
@@ -1028,9 +1050,10 @@ body.training-open { overflow:hidden; }
       <div class="panel-head"><strong>Training exercise</strong><span class="metric-note" id="training-readiness">Checking VAN mode…</span></div>
       <div class="panel-body">
         <div id="training-start-panel">
-          <p class="metric-note"><strong>Timing:</strong> One action per step. A 5-second action countdown is followed by an 8-second recording. The exercise advances automatically. Baseline recordings retain background traffic; they do not filter it out.</p>
+          <p class="metric-note"><strong>Timing:</strong> One action per step. Actions have a 5-second countdown; each recording shows its own timer. The vehicle baseline takes about 6 minutes 20 seconds.</p>
           <label for="training-protocol-select" class="metric-label">Choose an exercise</label>
           <select id="training-protocol-select" style="display:block;width:100%;margin-top:7px;padding:12px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit">
+            <option value="vehicle_baseline">Vehicle background baseline · required first</option>
             <optgroup label="Ignition and pedals">
               <option value="ignition">Ignition positions 0 / I / II and return transition</option>
               <option value="clutch">Clutch pedal released / depressed / released</option>
@@ -1905,6 +1928,7 @@ $('training-protocol-select').addEventListener('change', refreshTrainingProtocol
 $('training-overlay-content').appendChild($('training-active-panel'));
 
 let trainingSession = null;
+let vehicleBaselineRecorded = false;
 let trainingRequestRunning = false;
 
 function setTrainingMessage(message, type = '') {
@@ -1986,8 +2010,18 @@ function renderTrainingVisual(protocol, phaseKey) {
   const isBaseline = key.includes('_baseline');
   let art = '', caption = '';
 
-  if (protocol === 'ignition') {
+  if (protocol === 'ignition' || protocol === 'vehicle_baseline') {
     const ignitionCaptions = {
+      baseline_position_0_initial:'Ignition position 0 · initial baseline',
+      baseline_to_position_1:'Turn key to position I',
+      baseline_position_1_settled:'Ignition position I · settled',
+      baseline_to_position_2:'Turn key to position II',
+      baseline_position_2_settled:'Ignition position II · settled',
+      baseline_return_to_position_1:'Return key to position I',
+      baseline_position_1_transition:'Position II → I · transition and residual',
+      baseline_position_1_settled_return:'Ignition position I · settled return',
+      baseline_return_to_position_0:'Return key to position 0',
+      baseline_position_0_returned:'Ignition position 0 · returned',
       ignition_position_0_baseline:'Ignition position 0 · baseline',
       ignition_to_position_1:'Turn key to position I',
       ignition_position_1:'Ignition position I · settled',
@@ -2070,6 +2104,15 @@ async function refreshTraining() {
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const result = await response.json();
     trainingSession = result.session || null;
+    vehicleBaselineRecorded = result.baseline_recorded === true;
+    const protocolSelect = $('training-protocol-select');
+    for (const option of protocolSelect.options) {
+      if (option.value) option.disabled = option.value !== vehicleBaselineProtocolKey && (!vehicleBaselineRecorded || option.value.startsWith('gear_'));
+    }
+    if (!vehicleBaselineRecorded && protocolSelect.value !== vehicleBaselineProtocolKey) {
+      protocolSelect.value = vehicleBaselineProtocolKey;
+      refreshTrainingProtocolPreview();
+    }
     renderTrainingResults(trainingSession);
     const active = trainingSession && trainingSession.status === 'running';
     $('training-start-panel').hidden = !!active;
@@ -2079,8 +2122,10 @@ async function refreshTraining() {
     const ready = selectedCaptureMode === 'VAN' && selectedCaptureAvailable && !captureIsRunning;
     setText('training-readiness', selectedCaptureMode !== 'VAN' ? 'VAN mode required' :
       !selectedCaptureAvailable ? 'CANable unavailable' :
-      captureIsRunning && !active ? 'Stop current capture first' : 'VAN mode · receive-only');
-    $('training-start-button').disabled = !ready || trainingRequestRunning || !!active;
+      captureIsRunning && !active ? 'Stop current capture first' :
+      !vehicleBaselineRecorded ? 'Baseline required · start here' : 'VAN mode · receive-only');
+    const baselineAllowsStart = vehicleBaselineRecorded || protocolSelect.value === vehicleBaselineProtocolKey;
+    $('training-start-button').disabled = !ready || !baselineAllowsStart || trainingRequestRunning || !!active;
     if (active && trainingSession.phase) {
       const phase = trainingSession.phase;
       trainingPhaseClock = {
@@ -2100,8 +2145,8 @@ async function refreshTraining() {
       setText('training-phase-instruction', phase.instruction);
       const isObservation = phase.kind === 'observe';
       setText('training-phase-started', isObservation
-        ? 'RECORDING · 8 seconds'
-        : 'ACTION · 5 seconds');
+        ? 'RECORDING · ' + phase.duration_seconds + ' seconds'
+        : 'ACTION · ' + phase.duration_seconds + ' seconds');
       $('training-countdown').textContent = '';
       $('training-next-button').hidden = true;
       $('training-abort-button').textContent = 'Stop test';
@@ -2184,8 +2229,10 @@ function advanceTraining() {
   if (!trainingSession) return;
   const sessionID = trainingSession.id;
   if (Number(trainingSession.phase_index) >= Number(trainingSession.phase_count)) {
-    trainingPost('/api/training/finish', {session_id:sessionID},
-      'Training completed. Raw CAN evidence and phase labels have been saved.');
+    const completionMessage = trainingSession.protocol === 'vehicle_baseline'
+      ? 'Vehicle baseline completed and saved. All other tests are now unlocked.'
+      : 'Training completed. Raw CAN evidence and phase labels have been saved.';
+    trainingPost('/api/training/finish', {session_id:sessionID}, completionMessage);
   } else {
     trainingPost('/api/training/advance', {session_id:sessionID},
       'Phase recorded. The next countdown is starting.');
