@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -99,6 +100,9 @@ func TestTrainingSessionStoresPhaseBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec("UPDATE training_phases SET started_at=? WHERE training_session_id=? AND ended_at IS NULL", time.Now().Add(-20*time.Second).UTC().Format(time.RFC3339Nano), sessionID); err != nil {
+		t.Fatal(err)
+	}
 	if err := advanceTrainingPhase(db, sessionID); err != nil {
 		t.Fatalf("advance to pressed phase: %v", err)
 	}
@@ -114,8 +118,14 @@ func TestTrainingSessionStoresPhaseBoundaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if _, err := db.Exec("UPDATE training_phases SET started_at=? WHERE training_session_id=? AND ended_at IS NULL", time.Now().Add(-20*time.Second).UTC().Format(time.RFC3339Nano), sessionID); err != nil {
+		t.Fatal(err)
+	}
 	if err := advanceTrainingPhase(db, sessionID); err != nil {
 		t.Fatalf("advance to release phase: %v", err)
+	}
+	if _, err := db.Exec("UPDATE training_phases SET started_at=? WHERE training_session_id=? AND ended_at IS NULL", time.Now().Add(-20*time.Second).UTC().Format(time.RFC3339Nano), sessionID); err != nil {
+		t.Fatal(err)
 	}
 	if err := finishTrainingSession(db, sessionID, "completed", ""); err != nil {
 		t.Fatalf("finish training: %v", err)
@@ -153,6 +163,48 @@ func TestTrainingSessionStoresPhaseBoundaries(t *testing.T) {
 		statusResult.Phases[0].Messages[0].FramesSaved != 1 ||
 		statusResult.Phases[0].Messages[0].DistinctPayloads != 1 {
 		t.Fatalf("unexpected per-message payload summary: %+v", statusResult.Phases[0].Messages)
+	}
+}
+
+func TestTrainingRejectsPrematurePhaseAdvance(t *testing.T) {
+	db := newTrainingTestDB(t)
+	sessionID, err := createTrainingSession(db, "brake", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := advanceTrainingPhase(db, sessionID); err == nil {
+		t.Fatal("premature phase advance was accepted")
+	}
+	var count int
+	if err := db.QueryRow("SELECT COUNT(*) FROM training_phases WHERE training_session_id=?", sessionID).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 1 {
+		t.Fatalf("phase count=%d after rejected advance, want 1", count)
+	}
+	if _, err := db.Exec("UPDATE training_phases SET started_at=? WHERE training_session_id=? AND ended_at IS NULL", time.Now().Add(-20*time.Second).UTC().Format(time.RFC3339Nano), sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := advanceTrainingPhase(db, sessionID); err != nil {
+		t.Fatalf("advance after required duration: %v", err)
+	}
+}
+
+func TestTrainingRejectsPrematureCompletion(t *testing.T) {
+	db := newTrainingTestDB(t)
+	sessionID, err := createTrainingSession(db, "brake", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := finishTrainingSession(db, sessionID, "completed", ""); err == nil {
+		t.Fatal("premature training completion was accepted")
+	}
+	var status string
+	if err := db.QueryRow("SELECT status FROM training_sessions WHERE id=?", sessionID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("session status=%q after rejected completion, want running", status)
 	}
 }
 
