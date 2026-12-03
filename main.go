@@ -2090,8 +2090,8 @@ async function refreshTraining() {
       else if (key.includes('_return_') && key.includes('accelerator')) confirmLabel = 'The accelerator is fully released';
       else if (key.includes('_return_') && key.startsWith('gear_')) confirmLabel = 'The lever is back in neutral';
       else if (key.includes('_return_') && key.includes('window')) confirmLabel = 'The window is back in its starting position';
-      else if (key.includes('_return_') && key.includes('door')) confirmLabel = 'The door is closed and latched';
       else if (key.includes('_return_') && key.includes('lock')) confirmLabel = 'The doors are unlocked';
+      else if (key.includes('_return_') && key.includes('door')) confirmLabel = 'The door is closed and latched';
       else if (key.includes('brake')) confirmLabel = "I'm holding the brake pedal";
       else if (key.includes('accelerator')) confirmLabel = "I'm holding the accelerator steady";
       else if (key.startsWith('gear_')) confirmLabel = 'Gear selected; clutch held down';
