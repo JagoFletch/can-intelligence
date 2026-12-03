@@ -458,6 +458,9 @@ func finishTrainingSession(db *sql.DB, sessionID int64, finalStatus, reason stri
 		if sequence < 1 || sequence > len(definition.Phases) {
 			return rollback(fmt.Errorf("active training phase is invalid"))
 		}
+		if protocol == vehicleBaselineProtocolKey && sequence != len(definition.Phases) {
+			return rollback(fmt.Errorf("the vehicle baseline cannot be saved until every ignition state and transition has been recorded"))
+		}
 		if err := requireTrainingPhaseElapsed(phaseStartedAt, definition.Phases[sequence-1].DurationSeconds, time.Now()); err != nil {
 			return rollback(err)
 		}
@@ -844,14 +847,31 @@ func (a *App) handleTrainingFinish(w http.ResponseWriter, r *http.Request) {
 	a.training.mu.Lock()
 	defer a.training.mu.Unlock()
 	var captureID int64
-	var status string
-	if err := a.db.QueryRow("SELECT capture_id,status FROM training_sessions WHERE id = ?", request.SessionID).Scan(&captureID, &status); err != nil {
+	var status, protocol string
+	if err := a.db.QueryRow("SELECT capture_id,status,protocol FROM training_sessions WHERE id = ?", request.SessionID).Scan(&captureID, &status, &protocol); err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Training session not found"})
 		return
 	}
 	if status != "running" {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "Training session is not running"})
 		return
+	}
+	if protocol == vehicleBaselineProtocolKey && !request.Aborted {
+		definition := trainingProtocols[vehicleBaselineProtocolKey]
+		var sequence int
+		var phaseStartedAt string
+		if err := a.db.QueryRow("SELECT sequence,started_at FROM training_phases WHERE training_session_id = ? AND ended_at IS NULL ORDER BY sequence DESC LIMIT 1", request.SessionID).Scan(&sequence, &phaseStartedAt); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "Cannot verify the final vehicle baseline phase"})
+			return
+		}
+		if sequence != len(definition.Phases) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "The vehicle baseline must record every ignition state and transition before it can be completed. The recording is still running."})
+			return
+		}
+		if err := requireTrainingPhaseElapsed(phaseStartedAt, definition.Phases[sequence-1].DurationSeconds, time.Now()); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+			return
+		}
 	}
 	captureStatus := a.capture.getStatus()
 	if a.capture.hasActiveSession() {
