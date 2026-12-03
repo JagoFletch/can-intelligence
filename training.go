@@ -434,7 +434,7 @@ func finishTrainingSession(db *sql.DB, sessionID int64, finalStatus, reason stri
 	}
 	var baselineFrameCount, baselineDistinctCANIDs int64
 	if protocol == vehicleBaselineProtocolKey && finalStatus == "completed" {
-		if err := tx.QueryRow("SELECT COUNT(*),COUNT(DISTINCT can_id) FROM can_frames WHERE capture_id = ?", captureID).Scan(&baselineFrameCount, &baselineDistinctCANIDs); err != nil {
+		if err := tx.QueryRow("SELECT COUNT(*),COUNT(DISTINCT can_id) FROM can_frames WHERE capture_id = ? AND is_error = 0 AND is_remote = 0", captureID).Scan(&baselineFrameCount, &baselineDistinctCANIDs); err != nil {
 			return rollback(fmt.Errorf("cannot verify baseline capture contents: %w", err))
 		}
 		if baselineFrameCount == 0 || baselineDistinctCANIDs == 0 {
