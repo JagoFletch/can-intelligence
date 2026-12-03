@@ -1987,7 +1987,19 @@ function renderTrainingVisual(protocol, phaseKey) {
   let art = '', caption = '';
 
   if (protocol === 'ignition') {
-    caption = isBaseline ? 'Ignition OFF' : isReturn ? 'Turn ignition OFF' : isObserve ? 'Observe position II' : 'Turn key to position II';
+    const ignitionCaptions = {
+      ignition_position_0_baseline:'Ignition position 0 · baseline',
+      ignition_to_position_1:'Turn key to position I',
+      ignition_position_1:'Ignition position I · settled',
+      ignition_to_position_2:'Turn key to position II',
+      ignition_position_2:'Ignition position II · settled',
+      ignition_return_to_position_1:'Return key to position I',
+      ignition_position_1_transition:'Position II → I · transition',
+      ignition_position_1_settled:'Position I · settled',
+      ignition_return_to_position_0:'Return key to position 0',
+      ignition_position_0_returned:'Position 0 · returned'
+    };
+    caption = ignitionCaptions[key] || 'Ignition position';
     art = '<circle class="visual-line" cx="160" cy="75" r="42"/><path class="visual-line" d="M160 33v15m0 54v15M118 75h15m54 0h15"/><path class="visual-line visual-active" d="M160 75l26-19"/><circle class="visual-active" cx="160" cy="75" r="7"/><path class="visual-line" d="M82 132h156"/>';
   } else if (protocol === 'brake' || protocol === 'accelerator') {
     const brake = protocol === 'brake';
