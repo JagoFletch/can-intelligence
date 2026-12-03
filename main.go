@@ -2096,8 +2096,8 @@ async function refreshTraining() {
       else if (key.includes('accelerator')) confirmLabel = "I'm holding the accelerator steady";
       else if (key.startsWith('gear_')) confirmLabel = 'Gear selected; clutch held down';
       else if (key.includes('window')) confirmLabel = 'The window is in position; switch released';
-      else if (key.includes('door')) confirmLabel = 'The door is in the instructed position';
       else if (key.includes('lock')) confirmLabel = 'The doors are in the instructed lock state';
+      else if (key.includes('door')) confirmLabel = 'The door is in the instructed position';
       else if (key.includes('hazards')) confirmLabel = 'The hazards are in the instructed state';
       else if (key.includes('ignition')) confirmLabel = 'The ignition is in the instructed position';
       $('training-next-button').textContent = isObservation ? 'Recording…' : (index >= count ? 'Finish training' : confirmLabel);
