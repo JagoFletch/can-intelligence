@@ -137,6 +137,77 @@ func TestTrainingStartHandlerRejectsGearBeforeStartingCapture(t *testing.T) {
 	}
 }
 
+func TestVehicleBaselineCannotBeSavedBeforeEveryPhase(t *testing.T) {
+	db := newTrainingTestDB(t)
+	_, err := db.Exec("INSERT INTO can_frames (capture_id,timestamp,interface,can_id,dlc,data) VALUES (1,'2026-12-02T10:00:01Z','can0',291,1,X'01')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID, err := createTrainingSession(db, vehicleBaselineProtocolKey, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec("UPDATE training_phases SET started_at=? WHERE training_session_id=? AND ended_at IS NULL",
+		time.Now().Add(-2*time.Minute).UTC().Format(time.RFC3339Nano), sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := finishTrainingSession(db, sessionID, "completed", ""); err == nil {
+		t.Fatal("incomplete vehicle baseline was accepted")
+	}
+	var status string
+	if err := db.QueryRow("SELECT status FROM training_sessions WHERE id=?", sessionID).Scan(&status); err != nil {
+		t.Fatal(err)
+	}
+	if status != "running" {
+		t.Fatalf("incomplete baseline status=%q, want running", status)
+	}
+	var saved int
+	if err := db.QueryRow("SELECT COUNT(*) FROM vehicle_baselines WHERE training_session_id=?", sessionID).Scan(&saved); err != nil {
+		t.Fatal(err)
+	}
+	if saved != 0 {
+		t.Fatalf("incomplete baseline records saved=%d, want 0", saved)
+	}
+}
+
+func TestVehicleBaselineSavesOnlyAfterEveryTimedPhase(t *testing.T) {
+	db := newTrainingTestDB(t)
+	_, err := db.Exec("INSERT INTO can_frames (capture_id,timestamp,interface,can_id,dlc,data) VALUES (1,'2026-12-02T10:00:01Z','can0',291,1,X'01')")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sessionID, err := createTrainingSession(db, vehicleBaselineProtocolKey, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	definition := trainingProtocols[vehicleBaselineProtocolKey]
+	for i := 0; i < len(definition.Phases)-1; i++ {
+		phase := definition.Phases[i]
+		started := time.Now().Add(-time.Duration(phase.DurationSeconds+1) * time.Second).UTC().Format(time.RFC3339Nano)
+		if _, err := db.Exec("UPDATE training_phases SET started_at=? WHERE training_session_id=? AND ended_at IS NULL", started, sessionID); err != nil {
+			t.Fatal(err)
+		}
+		if err := advanceTrainingPhase(db, sessionID); err != nil {
+			t.Fatalf("advance after baseline phase %d: %v", i+1, err)
+		}
+	}
+	last := definition.Phases[len(definition.Phases)-1]
+	started := time.Now().Add(-time.Duration(last.DurationSeconds+1) * time.Second).UTC().Format(time.RFC3339Nano)
+	if _, err := db.Exec("UPDATE training_phases SET started_at=? WHERE training_session_id=? AND ended_at IS NULL", started, sessionID); err != nil {
+		t.Fatal(err)
+	}
+	if err := finishTrainingSession(db, sessionID, "completed", ""); err != nil {
+		t.Fatalf("complete fully recorded baseline: %v", err)
+	}
+	var saved, frames, ids int
+	if err := db.QueryRow("SELECT COUNT(*),COALESCE(MAX(frame_count),0),COALESCE(MAX(distinct_can_ids),0) FROM vehicle_baselines WHERE training_session_id=?", sessionID).Scan(&saved, &frames, &ids); err != nil {
+		t.Fatal(err)
+	}
+	if saved != 1 || frames != 1 || ids != 1 {
+		t.Fatalf("saved=%d frames=%d distinct IDs=%d, want 1, 1, 1", saved, frames, ids)
+	}
+}
+
 func TestTrainingSessionStoresPhaseBoundaries(t *testing.T) {
 	db := newTrainingTestDB(t)
 	_, err := db.Exec("INSERT INTO can_frames (capture_id,timestamp,interface,can_id,dlc,data) VALUES (1,'2026-12-02T10:00:01Z','can0',291,1,X'01')")
