@@ -2070,6 +2070,11 @@ async function refreshTraining() {
     $('training-start-button').disabled = !ready || trainingRequestRunning || !!active;
     if (active && trainingSession.phase) {
       const phase = trainingSession.phase;
+      trainingPhaseClock = {
+        key: trainingSession.id + ':' + phase.sequence,
+        remainingMilliseconds: Math.max(0, Number(phase.remaining_milliseconds || 0)),
+        receivedAt: performance.now()
+      };
       const index = Number(trainingSession.phase_index || phase.sequence || 1);
       const count = Number(trainingSession.phase_count || 9);
       const match = String(phase.key || '').match(/_repeat_(\d+)/);
@@ -2092,13 +2097,16 @@ async function refreshTraining() {
       setTrainingMessage(isObservation
         ? 'The eight-second recording is in progress. Keep the control exactly as instructed; the test advances automatically.'
         : 'Begin the instructed action during this three-second countdown. The eight-second recording starts automatically. No confirmation is needed.', 'success');
-    } else if (trainingSession) {
+    } else {
+      trainingPhaseClock = null;
+      if (trainingSession) {
       const summary = 'Last session #' + trainingSession.id + ' · ' + trainingSession.title + ' · ' + trainingSession.status;
       setTrainingMessage(trainingSession.error ? summary + ' · ' + trainingSession.error : summary,
         trainingSession.status === 'completed' ? 'success' : '');
     } else {
       setTrainingMessage(ready ? 'Ready to start a controlled training exercise.' :
         'Guided training requires verified VAN mode, a detected CANable adapter and no other active capture.');
+      }
     }
   } catch (error) {
     setTrainingMessage('Unable to load guided training status: ' + error.message, 'error');
@@ -2144,13 +2152,15 @@ function startTraining() {
 }
 
 let trainingAutoAdvanceKey = '';
+let trainingPhaseClock = null;
 function tickTrainingCountdown() {
   if (!trainingSession || trainingSession.status !== 'running' || !trainingSession.phase || trainingRequestRunning) return;
   const phase = trainingSession.phase;
-  if (!phase.duration_seconds) return;
+  if (!phase.duration_seconds || !trainingPhaseClock) return;
   const key = trainingSession.id + ':' + phase.sequence;
-  const elapsed = (Date.now() - new Date(phase.started_at).getTime()) / 1000;
-  const remaining = Math.max(0, Math.ceil(phase.duration_seconds - elapsed));
+  if (trainingPhaseClock.key !== key) return;
+  const elapsed = performance.now() - trainingPhaseClock.receivedAt;
+  const remaining = Math.max(0, Math.ceil((trainingPhaseClock.remainingMilliseconds - elapsed) / 1000));
   setText('training-countdown', remaining > 0 ? remaining : 'Moving on…');
   if (remaining === 0 && trainingAutoAdvanceKey !== key) {
     trainingAutoAdvanceKey = key;
