@@ -2109,8 +2109,8 @@ async function refreshTraining() {
     for (const option of protocolSelect.options) {
       if (option.value) option.disabled = option.value !== 'vehicle_baseline' && (!vehicleBaselineRecorded || option.value.startsWith('gear_'));
     }
-    if (!vehicleBaselineRecorded && protocolSelect.value !== vehicleBaselineProtocolKey) {
-      protocolSelect.value = vehicleBaselineProtocolKey;
+    if (!vehicleBaselineRecorded && protocolSelect.value !== 'vehicle_baseline') {
+      protocolSelect.value = 'vehicle_baseline';
       refreshTrainingProtocolPreview();
     }
     renderTrainingResults(trainingSession);
