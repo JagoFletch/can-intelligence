@@ -577,6 +577,77 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   }
 }
 
+
+/* Focused, full-screen guided-training prompt */
+#training-overlay {
+  position:fixed; inset:0; z-index:1000;
+  display:grid; place-items:center;
+  padding:clamp(10px,3vw,28px);
+  background:rgba(5,12,17,.96);
+}
+#training-overlay[hidden] { display:none; }
+#training-overlay-content { width:min(760px,100%); max-height:100%; }
+#training-active-panel {
+  display:block;
+  width:100%; max-height:calc(100dvh - 32px); overflow:auto;
+  margin:0; padding:clamp(20px,5vw,42px);
+  border:1px solid #49616d; border-radius:18px;
+  background:#172630; box-shadow:0 20px 80px #0009;
+}
+#training-active-panel[hidden] { display:none; }
+#training-progress {
+  font-size:clamp(16px,2.5vw,20px); font-weight:750;
+  letter-spacing:.04em; color:var(--accent);
+}
+#training-session-label { font-size:14px; }
+#training-active-panel h3 {
+  font-size:clamp(27px,5vw,38px)!important;
+  line-height:1.15; margin:clamp(22px,5vh,42px) 0 18px!important;
+}
+#training-phase-instruction {
+  font-size:clamp(21px,4vw,29px)!important;
+  line-height:1.4!important; font-weight:550;
+  margin:0 0 24px;
+}
+#training-phase-started {
+  font-size:clamp(15px,2.8vw,19px);
+  line-height:1.4; font-weight:700; color:var(--blue);
+}
+#training-countdown {
+  min-height:1.25em; text-align:center;
+  font-size:clamp(64px,15vw,112px)!important;
+  line-height:1.1; font-weight:800!important;
+  letter-spacing:-.04em; color:var(--accent);
+  margin:22px 0!important;
+}
+#training-active-panel .control-grid {
+  display:grid; grid-template-columns:1fr; gap:12px; margin-top:24px;
+}
+#training-next-button {
+  min-height:72px; padding:18px;
+  font-size:clamp(19px,3.5vw,24px); font-weight:800;
+  border-radius:13px;
+}
+#training-abort-button {
+  min-height:48px; font-size:15px;
+  background:transparent; border-color:#53616a;
+}
+#training-active-panel .control-message {
+  font-size:16px; line-height:1.45; margin-top:18px;
+}
+body.training-open { overflow:hidden; }
+@media(max-width:600px) {
+  #training-overlay { padding:0; }
+  #training-overlay-content { height:100%; max-height:100%; }
+  #training-active-panel {
+    min-height:100%; max-height:100%; border:0;
+    border-radius:0; padding:calc(22px + env(safe-area-inset-top)) 22px
+      calc(22px + env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; justify-content:center;
+  }
+  #training-active-panel .control-grid { margin-top:auto; padding-top:24px; }
+}
+
 </style>
 </head>
 <body>
@@ -1130,6 +1201,11 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   </section>
   <footer>CAN Intelligence · Local vehicle research system · <span id="updated">Waiting for first update</span></footer>
 </main>
+
+<div id="training-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="training-phase-title">
+  <div id="training-overlay-content"></div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 let selectedCaptureMode = "Unavailable";
@@ -1776,6 +1852,10 @@ $('training-protocol-select').addEventListener('change', refreshTrainingProtocol
 
 /* Guided training */
 
+// Keep the active exercise outside the normal page layout so it can take
+// over the screen without being clipped by the training panel.
+$('training-overlay-content').appendChild($('training-active-panel'));
+
 let trainingSession = null;
 let trainingRequestRunning = false;
 
@@ -1860,6 +1940,8 @@ async function refreshTraining() {
     const active = trainingSession && trainingSession.status === 'running';
     $('training-start-panel').hidden = !!active;
     $('training-active-panel').hidden = !active;
+    $('training-overlay').hidden = !active;
+    document.body.classList.toggle('training-open', !!active);
     const ready = selectedCaptureMode === 'VAN' && selectedCaptureAvailable && !captureIsRunning;
     setText('training-readiness', selectedCaptureMode !== 'VAN' ? 'VAN mode required' :
       !selectedCaptureAvailable ? 'CANable unavailable' :
@@ -1877,12 +1959,12 @@ async function refreshTraining() {
       setText('training-phase-title', phase.label);
       setText('training-phase-instruction', phase.instruction);
       const isObservation = phase.kind === 'observe';
-      setText('training-phase-started', isObservation ? 'Recording this state automatically' : 'Waiting for your confirmation after completing the action');
+      setText('training-phase-started', isObservation ? 'WAIT · Keep the control untouched' : 'YOUR TURN · Complete the action, then confirm');
       $('training-countdown').textContent = '';
       $('training-next-button').textContent = isObservation ? 'Recording…' : (index >= count ? 'Finish training' : "I've completed this action");
       $('training-next-button').disabled = trainingRequestRunning || isObservation;
       $('training-abort-button').disabled = trainingRequestRunning;
-      setTrainingMessage(isObservation ? 'Please leave the control untouched. This observation will advance automatically.' : 'Complete the action, then confirm when you are ready.', 'success');
+      setTrainingMessage(isObservation ? 'Observing vehicle response. This step advances automatically.' : 'When you have completed the instruction, tap the large button below.', 'success');
     } else if (trainingSession) {
       const summary = 'Last session #' + trainingSession.id + ' · ' + trainingSession.title + ' · ' + trainingSession.status;
       setTrainingMessage(trainingSession.error ? summary + ' · ' + trainingSession.error : summary,
@@ -1941,7 +2023,7 @@ function tickTrainingCountdown() {
   const key = trainingSession.id + ':' + phase.sequence;
   const elapsed = (Date.now() - new Date(phase.started_at).getTime()) / 1000;
   const remaining = Math.max(0, Math.ceil(phase.duration_seconds - elapsed));
-  setText('training-countdown', remaining > 0 ? remaining + 's' : 'Completing…');
+  setText('training-countdown', remaining > 0 ? remaining + 's' : 'Moving on…');
   if (remaining === 0 && trainingAutoAdvanceKey !== key) {
     trainingAutoAdvanceKey = key;
     advanceTraining();
