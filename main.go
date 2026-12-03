@@ -1028,7 +1028,7 @@ body.training-open { overflow:hidden; }
       <div class="panel-head"><strong>Training exercise</strong><span class="metric-note" id="training-readiness">Checking VAN mode…</span></div>
       <div class="panel-body">
         <div id="training-start-panel">
-          <p class="metric-note">Each exercise is divided into labelled phases. Confirm each boundary only after completing the instruction. Longer exercises deliberately separate a control action from the vehicle's automatic response.</p>
+          <p class="metric-note"><strong>How the timing works:</strong> Action prompts have no countdown. Do the action first, then tap the confirmation button. The eight-second recording starts only after you confirm. If the instruction says to hold a control, keep holding it until the countdown ends. For a button or switch that says press and release, let go before confirming.</p>
           <label for="training-protocol-select" class="metric-label">Choose an exercise</label>
           <select id="training-protocol-select" style="display:block;width:100%;margin-top:7px;padding:12px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit">
             <optgroup label="Ignition and pedals">
@@ -2081,12 +2081,31 @@ async function refreshTraining() {
       setText('training-phase-title', phase.label);
       setText('training-phase-instruction', phase.instruction);
       const isObservation = phase.kind === 'observe';
-      setText('training-phase-started', isObservation ? 'WAIT · Keep the control untouched' : 'YOUR TURN · Complete the action, then confirm');
+      setText('training-phase-started', isObservation ? 'WAIT · Eight-second recording in progress' : 'YOUR TURN · Do the action first, then confirm');
       $('training-countdown').textContent = '';
-      $('training-next-button').textContent = isObservation ? 'Recording…' : (index >= count ? 'Finish training' : "I've completed this action");
+      const key = String(phase.key || '');
+      let confirmLabel = "I've completed the action";
+      if (key.includes('_press_')) confirmLabel = "I've pressed and released it";
+      else if (key.includes('_return_') && key.includes('brake')) confirmLabel = 'The brake pedal is fully released';
+      else if (key.includes('_return_') && key.includes('accelerator')) confirmLabel = 'The accelerator is fully released';
+      else if (key.includes('_return_') && key.startsWith('gear_')) confirmLabel = 'The lever is back in neutral';
+      else if (key.includes('_return_') && key.includes('window')) confirmLabel = 'The window is back in its starting position';
+      else if (key.includes('_return_') && key.includes('door')) confirmLabel = 'The door is closed and latched';
+      else if (key.includes('_return_') && key.includes('lock')) confirmLabel = 'The doors are unlocked';
+      else if (key.includes('brake')) confirmLabel = "I'm holding the brake pedal";
+      else if (key.includes('accelerator')) confirmLabel = "I'm holding the accelerator steady";
+      else if (key.startsWith('gear_')) confirmLabel = 'Gear selected; clutch held down';
+      else if (key.includes('window')) confirmLabel = 'The window is in position; switch released';
+      else if (key.includes('door')) confirmLabel = 'The door is in the instructed position';
+      else if (key.includes('lock')) confirmLabel = 'The doors are in the instructed lock state';
+      else if (key.includes('hazards')) confirmLabel = 'The hazards are in the instructed state';
+      else if (key.includes('ignition')) confirmLabel = 'The ignition is in the instructed position';
+      $('training-next-button').textContent = isObservation ? 'Recording…' : (index >= count ? 'Finish training' : confirmLabel);
       $('training-next-button').disabled = trainingRequestRunning || isObservation;
       $('training-abort-button').disabled = trainingRequestRunning;
-      setTrainingMessage(isObservation ? 'Observing vehicle response. This step advances automatically.' : 'When you have completed the instruction, tap the large button below.', 'success');
+      setTrainingMessage(isObservation
+        ? 'Keep the control exactly as instructed until the countdown reaches zero. This recording advances automatically.'
+        : 'There is no timer yet. Complete the action, then confirm. The eight-second recording starts when you tap the button.', 'success');
     } else if (trainingSession) {
       const summary = 'Last session #' + trainingSession.id + ' · ' + trainingSession.title + ' · ' + trainingSession.status;
       setTrainingMessage(trainingSession.error ? summary + ' · ' + trainingSession.error : summary,
