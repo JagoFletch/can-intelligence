@@ -648,6 +648,22 @@ body.training-open { overflow:hidden; }
   #training-active-panel .control-grid { margin-top:auto; padding-top:24px; }
 }
 
+
+#training-phase-visual {
+  width:min(100%,340px); height:clamp(132px,24vh,190px);
+  margin:8px auto 18px; display:grid; place-items:center;
+  border:1px solid #3b5663; border-radius:14px;
+  background:linear-gradient(145deg,#203642,#14232c);
+  overflow:hidden;
+}
+#training-phase-visual svg { width:100%; height:100%; max-height:180px; }
+#training-phase-visual .visual-caption { fill:#d9e8eb; font:700 13px system-ui,sans-serif; }
+#training-phase-visual .visual-line { fill:none; stroke:#b8cbd1; stroke-width:4; stroke-linecap:round; stroke-linejoin:round; }
+#training-phase-visual .visual-active { fill:#65d6bd; stroke:#65d6bd; }
+@media(max-width:600px) {
+  #training-phase-visual { width:min(100%,300px); height:clamp(125px,20vh,165px); margin:0 auto 16px; }
+}
+
 </style>
 </head>
 <body>
@@ -1061,6 +1077,7 @@ body.training-open { overflow:hidden; }
           <div class="status-row"><span id="training-progress">Phase 1 of 3</span><span id="training-session-label">Session —</span></div>
           <div style="height:7px;background:var(--bg);border-radius:6px;overflow:hidden;margin:12px 0 18px"><div id="training-progress-bar" style="height:100%;width:0;background:var(--accent);transition:width .2s"></div></div>
           <div class="eyebrow">CURRENT INSTRUCTION</div>
+          <div id="training-phase-visual" role="img" aria-label="Illustration of the current action"></div>
           <h3 id="training-phase-title" style="font-size:20px;margin:8px 0">Waiting for training session</h3>
           <p id="training-phase-instruction" style="font-size:15px;line-height:1.6;color:var(--text)"></p>
           <div class="metric-note" id="training-phase-started"></div>
@@ -1930,6 +1947,53 @@ function renderTrainingResults(session) {
   }
 }
 
+
+function renderTrainingVisual(protocol, phaseKey) {
+  const key = String(phaseKey || '');
+  const isReturn = key.includes('_return');
+  const isObserve = key.includes('_observed') || key.includes('_returned');
+  const isBaseline = key.includes('_baseline');
+  let art = '', caption = '';
+
+  if (protocol === 'ignition') {
+    caption = isBaseline ? 'Ignition OFF' : isReturn ? 'Turn ignition OFF' : isObserve ? 'Observe position II' : 'Turn key to position II';
+    art = '<circle class="visual-line" cx="160" cy="75" r="42"/><path class="visual-line" d="M160 33v15m0 54v15M118 75h15m54 0h15"/><path class="visual-line visual-active" d="M160 75l26-19"/><circle class="visual-active" cx="160" cy="75" r="7"/><path class="visual-line" d="M82 132h156"/>';
+  } else if (protocol === 'brake' || protocol === 'accelerator') {
+    const brake = protocol === 'brake';
+    caption = isBaseline ? (brake ? 'Brake released' : 'Accelerator released') : brake ? (isReturn ? 'Release brake pedal' : 'Press brake pedal') : (isReturn ? 'Release accelerator' : 'Press accelerator');
+    art = '<path class="visual-line" d="M92 34v82m0-1h176"/><path class="visual-line" d="M126 48l-9 70h48l-9-70z"/><path class="visual-line" d="M196 48l-9 70h48l-9-70z"/>' +
+      (brake ? '<path class="visual-active" d="M126 48l-9 70h48l-9-70z"/>' : '<path class="visual-active" d="M196 48l-9 70h48l-9-70z"/>') +
+      '<path class="visual-line" d="M110 132h150"/>';
+  } else if (protocol === 'hazards') {
+    caption = isBaseline ? 'Hazards OFF' : isReturn ? 'Switch hazards OFF' : isObserve ? 'Observe hazard flashing' : 'Switch hazards ON';
+    art = '<path class="visual-line" d="M160 25 242 130H78z"/><path class="visual-active" d="M160 53 217 122H103z"/><path d="M160 76v23" stroke="#10232b" stroke-width="8" stroke-linecap="round"/><circle cx="160" cy="111" r="4" fill="#10232b"/>';
+  } else if (protocol.includes('window')) {
+    const protocolDown = protocol.includes('_down');
+    const down = isBaseline ? false : isReturn ? !protocolDown : protocolDown;
+    const up = !down;
+    caption = isBaseline ? 'Window partly open' : (protocol.includes('passenger') ? 'Passenger window' : 'Driver window') + ' · ' + (up ? 'move up' : 'move down');
+    art = '<path class="visual-line" d="M82 119V62l34-25h88l34 25v57z"/><path class="visual-line" d="M116 37v82m88-82v82"/><path d="M121 42h78v72h-78z" fill="#65d6bd" opacity=".22"/>' +
+      (up ? '<path class="visual-line visual-active" d="M160 112V48m-18 18 18-18 18 18"/>' : '<path class="visual-line visual-active" d="M160 48v64m-18-18 18 18 18-18"/>') +
+      '<path class="visual-line" d="M68 130h184"/>';
+  } else if (protocol.startsWith('gear_')) {
+    const gear = protocol === 'gear_reverse' ? 'R' : protocol.replace('gear_','');
+    caption = isBaseline || isReturn ? 'Gearbox in neutral' : isObserve ? 'Hold ' + gear + ' gear' : 'Select ' + gear + ' gear';
+    const positions = {'1':[125,48],'2':[125,108],'3':[160,48],'4':[160,108],'5':[195,48],'6':[195,108],'R':[230,48]};
+    const p = (isBaseline || isReturn) ? [160,78] : (positions[gear] || [160,78]);
+    art = '<rect class="visual-line" x="95" y="25" width="130" height="110" rx="12"/><path class="visual-line" d="M125 40v80m35-80v80m35-80v80M125 80h70"/><circle class="visual-active" cx="'+p[0]+'" cy="'+p[1]+'" r="12"/><path class="visual-line" d="M160 80l'+(p[0]-160)+' '+(p[1]-80)+'" stroke-width="7"/><text class="visual-caption" x="65" y="53">R</text><text class="visual-caption" x="65" y="84">N</text><text class="visual-caption" x="65" y="115">1–6</text>';
+  } else {
+    caption = 'Vehicle control';
+    art = '<circle class="visual-line" cx="160" cy="80" r="48"/><path class="visual-line visual-active" d="M135 80h50m-25-25v50"/>';
+  }
+
+  const safeCaption = caption.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const target = $('training-phase-visual');
+  if (target) {
+    target.innerHTML = '<svg viewBox="0 0 320 160" role="presentation" aria-hidden="true"><g>' + art + '</g><text class="visual-caption" x="160" y="153" text-anchor="middle">' + safeCaption + '</text></svg>';
+    target.setAttribute('aria-label', caption);
+  }
+}
+
 async function refreshTraining() {
   try {
     const response = await fetch('/api/training/status', {cache:'no-store'});
@@ -1956,6 +2020,7 @@ async function refreshTraining() {
       setText('training-progress', 'Step ' + index + ' of ' + count + actionProgress);
       setText('training-session-label', 'Session #' + trainingSession.id);
       $('training-progress-bar').style.width = ((index / count) * 100) + '%';
+      renderTrainingVisual(trainingSession.protocol, phase.key);
       setText('training-phase-title', phase.label);
       setText('training-phase-instruction', phase.instruction);
       const isObservation = phase.kind === 'observe';
