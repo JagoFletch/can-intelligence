@@ -51,8 +51,8 @@ func TestTrainingProtocolsHaveExplicitPhases(t *testing.T) {
         if i%2 == 0 && (phase.Kind != "observe" || phase.DurationSeconds != 8) {
           t.Errorf("%s phase %d should be an 8-second observation: %+v", key, i+1, phase)
         }
-        if i%2 == 1 && (phase.Kind != "action" || phase.DurationSeconds != 0) {
-          t.Errorf("%s phase %d should wait for user confirmation: %+v", key, i+1, phase)
+        if i%2 == 1 && (phase.Kind != "prepare" || phase.DurationSeconds != 3) {
+          t.Errorf("%s phase %d should be a 3-second automatic action prompt: %+v", key, i+1, phase)
         }
       }
     } else {
@@ -60,8 +60,8 @@ func TestTrainingProtocolsHaveExplicitPhases(t *testing.T) {
         if i%2 == 0 && (phase.Kind != "observe" || phase.DurationSeconds != 8) {
           t.Errorf("%s phase %d should be an 8-second observation: %+v", key, i+1, phase)
         }
-        if i%2 == 1 && (phase.Kind != "action" || phase.DurationSeconds != 0) {
-          t.Errorf("%s phase %d should wait for user confirmation: %+v", key, i+1, phase)
+        if i%2 == 1 && (phase.Kind != "prepare" || phase.DurationSeconds != 3) {
+          t.Errorf("%s phase %d should be a 3-second automatic action prompt: %+v", key, i+1, phase)
         }
       }
     }
