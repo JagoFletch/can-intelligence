@@ -26,6 +26,7 @@ type trainingProtocolDefinition struct {
 }
 const trainingObservationDurationSeconds = 8
 const trainingActionDurationSeconds = 5
+const vehicleBaselineProtocolKey = "vehicle_baseline"
 
 func observationPhase(key,label,instruction string) trainingPhaseDefinition {
 	return trainingPhaseDefinition{Key:key,Label:label,Instruction:instruction,Kind:"observe",DurationSeconds:trainingObservationDurationSeconds}
@@ -36,7 +37,7 @@ func actionPhase(key,label,instruction string) trainingPhaseDefinition {
 }
 
 func prepareTrainingAction(instruction string) string {
-	return "Do this now: " + instruction + " The 8-second recording follows automatically."
+	return "Do this now: " + instruction + " The next recording starts automatically."
 }
 
 func trainingObservationInstruction(key string, returning bool) string {
@@ -72,6 +73,28 @@ func trainingObservationInstruction(key string, returning bool) string {
 }
 func trainingProtocol(key,title,description string,phases ...trainingPhaseDefinition) trainingProtocolDefinition {
 	return trainingProtocolDefinition{Key:key,Title:title,Description:description,Phases:phases}
+}
+
+func vehicleBaselineTrainingProtocol() trainingProtocolDefinition {
+	observe := func(key, label, instruction string, seconds int) trainingPhaseDefinition {
+		return trainingPhaseDefinition{Key: key, Label: label, Instruction: instruction, Kind: "observe", DurationSeconds: seconds}
+	}
+	action := func(key, label, instruction string) trainingPhaseDefinition {
+		return trainingPhaseDefinition{Key: key, Label: label, Instruction: prepareTrainingAction(instruction), Kind: "prepare", DurationSeconds: trainingActionDurationSeconds}
+	}
+	return trainingProtocol(vehicleBaselineProtocolKey, "Vehicle background baseline",
+		"Required first recording. It captures ignition positions 0, I and II, the return transition and the settled states. Keep the vehicle stationary, handbrake firmly applied and engine OFF throughout. Do not operate any other controls.",
+		observe("baseline_position_0_initial", "Ignition position 0 · initial", "Keep the key at position 0. Leave all other controls untouched.", 60),
+		action("baseline_to_position_1", "Turn key to position I", "Turn the key to position I. Do not turn it further."),
+		observe("baseline_position_1_settled", "Ignition position I · settled", "Leave the key in position I. Do not touch any other control.", 60),
+		action("baseline_to_position_2", "Turn key to position II", "Turn the key to position II. Do not turn to the start position or start the engine."),
+		observe("baseline_position_2_settled", "Ignition position II · settled", "Leave the key in position II. The engine must remain OFF.", 90),
+		action("baseline_return_to_position_1", "Return key to position I", "Turn the key back to position I. Do not turn it to position 0."),
+		observe("baseline_position_1_transition", "Position II → I · transition and residual", "Keep the key in position I. Leave all other controls untouched while transition and residual activity are recorded.", 30),
+		observe("baseline_position_1_settled_return", "Ignition position I · settled return", "Keep the key in position I. Do not touch any other control.", 60),
+		action("baseline_return_to_position_0", "Return key to position 0", "Turn the key back to position 0."),
+		observe("baseline_position_0_returned", "Ignition position 0 · returned", "Leave the key at position 0. Do not touch any other control.", 60),
+	)
 }
 
 func ignitionTrainingProtocol() trainingProtocolDefinition {
@@ -150,6 +173,7 @@ func momentaryButtonTrainingProtocol(key, title, control, instruction string) tr
 }
 
 var trainingProtocols=map[string]trainingProtocolDefinition{
+	vehicleBaselineProtocolKey:vehicleBaselineTrainingProtocol(),
 	"ignition":ignitionTrainingProtocol(),
 	"clutch":repeatedTrainingProtocol("clutch","Clutch pedal","Press and release the clutch pedal twice.","Clutch released baseline","Vehicle stationary on level ground, handbrake firmly applied, engine OFF and gearbox in neutral. Keep the clutch fully released.","Press clutch pedal","Fully depress the clutch pedal and hold it steadily.","Release clutch pedal","Release the clutch pedal fully."),
 	"brake":repeatedTrainingProtocol("brake","Brake pedal","Press and release the brake pedal twice.","Brake released baseline","With ignition at position II and engine OFF, keep the brake pedal completely released.","Press brake pedal","Press and hold the brake pedal steadily.","Release brake pedal","Release the brake pedal fully."),
@@ -272,6 +296,15 @@ func createTrainingSession(db *sql.DB, protocol string, captureID int64) (int64,
 	if active != 0 {
 		return rollback(fmt.Errorf("a guided training session is already running"))
 	}
+	if protocol != vehicleBaselineProtocolKey {
+		var baselineExists int
+		if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM vehicle_baselines WHERE frame_count > 0 AND distinct_can_ids > 0)").Scan(&baselineExists); err != nil {
+			return rollback(fmt.Errorf("cannot verify the required vehicle baseline: %w", err))
+		}
+		if baselineExists == 0 {
+			return rollback(fmt.Errorf("complete and save the vehicle background baseline before starting any other test"))
+		}
+	}
 	var networkID sql.NullInt64
 	var iface string
 	var bitrate sql.NullInt64
@@ -391,13 +424,23 @@ func finishTrainingSession(db *sql.DB, sessionID int64, finalStatus, reason stri
 		return err
 	}
 	rollback := func(cause error) error { _ = tx.Rollback(); return cause }
-	var captureID int64
-	var status string
-	if err := tx.QueryRow("SELECT capture_id,status FROM training_sessions WHERE id = ?", sessionID).Scan(&captureID, &status); err != nil {
+	var captureID, networkID, bitrate int64
+	var status, protocol, sessionStartedAt, iface string
+	if err := tx.QueryRow("SELECT capture_id,network_id,COALESCE(bitrate,0),status,protocol,started_at,interface FROM training_sessions WHERE id = ?", sessionID).Scan(&captureID, &networkID, &bitrate, &status, &protocol, &sessionStartedAt, &iface); err != nil {
 		return rollback(fmt.Errorf("cannot find training session: %w", err))
 	}
 	if status != "running" {
 		return rollback(fmt.Errorf("training session is not running"))
+	}
+	var baselineFrameCount, baselineDistinctCANIDs int64
+	if protocol == vehicleBaselineProtocolKey && finalStatus == "completed" {
+		if err := tx.QueryRow("SELECT COUNT(*),COUNT(DISTINCT can_id) FROM can_frames WHERE capture_id = ?", captureID).Scan(&baselineFrameCount, &baselineDistinctCANIDs); err != nil {
+			return rollback(fmt.Errorf("cannot verify baseline capture contents: %w", err))
+		}
+		if baselineFrameCount == 0 || baselineDistinctCANIDs == 0 {
+			finalStatus = "failed"
+			reason = "The baseline capture contained no CAN frames. No baseline was saved and other tests remain locked."
+		}
 	}
 	if finalStatus == "completed" {
 		var protocol, phaseStartedAt string
@@ -437,6 +480,14 @@ func finishTrainingSession(db *sql.DB, sessionID int64, finalStatus, reason stri
 	}
 	if _, err := tx.Exec("UPDATE training_sessions SET status = ?,ended_at = ?,error = ? WHERE id = ? AND status = 'running'", finalStatus, now, reasonValue, sessionID); err != nil {
 		return rollback(err)
+	}
+	if protocol == vehicleBaselineProtocolKey && finalStatus == "completed" {
+		if _, err := tx.Exec(`INSERT INTO vehicle_baselines
+			(training_session_id,capture_id,network_id,interface,bitrate,started_at,completed_at,frame_count,distinct_can_ids)
+			VALUES (?,?,?,?,?,?,?,?,?)`,
+			sessionID, captureID, networkID, iface, bitrate, sessionStartedAt, now, baselineFrameCount, baselineDistinctCANIDs); err != nil {
+			return rollback(fmt.Errorf("cannot save completed vehicle baseline: %w", err))
+		}
 	}
 	if err := tx.Commit(); err != nil {
 		return fmt.Errorf("cannot commit training completion: %w", err)
@@ -642,7 +693,12 @@ func (a *App) handleTrainingStatus(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"session": status})
+	baseline, err := latestVehicleBaseline(a.db)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read vehicle baseline status: " + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{"session": status, "baseline_recorded": baseline != nil, "baseline": baseline})
 }
 
 func (a *App) handleTrainingStart(w http.ResponseWriter, r *http.Request) {
@@ -667,6 +723,17 @@ func (a *App) handleTrainingStart(w http.ResponseWriter, r *http.Request) {
 	if err := trainingPrerequisiteError(request.Protocol); err != nil {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 		return
+	}
+	if request.Protocol != vehicleBaselineProtocolKey {
+		recorded, err := vehicleBaselineRecorded(a.db)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot verify vehicle baseline: " + err.Error()})
+			return
+		}
+		if !recorded {
+			writeJSON(w, http.StatusForbidden, map[string]string{"error": "Complete and save the vehicle background baseline before starting any other test."})
+			return
+		}
 	}
 	if request.Bitrate != 125000 && request.Bitrate != 500000 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Select either 125000 or 500000 bit/s"})
