@@ -83,7 +83,7 @@ func TestCompletedBaselineIsSavedAndUnlocksOtherTests(t *testing.T) {
 	if count != 1 || frames != 1 || ids != 1 {
 		t.Fatalf("saved baseline count=%d frames=%d IDs=%d, want 1/1/1", count, frames, ids)
 	}
-	if _, err := createTrainingSession(db, "brake", 1); err != nil {
+	if _, err := createTrainingSession(db, "brake", 2); err != nil {
 		t.Fatalf("other test remained locked after saved baseline: %v", err)
 	}
 }
@@ -105,7 +105,7 @@ func TestAbortedOrEmptyBaselineDoesNotUnlockOtherTests(t *testing.T) {
 		t.Fatal("other test started after an aborted baseline")
 	}
 
-	emptySessionID, err := createTrainingSession(db, vehicleBaselineProtocolKey, 1)
+	emptySessionID, err := createTrainingSession(db, vehicleBaselineProtocolKey, 2)
 	if err != nil {
 		t.Fatal(err)
 	}
