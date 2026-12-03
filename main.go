@@ -2123,8 +2123,8 @@ async function trainingPost(path, payload, successMessage) {
     if (!response.ok) throw new Error(result.error || 'Training request failed');
     trainingSession = result.session || trainingSession;
     setTrainingMessage(successMessage, 'success');
-    await refreshCapture();
-    await refreshCAN();
+    // Update the next prompt immediately so its countdown is not hidden
+    // behind unrelated dashboard refresh requests.
     await refreshTraining();
   } catch (error) {
     setTrainingMessage('Training action failed: ' + error.message, 'error');
