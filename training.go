@@ -45,7 +45,10 @@ func clarifyTrainingAction(key, instruction string) string {
 	case strings.HasPrefix(key, "gear_"):
 		return instruction + " Once the gear is selected, tap the button below while keeping the clutch fully depressed and the lever steady. The eight-second recording starts after you confirm; keep the clutch depressed until it ends."
 	case strings.Contains(key, "window"):
-		return instruction + " Complete the movement and release the window switch before tapping the button. The eight-second recording starts after confirmation. Leave the window where it is and do not touch the switch during the countdown."
+		if strings.Contains(key, "_short") || strings.Contains(key, "_long") {
+			return instruction + " Release the switch, then tap the confirmation button straight away. The eight-second recording starts after confirmation. Keep the switch released and allow the window to continue moving or stop naturally; do not touch the switch again."
+		}
+		return instruction + " Move the window to the instructed position and release the switch before tapping the button. The eight-second recording starts after confirmation. Leave the window in that position and do not touch the switch during the countdown."
 	case strings.Contains(key, "lock"):
 		return instruction + " Complete the lock or unlock action first, then tap the button below. The eight-second recording starts after confirmation. Leave the doors in that state until the countdown ends."
 	case strings.Contains(key, "door"):
@@ -73,6 +76,9 @@ func trainingObservationInstruction(key string, returning bool) string {
 		if returning { return "Keep the lever in neutral and the clutch fully depressed for the full eight-second recording." }
 		return "Keep the selected gear engaged and the clutch fully depressed for the full eight-second recording. Do not move the lever or release the clutch."
 	case strings.Contains(key, "window"):
+		if strings.Contains(key, "_short") || strings.Contains(key, "_long") {
+			return "Keep the switch released for the full eight-second recording. Allow the window to continue moving or stop naturally, and do not touch the switch again."
+		}
 		return "Leave the window in its current position and keep the switch released for the full eight-second recording. Do not touch the switch."
 	case strings.Contains(key, "lock"):
 		return "Leave the doors in their current locked or unlocked state for the full eight-second recording. Do not operate the locking controls."
