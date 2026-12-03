@@ -1,0 +1,39 @@
+# Assistant Working Notes
+
+This file records operational rules and project-specific reminders for future assistant sessions. Keep it concise, factual, and updated when a new recurring issue or user instruction is established.
+
+## SSH session safety
+
+- **Never include `exit`, `logout`, or another shell-terminating command in a command block intended to be pasted into the user's interactive SSH session.**
+- In particular, do not use `exit 1` for a failed preflight check. It terminates the remote login shell and closes the SSH connection. This happened during the 2026-12-03 deployment preflight: the Pi was on commit `fca1d307e60d989de0af83e02327122b429fbfba`, not the expected `708cf32372447bfdde4c726b7fdba6e2dace3b8e`; the explicit `exit 1` caused the session to close.
+- Avoid `set -e` (and `set -euo pipefail`) in interactive SSH paste-blocks: an unexpected non-zero command can terminate the shell/session. Prefer explicit `if ...; then ...; else ...; fi` checks, print a clear STOP message, and skip subsequent operations without exiting the shell.
+- Do not use `exec`, `logout`, or shell replacement/termination tricks in interactive SSH instructions.
+- Make preflight and deployment blocks safe to paste into the existing SSH session. On a failed check, report the failure and leave the prompt/session open.
+- If a multi-step operation must stop after a failed check, structure it inside an `if`/conditional block rather than terminating the user's shell.
+- Never imply that an SSH connection will remain open after a command that intentionally reboots, powers off, or restarts networking; avoid such operations unless explicitly required and agreed.
+
+## Repository and project boundaries
+
+- Work only in `JagoFletch/can-intelligence` for this project.
+- Never inspect, fetch, push to, or otherwise access `JagoFletch/transit-can-data`; the user explicitly prohibited access.
+- Do not upload raw CAN data.
+- All code changes must be committed and pushed before asking the user to deploy.
+- Inspect committed/pushed GitHub source rather than asking the user to paste source code.
+- Do not start physical CAN capture or Guided Training unless the user explicitly authorises it.
+- Never transmit CAN; the application is receive-only.
+
+## Pi operating procedure
+
+- Pi application directory: `/opt/can-intelligence`.
+- Service: `can-intelligence`; HTTP port 8090; health endpoint `/api/health`.
+- Database: `/var/lib/can-intelligence/can-intelligence.db`.
+- For all deployment instructions, verify the branch, local commit, upstream commit, and clean worktree without terminating the SSH shell.
+- Do not assume the Pi checkout is already at the latest pushed commit. It may be behind GitHub; report the exact mismatch and provide a safe fast-forward update procedure.
+- Back up the currently installed executable before replacing it. Verify the installed executable's embedded Git revision after deployment.
+- A service restart may briefly interrupt the web UI. Do not combine deployment with starting capture or Guided Training.
+
+## User's command preferences
+
+- Use one-shot, clearly labelled command blocks and inspect before changing anything.
+- Keep commands conservative and explain what they will do.
+- Never ask the user to test while driving. Training tests must be stationary with the handbrake firmly applied and engine off unless the specific exercise explicitly requires ignition II.
