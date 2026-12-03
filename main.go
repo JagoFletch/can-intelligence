@@ -1060,6 +1060,36 @@ body.training-open { overflow:hidden; }
               <option value="gear_6">6th gear</option>
               <option value="gear_reverse">Reverse gear</option>
             </optgroup>
+            <optgroup label="Doors">
+              <option value="driver_door">Driver door · open / closed</option>
+              <option value="passenger_door">Passenger door · open / closed</option>
+              <option value="sliding_door">Sliding door · open / closed</option>
+            </optgroup>
+            <optgroup label="Central locking">
+              <option value="front_doors_lock">Front doors · locked / unlocked</option>
+              <option value="all_doors_lock">All doors · locked / unlocked</option>
+              <option value="lock_button">Dashboard LOCK button pressed</option>
+              <option value="unlock_button">Dashboard UNLOCK button pressed</option>
+            </optgroup>
+            <optgroup label="Infotainment menu buttons">
+              <option value="infotainment_left">LEFT</option>
+              <option value="infotainment_right">RIGHT</option>
+              <option value="infotainment_up">UP</option>
+              <option value="infotainment_down">DOWN</option>
+              <option value="infotainment_ok">OK</option>
+            </optgroup>
+            <optgroup label="Steering-wheel controls · speed limiter">
+              <option value="speed_limiter">LIM / speed limiter</option>
+              <option value="speed_limiter_plus">SET / +</option>
+              <option value="speed_limiter_minus">SET / −</option>
+            </optgroup>
+            <optgroup label="Steering-wheel controls · cruise control">
+              <option value="cruise_control">Cruise control ON / OFF</option>
+              <option value="cruise_set_plus">SET / +</option>
+              <option value="cruise_set_minus">SET / −</option>
+              <option value="cruise_resume">RES</option>
+              <option value="cruise_cancel">CANCEL</option>
+            </optgroup>
           </select>
           <details style="margin-top:12px"><summary class="metric-note" style="cursor:pointer">Exercise overview and safety instructions</summary>
           <div id="training-protocol-preview" class="panel" style="margin-top:10px">
@@ -1975,6 +2005,33 @@ function renderTrainingVisual(protocol, phaseKey) {
     art = '<path class="visual-line" d="M82 119V62l34-25h88l34 25v57z"/><path class="visual-line" d="M116 37v82m88-82v82"/><path d="M121 42h78v72h-78z" fill="#65d6bd" opacity=".22"/>' +
       (up ? '<path class="visual-line visual-active" d="M160 112V48m-18 18 18-18 18 18"/>' : '<path class="visual-line visual-active" d="M160 48v64m-18-18 18 18 18-18"/>') +
       '<path class="visual-line" d="M68 130h184"/>';
+  } else if (protocol.endsWith('_door')) {
+    const door = protocol === 'driver_door' ? 'Driver door' : protocol === 'passenger_door' ? 'Passenger door' : 'Sliding door';
+    const open = !isBaseline && !isReturn;
+    caption = isBaseline || isReturn ? door + ' closed' : door + ' open';
+    art = '<path class="visual-line" d="M72 116h176V62l-26-24H98L72 62z"/><path class="visual-line" d="M111 39v77m97-77v77"/>' +
+      (open ? '<path class="visual-active" d="M111 42l-35 23v49h35z"/>' : '<path class="visual-active" d="M112 43h95v70h-95z" opacity=".55"/>') +
+      '<path class="visual-line" d="M62 130h196"/>';
+  } else if (protocol.includes('lock')) {
+    const locked = !isBaseline && !isReturn;
+    caption = protocol === 'lock_button' ? 'Press LOCK' : protocol === 'unlock_button' ? 'Press UNLOCK' : locked ? 'Doors locked' : 'Doors unlocked';
+    art = '<rect class="visual-line" x="100" y="68" width="120" height="70" rx="12"/>' +
+      (locked ? '<path class="visual-line visual-active" d="M125 68V51a35 35 0 0 1 70 0v17"/>' : '<path class="visual-line visual-active" d="M125 68V51a35 35 0 0 1 62-22"/>' ) +
+      '<circle class="visual-active" cx="160" cy="100" r="8"/>';
+  } else if (protocol.startsWith('infotainment_')) {
+    const direction = protocol.replace('infotainment_', '').toUpperCase();
+    caption = 'Infotainment · ' + direction;
+    const arrows = {
+      LEFT:'M105 80h110m-42-34-34 34 34 34',
+      RIGHT:'M105 80h110m-42-34 34 34-34 34',
+      UP:'M160 125V35m-34 34 34-34 34 34',
+      DOWN:'M160 35v90m-34-34 34 34 34-34',
+      OK:'M125 80h70m-35-35v70'
+    };
+    art = '<rect class="visual-line" x="90" y="28" width="140" height="104" rx="14"/><path class="visual-line visual-active" d="' + (arrows[direction] || arrows.OK) + '"/>';
+  } else if (protocol.startsWith('speed_limiter') || protocol.startsWith('cruise_')) {
+    caption = protocol.startsWith('speed_limiter') ? 'Speed limiter control' : 'Cruise control';
+    art = '<circle class="visual-line" cx="160" cy="83" r="54"/><path class="visual-line" d="M122 104a44 44 0 0 1 76 0"/><path class="visual-line visual-active" d="M160 83l29-28"/><circle class="visual-active" cx="160" cy="83" r="7"/><rect class="visual-line" x="132" y="119" width="56" height="20" rx="6"/>';
   } else if (protocol.startsWith('gear_')) {
     const gear = protocol === 'gear_reverse' ? 'R' : protocol.replace('gear_','');
     caption = isBaseline || isReturn ? 'Gearbox in neutral' : isObserve ? 'Hold ' + gear + ' gear' : 'Select ' + gear + ' gear';

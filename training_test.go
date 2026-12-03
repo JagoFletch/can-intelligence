@@ -35,45 +35,54 @@ func newTrainingTestDB(t *testing.T) *sql.DB {
 }
 
 func TestTrainingProtocolsHaveExplicitPhases(t *testing.T) {
-	for key, protocol := range trainingProtocols {
-		if protocol.Key != key {
-			t.Errorf("%s protocol key = %q", key, protocol.Key)
-		}
-		if len(protocol.Phases) < 3 {
-			t.Errorf("%s has %d phases, want at least 3", key, len(protocol.Phases))
-		}
-		seen := map[string]bool{}
-		for _, phase := range protocol.Phases {
-			if phase.Key == "" || phase.Label == "" || phase.Instruction == "" {
-				t.Errorf("%s contains incomplete phase: %+v", key, phase)
-			}
-			if seen[phase.Key] {
-				t.Errorf("%s contains duplicate phase key %q", key, phase.Key)
-			}
-			seen[phase.Key] = true
-		}
-	}
-	if got := len(trainingProtocols["hazards"].Phases); got != 9 {
-		t.Fatalf("hazard exercise has %d phases, want 9", got)
-	}
-	for key, protocol := range trainingProtocols {
-		if len(protocol.Phases) != 9 {
-			t.Errorf("%s has %d phases, want 9 for two repetitions", key, len(protocol.Phases))
-		}
-		for i, phase := range protocol.Phases {
-			if i%2 == 0 && (phase.Kind != "observe" || phase.DurationSeconds != 8) {
-				t.Errorf("%s phase %d should be an 8-second observation: %+v", key, i+1, phase)
-			}
-			if i%2 == 1 && (phase.Kind != "action" || phase.DurationSeconds != 0) {
-				t.Errorf("%s phase %d should wait for user confirmation: %+v", key, i+1, phase)
-			}
-		}
-	}
-	for _, key := range []string{"passenger_window_up", "passenger_window_down", "driver_window_up_short", "driver_window_down_short", "driver_window_up_long", "driver_window_down_long", "gear_1", "gear_2", "gear_3", "gear_4", "gear_5", "gear_6", "gear_reverse"} {
-		if _, ok := trainingProtocols[key]; !ok {
-			t.Errorf("missing training protocol %q", key)
-		}
-	}
+  for key, protocol := range trainingProtocols {
+    if protocol.Key != key { t.Errorf("%s protocol key = %q", key, protocol.Key) }
+    if len(protocol.Phases) != 9 && len(protocol.Phases) != 5 {
+      t.Errorf("%s has %d phases, want 9 for state changes or 5 for momentary buttons", key, len(protocol.Phases))
+    }
+    seen := map[string]bool{}
+    for _, phase := range protocol.Phases {
+      if phase.Key == "" || phase.Label == "" || phase.Instruction == "" { t.Errorf("%s contains incomplete phase: %+v", key, phase) }
+      if seen[phase.Key] { t.Errorf("%s contains duplicate phase key %q", key, phase.Key) }
+      seen[phase.Key] = true
+    }
+    if len(protocol.Phases) == 9 {
+      for i, phase := range protocol.Phases {
+        if i%2 == 0 && (phase.Kind != "observe" || phase.DurationSeconds != 8) {
+          t.Errorf("%s phase %d should be an 8-second observation: %+v", key, i+1, phase)
+        }
+        if i%2 == 1 && (phase.Kind != "action" || phase.DurationSeconds != 0) {
+          t.Errorf("%s phase %d should wait for user confirmation: %+v", key, i+1, phase)
+        }
+      }
+    } else {
+      for i, phase := range protocol.Phases {
+        if i%2 == 0 && (phase.Kind != "observe" || phase.DurationSeconds != 8) {
+          t.Errorf("%s phase %d should be an 8-second observation: %+v", key, i+1, phase)
+        }
+        if i%2 == 1 && (phase.Kind != "action" || phase.DurationSeconds != 0) {
+          t.Errorf("%s phase %d should wait for user confirmation: %+v", key, i+1, phase)
+        }
+      }
+    }
+  }
+  required := []string{
+    "passenger_window_up", "passenger_window_down", "driver_window_up_short", "driver_window_down_short",
+    "driver_window_up_long", "driver_window_down_long", "gear_1", "gear_2", "gear_3", "gear_4", "gear_5",
+    "gear_6", "gear_reverse", "driver_door", "passenger_door", "sliding_door", "front_doors_lock",
+    "all_doors_lock", "lock_button", "unlock_button", "infotainment_left", "infotainment_right",
+    "infotainment_up", "infotainment_down", "infotainment_ok", "speed_limiter", "speed_limiter_plus",
+    "speed_limiter_minus", "cruise_control", "cruise_set_plus", "cruise_set_minus", "cruise_resume", "cruise_cancel",
+  }
+  for _, key := range required {
+    if _, ok := trainingProtocols[key]; !ok { t.Errorf("missing training protocol %q", key) }
+  }
+  for _, key := range []string{"lock_button", "unlock_button", "infotainment_left", "infotainment_right", "infotainment_up", "infotainment_down", "infotainment_ok", "speed_limiter", "speed_limiter_plus", "speed_limiter_minus", "cruise_control", "cruise_set_plus", "cruise_set_minus", "cruise_resume", "cruise_cancel"} {
+    if got := len(trainingProtocols[key].Phases); got != 5 { t.Errorf("%s has %d phases, want 5", key, got) }
+  }
+  for _, key := range []string{"driver_door", "passenger_door", "sliding_door", "front_doors_lock", "all_doors_lock"} {
+    if got := len(trainingProtocols[key].Phases); got != 9 { t.Errorf("%s has %d phases, want 9", key, got) }
+  }
 }
 
 func TestTrainingSessionStoresPhaseBoundaries(t *testing.T) {

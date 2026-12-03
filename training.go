@@ -57,6 +57,34 @@ func gearTrainingProtocol(key,gear string) trainingProtocolDefinition {
 	returnNeutral:="With the clutch still fully depressed, return the lever to neutral. Never force the lever. Keep the engine OFF and handbrake applied."
 	return repeatedTrainingProtocol(key,"Select "+gear+" gear","Select "+gear+" twice, returning to neutral between repetitions.","Gearbox in neutral",baseline,"Select "+gear,selectGear,"Return to neutral",returnNeutral)
 }
+func doorTrainingProtocol(key, title, door string) trainingProtocolDefinition {
+  baseline := "With the vehicle stationary, handbrake firmly applied and engine OFF, make sure the " + door + " is fully closed. Keep the ignition OFF."
+  open := "Open the " + door + " fully and leave it open. Keep clear of the door's movement and do not touch other controls."
+  close := "Close the " + door + " fully and make sure it latches. Keep clear of the door's movement."
+  return repeatedTrainingProtocol(key, title, "Open and close the same door twice, recording each state separately.", "Door closed baseline", baseline, "Open " + door, open, "Close " + door, close)
+}
+
+func lockStateTrainingProtocol(key, title, scope string) trainingProtocolDefinition {
+  baseline := "Keep the vehicle stationary with the engine OFF. Keep the key/fob with you at all times and leave the driver's window open so you cannot lock yourself out. Confirm the " + scope + " are unlocked. Do not operate any other control."
+  lock := "Use the vehicle's normal central-locking control to lock the " + scope + ". Keep the key/fob with you and do not shut the driver's window."
+  unlock := "Use the normal unlock control to unlock the " + scope + ". Confirm the doors are unlocked before continuing."
+  return repeatedTrainingProtocol(key, title, "Record the locked and unlocked states twice. Keep the key/fob with you throughout.", "Unlocked baseline", baseline, "Lock " + scope, lock, "Unlock " + scope, unlock)
+}
+
+func momentaryButtonTrainingProtocol(key, title, control, instruction string) trainingProtocolDefinition {
+  baseline := "With the vehicle stationary, handbrake firmly applied, ignition at position II and engine OFF, leave the " + control + " released. Do not touch any other control during the observation."
+  press := instruction + " Press once, then release immediately. Do not hold the button."
+  observed := "Leave the " + control + " fully released and do not touch any other controls. Recording will continue for eight seconds."
+  phases := []trainingPhaseDefinition{
+    observationPhase(key+"_baseline", control+" released baseline", baseline),
+    actionPhase(key+"_press_1", "Press "+control+" · repetition 1", press),
+    observationPhase(key+"_observed_1", "After press · recording", observed),
+    actionPhase(key+"_press_2", "Press "+control+" · repetition 2", press),
+    observationPhase(key+"_observed_2", "After press · recording", observed),
+  }
+  return trainingProtocol(key, title, "Briefly press and release the control twice, with a separate eight-second recording after each press.", phases...)
+}
+
 var trainingProtocols=map[string]trainingProtocolDefinition{
 	"ignition":repeatedTrainingProtocol("ignition","Ignition state","Compare ignition OFF and position II over two separate repetitions.","Ignition OFF baseline","Ensure the ignition is fully OFF. Keep your hands away from all controls.","Turn ignition to position II","Turn the key to position II. Do not start the engine. Leave all other controls untouched.","Return ignition to OFF","Turn the key fully back to OFF. Leave all other controls untouched."),
 	"brake":repeatedTrainingProtocol("brake","Brake pedal","Press and release the brake pedal twice.","Brake released baseline","With ignition at position II and engine OFF, keep the brake pedal completely released.","Press brake pedal","Press the brake pedal firmly and hold it steady. Keep the vehicle stationary.","Release brake pedal","Release the brake pedal fully and leave it untouched."),
@@ -70,6 +98,27 @@ var trainingProtocols=map[string]trainingProtocolDefinition{
 	"driver_window_down_long":windowTrainingProtocol("driver_window_down_long","Driver window down · long press","driver","down","Hold the DOWN switch continuously for about two seconds, then release it. Observe whether the window continues after release.","partly open"),
 	"gear_1":gearTrainingProtocol("gear_1","1st gear"),"gear_2":gearTrainingProtocol("gear_2","2nd gear"),"gear_3":gearTrainingProtocol("gear_3","3rd gear"),
 	"gear_4":gearTrainingProtocol("gear_4","4th gear"),"gear_5":gearTrainingProtocol("gear_5","5th gear"),"gear_6":gearTrainingProtocol("gear_6","6th gear"),"gear_reverse":gearTrainingProtocol("gear_reverse","reverse gear"),
+
+  "driver_door": doorTrainingProtocol("driver_door", "Driver door open / closed", "driver door"),
+  "passenger_door": doorTrainingProtocol("passenger_door", "Passenger door open / closed", "passenger door"),
+  "sliding_door": doorTrainingProtocol("sliding_door", "Sliding door open / closed", "sliding door"),
+  "front_doors_lock": lockStateTrainingProtocol("front_doors_lock", "Front doors locked / unlocked", "front doors"),
+  "all_doors_lock": lockStateTrainingProtocol("all_doors_lock", "All doors locked / unlocked", "all doors"),
+  "lock_button": momentaryButtonTrainingProtocol("lock_button", "Door lock button", "dashboard LOCK button", "Press the dashboard LOCK button once."),
+  "unlock_button": momentaryButtonTrainingProtocol("unlock_button", "Door unlock button", "dashboard UNLOCK button", "Press the dashboard UNLOCK button once."),
+  "infotainment_left": momentaryButtonTrainingProtocol("infotainment_left", "Infotainment menu · left", "infotainment LEFT button", "Press the LEFT navigation button once."),
+  "infotainment_right": momentaryButtonTrainingProtocol("infotainment_right", "Infotainment menu · right", "infotainment RIGHT button", "Press the RIGHT navigation button once."),
+  "infotainment_up": momentaryButtonTrainingProtocol("infotainment_up", "Infotainment menu · up", "infotainment UP button", "Press the UP navigation button once."),
+  "infotainment_down": momentaryButtonTrainingProtocol("infotainment_down", "Infotainment menu · down", "infotainment DOWN button", "Press the DOWN navigation button once."),
+  "infotainment_ok": momentaryButtonTrainingProtocol("infotainment_ok", "Infotainment menu · OK", "infotainment OK button", "Press the OK navigation button once."),
+  "speed_limiter": momentaryButtonTrainingProtocol("speed_limiter", "Speed limiter button", "speed limiter / LIM button", "Press the LIM button once."),
+  "speed_limiter_plus": momentaryButtonTrainingProtocol("speed_limiter_plus", "Speed limiter · SET / +", "speed limiter SET / + button", "Press the SET / + button once."),
+  "speed_limiter_minus": momentaryButtonTrainingProtocol("speed_limiter_minus", "Speed limiter · SET / −", "speed limiter SET / − button", "Press the SET / − button once."),
+  "cruise_control": momentaryButtonTrainingProtocol("cruise_control", "Cruise control button", "cruise control ON / OFF button", "Press the cruise control ON / OFF button once."),
+  "cruise_set_plus": momentaryButtonTrainingProtocol("cruise_set_plus", "Cruise control · SET / +", "cruise SET / + button", "Press the cruise SET / + button once."),
+  "cruise_set_minus": momentaryButtonTrainingProtocol("cruise_set_minus", "Cruise control · SET / −", "cruise SET / − button", "Press the cruise SET / − button once."),
+  "cruise_resume": momentaryButtonTrainingProtocol("cruise_resume", "Cruise control · RES", "cruise RES button", "Press the RES button once."),
+  "cruise_cancel": momentaryButtonTrainingProtocol("cruise_cancel", "Cruise control · CANCEL", "cruise CANCEL button", "Press the CANCEL button once."),
 }
 
 type TrainingManager struct {
