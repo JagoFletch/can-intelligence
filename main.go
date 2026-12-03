@@ -2123,7 +2123,7 @@ async function refreshTraining() {
     setText('training-readiness', selectedCaptureMode !== 'VAN' ? 'VAN mode required' :
       !selectedCaptureAvailable ? 'CANable unavailable' :
       captureIsRunning && !active ? 'Stop current capture first' :
-      !vehicleBaselineRecorded ? 'Baseline required · start here' : 'VAN mode · receive-only');
+      !vehicleBaselineRecorded ? 'Baseline required · start here' : 'Baseline saved · VAN mode');
     const baselineAllowsStart = vehicleBaselineRecorded || protocolSelect.value === 'vehicle_baseline';
     $('training-start-button').disabled = !ready || !baselineAllowsStart || trainingRequestRunning || !!active;
     if (active && trainingSession.phase) {
