@@ -211,9 +211,11 @@ var trainingProtocols=map[string]trainingProtocolDefinition{
 }
 
 type TrainingManager struct {
-	db      *sql.DB
-	capture *CaptureManager
-	mu      sync.Mutex
+	db          *sql.DB
+	capture     *CaptureManager
+	mu          sync.Mutex
+	clockMu     sync.Mutex
+	phaseClocks map[int64]trainingPhaseClock
 }
 type trainingStartRequest struct {
 	Protocol string `json:"protocol"`
@@ -273,7 +275,7 @@ type trainingSessionStatus struct {
 }
 
 func NewTrainingManager(db *sql.DB, capture *CaptureManager) *TrainingManager {
-	return &TrainingManager{db: db, capture: capture}
+	return &TrainingManager{db: db, capture: capture, phaseClocks: make(map[int64]trainingPhaseClock)}
 }
 
 func createTrainingSession(db *sql.DB, protocol string, captureID int64) (int64, error) {
@@ -355,6 +357,12 @@ func requireTrainingPhaseElapsed(startedAt string, durationSeconds int, now time
 }
 
 func advanceTrainingPhase(db *sql.DB, sessionID int64) error {
+	return advanceTrainingPhaseWithCheck(db, sessionID, func(_ int, startedAt string, durationSeconds int) error {
+		return requireTrainingPhaseElapsed(startedAt, durationSeconds, time.Now())
+	})
+}
+
+func advanceTrainingPhaseWithCheck(db *sql.DB, sessionID int64, elapsedCheck func(int, string, int) error) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -385,7 +393,7 @@ func advanceTrainingPhase(db *sql.DB, sessionID int64) error {
 	if sequence >= len(definition.Phases) {
 		return rollback(fmt.Errorf("the final training phase is already active; finish the session instead"))
 	}
-	if err := requireTrainingPhaseElapsed(phaseStartedAt, definition.Phases[sequence-1].DurationSeconds, time.Now()); err != nil {
+	if err := elapsedCheck(sequence, phaseStartedAt, definition.Phases[sequence-1].DurationSeconds); err != nil {
 		return rollback(err)
 	}
 	var frameID int64
@@ -416,6 +424,12 @@ func advanceTrainingPhase(db *sql.DB, sessionID int64) error {
 }
 
 func finishTrainingSession(db *sql.DB, sessionID int64, finalStatus, reason string) error {
+	return finishTrainingSessionWithCheck(db, sessionID, finalStatus, reason, func(_ int, startedAt string, durationSeconds int) error {
+		return requireTrainingPhaseElapsed(startedAt, durationSeconds, time.Now())
+	})
+}
+
+func finishTrainingSessionWithCheck(db *sql.DB, sessionID int64, finalStatus, reason string, elapsedCheck func(int, string, int) error) error {
 	if finalStatus != "completed" && finalStatus != "aborted" && finalStatus != "failed" && finalStatus != "interrupted" {
 		return fmt.Errorf("invalid final training status %q", finalStatus)
 	}
@@ -461,7 +475,7 @@ func finishTrainingSession(db *sql.DB, sessionID int64, finalStatus, reason stri
 		if protocol == vehicleBaselineProtocolKey && sequence != len(definition.Phases) {
 			return rollback(fmt.Errorf("the vehicle baseline cannot be saved until every ignition state and transition has been recorded"))
 		}
-		if err := requireTrainingPhaseElapsed(phaseStartedAt, definition.Phases[sequence-1].DurationSeconds, time.Now()); err != nil {
+		if err := elapsedCheck(sequence, phaseStartedAt, definition.Phases[sequence-1].DurationSeconds); err != nil {
 			return rollback(err)
 		}
 	}
@@ -551,7 +565,7 @@ func (m *TrainingManager) Status() (*trainingSessionStatus, error) {
 			phase.Kind = definition.Phases[phase.Sequence-1].Kind
 			phase.DurationSeconds = definition.Phases[phase.Sequence-1].DurationSeconds
 			if started, parseErr := time.Parse(time.RFC3339Nano, phase.StartedAt); parseErr == nil {
-				remaining := time.Until(started.Add(time.Duration(phase.DurationSeconds) * time.Second))
+				remaining := m.phaseRemaining(result.ID, phase.Sequence, phase.DurationSeconds, started)
 				if remaining > 0 {
 					phase.RemainingMilliseconds = remaining.Milliseconds()
 					if phase.RemainingMilliseconds == 0 {
@@ -777,6 +791,7 @@ func (a *App) handleTrainingStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
+	a.training.setPhaseClock(sessionID, 1, time.Now())
 	status, err := a.training.Status()
 	if err != nil {
 		_ = a.capture.stopAndWait()
@@ -815,7 +830,7 @@ func (a *App) handleTrainingAdvance(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "The training capture is no longer running. Finish or abandon this session."})
 		return
 	}
-	if err := advanceTrainingPhase(a.db, request.SessionID); err != nil {
+	if err := a.training.advancePhase(request.SessionID); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
@@ -868,7 +883,7 @@ func (a *App) handleTrainingFinish(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": "The vehicle baseline must record every ignition state and transition before it can be completed. The recording is still running."})
 			return
 		}
-		if err := requireTrainingPhaseElapsed(phaseStartedAt, definition.Phases[sequence-1].DurationSeconds, time.Now()); err != nil {
+		if err := a.training.requirePhaseElapsed(request.SessionID, sequence, phaseStartedAt, definition.Phases[sequence-1].DurationSeconds); err != nil {
 			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 			return
 		}
@@ -894,7 +909,7 @@ func (a *App) handleTrainingFinish(w http.ResponseWriter, r *http.Request) {
 		finalStatus = "failed"
 		reason = captureStatus.Error
 	}
-	if err := finishTrainingSession(a.db, request.SessionID, finalStatus, reason); err != nil {
+	if err := a.training.finishSession(request.SessionID, finalStatus, reason); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}

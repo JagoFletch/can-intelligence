@@ -65,3 +65,11 @@ This file records operational rules and project-specific reminders for future as
 - A message seen in the baseline is contextual background evidence, not noise. No messages, payloads, candidates or raw frames are removed or suppressed. New payloads are differences only; they do not prove a control signal.
 - This is the first message-level comparison stage. Existing signal-candidate confidence and candidate calculations are not yet recalculated using baseline byte/bit distributions. That should be a later, separately tested stage; do not claim baseline-adjusted signal confidence until implemented.
 - The comparison is computed from saved phase boundaries and retained frames; it does not start a capture, change CAN configuration, or transmit CAN.
+
+
+## Monotonic guided-training timers
+
+- Live phase durations are measured with Go's process-local monotonic clock; UTC wall-clock timestamps remain in SQLite for audit and CAN-frame correlation.
+- The browser countdown is informational. Server-side advance and completion checks use the monotonic timer.
+- A process restart invalidates any in-memory phase timer. Running sessions are interrupted during startup recovery and must not resume from persisted wall-clock timestamps.
+- Do not attempt to reconstruct a monotonic timer from UTC timestamps after a restart.
