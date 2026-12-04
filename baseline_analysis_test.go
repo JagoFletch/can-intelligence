@@ -13,7 +13,7 @@ func TestBaselineReferenceStateMappingIsConservative(t *testing.T) {
 		{"driver_door", "driver_door_baseline", "position_0", true},
 		{"hazards", "hazards_action_repeat_1", "position_0", true},
 		{"driver_window_up_short", "driver_window_up_short_observed_repeat_1", "position_2", true},
-		{"gear_1", "gear_1_baseline", "position_0", true},
+		{"gear_1", "gear_1_baseline", "", false},
 		{"gear_1", "gear_1_observed_repeat_1", "position_2", true},
 		{"ignition", "ignition_position_1_transition", "transition", true},
 		{"ignition", "ignition_to_position_2", "", false},
