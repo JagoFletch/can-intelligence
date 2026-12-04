@@ -55,3 +55,13 @@ This file records operational rules and project-specific reminders for future as
 - The baseline records ignition position 0, position I settled, position II settled, the II-to-I transition/residual period, settled position I, and returned position 0. Keep the engine OFF and retain every raw frame.
 - Observation timers: 60 seconds at initial position 0, 60 seconds at position I, 90 seconds at position II, 30 seconds for II-to-I transition/residual, 60 seconds at settled position I, and 60 seconds at returned position 0. Key movements have a 5-second action countdown.
 - Only a non-empty, successfully completed baseline is persisted in `vehicle_baselines`; save its metadata atomically with completion. Aborted, interrupted, failed, or empty captures must not unlock other tests. Historical ignition exercises do not count as this mandatory baseline.
+
+## Baseline-aware comparison
+
+- `GET /api/analysis/baseline` builds an on-demand comparison report for every stored guided-training session, including historical sessions. The Guided Training page exposes this through **Compare all recorded tests**.
+- The first comparison layer is message-level: it compares CAN ID, standard/extended format and DLC; reports reference/test frame rates and payload counts; and counts exact payloads shared with or new relative to the matched baseline state.
+- Baseline position 0 combines the initial and returned settled phases; position I combines both settled phases; position II uses its settled phase; the II-to-I residual phase remains a separate transition reference.
+- A comparison is only made when the training session's network ID, interface and bitrate exactly match the saved baseline and the protocol/phase has a defensible ignition-state mapping. Unknown or ambiguous states (including clutch and central-locking phases, and the gear neutral baseline) are explicitly left unmatched.
+- A message seen in the baseline is contextual background evidence, not noise. No messages, payloads, candidates or raw frames are removed or suppressed. New payloads are differences only; they do not prove a control signal.
+- This is the first message-level comparison stage. Existing signal-candidate confidence and candidate calculations are not yet recalculated using baseline byte/bit distributions. That should be a later, separately tested stage; do not claim baseline-adjusted signal confidence until implemented.
+- The comparison is computed from saved phase boundaries and retained frames; it does not start a capture, change CAN configuration, or transmit CAN.
