@@ -1016,13 +1016,14 @@ body.training-open { overflow:hidden; }
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Ignition state</th>
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Phase</th>
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Samples</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Change rate</th>
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Baseline values</th>
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Test values</th>
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">New / shared</th>
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Supporting sessions</th>
             </tr></thead>
             <tbody id="signal-context-rows">
-              <tr><td colspan="10" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build baseline context.</td></tr>
+              <tr><td colspan="11" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build baseline context.</td></tr>
             </tbody>
           </table>
         </div>
@@ -1873,7 +1874,7 @@ async function refreshSignalContext() {
     const observations = data.observations || [];
     body.replaceChildren();
     if (observations.length === 0) {
-      showDatabaseTableMessage('signal-context-rows', 10,
+      showDatabaseTableMessage('signal-context-rows', 11,
         'No contextual observations yet. Run signal analysis after the baseline has been saved.');
       setText('signal-context-count', 'No context observations');
       return;
@@ -1887,6 +1888,7 @@ async function refreshSignalContext() {
       addDatabaseCell(row, item.reference_state);
       addDatabaseCell(row, item.phase_key);
       addDatabaseCell(row, Number(item.sample_count || 0).toLocaleString());
+      addDatabaseCell(row, (Number(item.change_rate || 0) * 100).toFixed(1) + '%');
       addDatabaseCell(row, Number(item.baseline_unique_values || 0).toLocaleString());
       addDatabaseCell(row, Number(item.test_unique_values || 0).toLocaleString());
       addDatabaseCell(row, item.context_type === 'training'
