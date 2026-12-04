@@ -1173,6 +1173,16 @@ body.training-open { overflow:hidden; }
         <div class="metric-note">Payload variants count distinct complete byte sequences for each CAN ID in that phase. This helps distinguish repeated traffic from changing payloads, but does not decode byte meanings or prove a signal's purpose. A missing ID on this HS-CAN capture does not rule out activity on MS-CAN.</div>
       </div>
     </div>
+    <div class="panel" style="margin-top:16px">
+      <div class="panel-head">
+        <strong>Vehicle baseline comparison</strong>
+        <button type="button" class="action-button" onclick="loadBaselineComparisons()">Compare all recorded tests</button>
+      </div>
+      <div class="panel-body">
+        <div id="baseline-comparison-status" class="metric-note">Compare previous and future training sessions against the saved ignition-state baseline.</div>
+        <div id="baseline-comparison-results"></div>
+      </div>
+    </div>
     <div class="section-title">How the evidence is stored</div>
     <div class="panel"><div class="panel-body">
       <div class="status-row"><span>User action</span><span>Stored as a confirmed label</span></div>
@@ -2003,6 +2013,122 @@ function renderTrainingResults(session) {
   }
 }
 
+
+async function loadBaselineComparisons() {
+  const status = $('baseline-comparison-status');
+  const results = $('baseline-comparison-results');
+  const button = document.querySelector('#training-session-details button[onclick="loadBaselineComparisons()"]');
+  if (button) button.disabled = true;
+  status.textContent = 'Comparing saved training phases with the vehicle baseline…';
+  results.replaceChildren();
+  try {
+    const response = await fetch('/api/analysis/baseline', {cache:'no-store'});
+    const report = await response.json();
+    if (!response.ok) throw new Error(report.error || 'Comparison failed');
+    if (!report.baseline) {
+      status.textContent = 'No saved vehicle baseline is available.';
+      return;
+    }
+    status.textContent = 'Baseline #' + report.baseline.id + ' · ' +
+      Number(report.baseline.frame_count || 0).toLocaleString() + ' frames · ' +
+      Number(report.baseline.distinct_can_ids || 0).toLocaleString() + ' CAN IDs. ' +
+      (report.sessions || []).length + ' training sessions examined.';
+    const note = document.createElement('p');
+    note.className = 'metric-note';
+    note.textContent = report.note || 'Baseline comparisons are observational only.';
+    results.appendChild(note);
+
+    const statusText = {
+      matched: 'Compared with ' ,
+      unknown_ignition_state: 'Not compared · ignition state unknown',
+      capture_mismatch: 'Not compared · capture settings differ',
+      reference_phase_unavailable: 'Not compared · baseline state unavailable',
+      no_test_frames: 'No frames recorded in this phase'
+    };
+    for (const session of report.sessions || []) {
+      const sessionDetails = document.createElement('details');
+      sessionDetails.style.marginTop = '10px';
+      const sessionSummary = document.createElement('summary');
+      sessionSummary.style.cursor = 'pointer';
+      sessionSummary.style.padding = '8px 0';
+      sessionSummary.style.fontWeight = '600';
+      sessionSummary.textContent = 'Session #' + session.id + ' · ' + session.protocol + ' · ' + session.status;
+      sessionDetails.appendChild(sessionSummary);
+
+      for (const phase of session.phases || []) {
+        const phaseDetails = document.createElement('details');
+        phaseDetails.style.margin = '6px 0 6px 12px';
+        const phaseSummary = document.createElement('summary');
+        phaseSummary.style.cursor = 'pointer';
+        phaseSummary.style.padding = '6px 0';
+        const stateText = phase.reference_state ? ' · ' + phase.reference_state.replaceAll('_', ' ') : '';
+        const explanation = phase.comparison_status === 'matched'
+          ? statusText.matched + stateText
+          : statusText[phase.comparison_status] || phase.comparison_status;
+        phaseSummary.textContent = phase.label + ' · ' + explanation;
+        phaseDetails.appendChild(phaseSummary);
+
+        if (phase.messages && phase.messages.length) {
+          const tableWrap = document.createElement('div');
+          tableWrap.style.overflowX = 'auto';
+          const table = document.createElement('table');
+          table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px';
+          const head = document.createElement('tr');
+          for (const label of ['CAN ID', 'Seen in test', 'Seen in baseline', 'Test frames/s', 'Baseline frames/s', 'Payloads shared / new']) {
+            const cell = document.createElement('th');
+            cell.style.cssText = 'padding:7px;border-bottom:1px solid var(--line)';
+            cell.textContent = label;
+            head.appendChild(cell);
+          }
+          const thead = document.createElement('thead');
+          thead.appendChild(head);
+          table.appendChild(thead);
+          const tbody = document.createElement('tbody');
+          for (const message of phase.messages) {
+            const row = document.createElement('tr');
+            const values = [
+              message.can_id + (message.format === 'Extended' ? ' · ext' : ''),
+              message.test_seen ? 'Yes · ' + Number(message.test_frames).toLocaleString() : 'No',
+              message.reference_seen ? 'Yes · ' + Number(message.reference_frames).toLocaleString() : 'No',
+              message.test_seen ? Number(message.test_frames_per_second).toFixed(1) : '—',
+              message.reference_seen ? Number(message.reference_frames_per_second).toFixed(1) : '—',
+              phase.comparison_status === 'matched'
+                ? Number(message.shared_payloads) + ' / ' + Number(message.new_payloads)
+                : 'Not compared'
+            ];
+            for (const value of values) {
+              const cell = document.createElement('td');
+              cell.style.cssText = 'padding:7px;border-bottom:1px solid #30434f66';
+              cell.textContent = String(value);
+              row.appendChild(cell);
+            }
+            tbody.appendChild(row);
+          }
+          table.appendChild(tbody);
+          tableWrap.appendChild(table);
+          phaseDetails.appendChild(tableWrap);
+        } else {
+          const empty = document.createElement('p');
+          empty.className = 'metric-note';
+          empty.textContent = 'No message-level comparison available for this phase.';
+          phaseDetails.appendChild(empty);
+        }
+        sessionDetails.appendChild(phaseDetails);
+      }
+      results.appendChild(sessionDetails);
+    }
+    if (!(report.sessions || []).length) {
+      const empty = document.createElement('p');
+      empty.className = 'metric-note';
+      empty.textContent = 'No previous training sessions are available to compare. Future sessions will appear here.';
+      results.appendChild(empty);
+    }
+  } catch (error) {
+    status.textContent = 'Baseline comparison unavailable: ' + error.message;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
 
 function renderTrainingVisual(protocol, phaseKey) {
   const key = String(phaseKey || '');
