@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestSignalValueExtractsSupportedFieldOrders(t *testing.T) {
 	cases := []struct {
@@ -58,5 +61,17 @@ func TestBaselineStateForPhaseKeyIsConservative(t *testing.T) {
 	}
 	if _, ok := baselineStateForPhaseKey("baseline_to_position_2"); ok {
 		t.Fatal("action phase must not be treated as a settled reference state")
+	}
+}
+
+func TestRawJSONFromSQLiteText(t *testing.T) {
+	stored := `{"1":12,"2":3}`
+	raw := rawJSONFromSQLiteText(stored)
+	var counts map[string]int
+	if err := json.Unmarshal(raw, &counts); err != nil {
+		t.Fatalf("stored SQLite JSON could not be decoded: %v", err)
+	}
+	if counts["1"] != 12 || counts["2"] != 3 {
+		t.Fatalf("unexpected decoded counts: %#v", counts)
 	}
 }
