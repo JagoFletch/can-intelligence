@@ -85,7 +85,7 @@ func baselineReferenceState(protocol, phaseKey string) (string, bool) {
 		return "position_0", true
 	case strings.HasPrefix(protocol, "gear_"):
 		if strings.HasSuffix(phaseKey, "_baseline") {
-			return "position_0", true
+			return "", false
 		}
 		return "position_2", true
 	default:
