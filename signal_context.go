@@ -239,6 +239,10 @@ type signalContextObservation struct {
 	ChangeRate float64 `json:"change_rate"`
 	ValueCounts json.RawMessage `json:"value_counts"`
 	SupportingSessions int64 `json:"supporting_sessions"`
+	BaselineUniqueValues int `json:"baseline_unique_values"`
+	TestUniqueValues int `json:"test_unique_values"`
+	NewValues int `json:"new_values"`
+	SharedValues int `json:"shared_values"`
 }
 
 func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
@@ -289,6 +293,38 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 	if err := rows.Err(); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot finish reading signal context: " + err.Error()})
 		return
+	}
+
+	// Build a union of values across the baseline's repeated phases for each
+	// candidate and ignition state, then compare each training phase against it.
+	type baselineKey struct { candidateID int64; state string }
+	baselineValues := make(map[baselineKey]map[string]struct{})
+	trainingValueSets := make([]map[string]struct{}, len(result))
+	for i, item := range result {
+		counts := make(map[string]int)
+		if err := json.Unmarshal(item.ValueCounts, &counts); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot decode stored signal value distribution"})
+			return
+		}
+		values := make(map[string]struct{}, len(counts))
+		for value := range counts { values[value] = struct{}{} }
+		trainingValueSets[i] = values
+		if item.ContextType == "baseline" {
+			key := baselineKey{candidateID: item.CandidateID, state: item.ReferenceState}
+			if baselineValues[key] == nil { baselineValues[key] = make(map[string]struct{}) }
+			for value := range values { baselineValues[key][value] = struct{}{} }
+		}
+	}
+	for i := range result {
+		item := &result[i]
+		key := baselineKey{candidateID: item.CandidateID, state: item.ReferenceState}
+		reference := baselineValues[key]
+		item.BaselineUniqueValues = len(reference)
+		if item.ContextType != "training" { continue }
+		item.TestUniqueValues = len(trainingValueSets[i])
+		for value := range trainingValueSets[i] {
+			if _, exists := reference[value]; exists { item.SharedValues++ } else { item.NewValues++ }
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"observations": result,
