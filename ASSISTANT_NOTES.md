@@ -82,3 +82,12 @@ This file records operational rules and project-specific reminders for future as
 - The capture's network record bitrate is descriptive/default metadata; the actual capture record and training-session bitrate are authoritative for the bitrate used.
 - Wall-clock `ended_at` metadata may be corrected to the final validated frame timestamp. Record recovery in the capture description and training-session error/audit text. Never edit or delete raw CAN frames.
 - Recovery must be an explicit POST for a specific session, reject active capture/training, run in one SQLite transaction, and never run automatically at startup.
+
+
+## Baseline-informed signal context (in development)
+
+- Schema version 8 adds `signal_context_observations`, separate from general signal candidates.
+- Context rows are intended to retain per-phase candidate statistics and value distributions for the saved ignition baseline and compatible completed guided-test phases.
+- The general candidate confidence remains unchanged; contextual differences are evidence only and must not infer a vehicle-function label.
+- Baseline observations are references, never filters. Do not remove or suppress raw frames, messages, or candidates.
+- Do not deploy schema-only or partially implemented contextual analysis as a completed feature. Complete analysis generation, comparison API, tests and UI before deployment.
