@@ -233,8 +233,8 @@ func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
 	).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 5 {
-		t.Fatalf("expected schema version 5, found %d", version)
+	if version != 8 {
+		t.Fatalf("expected schema version 8, found %d", version)
 	}
 
 	afterFirstRun := readFrameSnapshots(t, db)
@@ -556,5 +556,54 @@ func TestMigrationV5CreatesAnalysisSchema(t *testing.T) {
 	}
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
+	}
+}
+
+
+func TestMigrationV8CreatesSignalContextSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration-v8.db")
+	db, err := sql.Open("sqlite3", path+"?_foreign_keys=on&_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+
+	_, err = db.Exec(`
+		CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
+		CREATE TABLE signal_analysis_runs (id INTEGER PRIMARY KEY);
+		CREATE TABLE can_messages (id INTEGER PRIMARY KEY);
+		CREATE TABLE signal_candidates (id INTEGER PRIMARY KEY);
+		CREATE TABLE training_sessions (id INTEGER PRIMARY KEY);
+		CREATE TABLE training_phases (id INTEGER PRIMARY KEY);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateToV8(db); err != nil {
+		t.Fatalf("migration to version 8 failed: %v", err)
+	}
+	var version int
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 8 {
+		t.Fatalf("expected schema version 8, got %d", version)
+	}
+	for _, column := range []string{
+		"run_id", "candidate_id", "message_id", "context_type",
+		"source_phase_id", "training_session_id", "phase_key",
+		"reference_state", "sample_count", "unique_values",
+		"minimum_value", "maximum_value", "change_rate", "value_counts_json",
+	} {
+		var count int
+		if err := db.QueryRow(`
+			SELECT COUNT(*) FROM pragma_table_info('signal_context_observations') WHERE name = ?
+		`, column).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("signal_context_observations missing column %q", column)
+		}
 	}
 }

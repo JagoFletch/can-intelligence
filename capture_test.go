@@ -1,7 +1,11 @@
 package main
 
 import (
+	"context"
+	"os/exec"
+	"strings"
 	"testing"
+	"time"
 )
 
 func TestParseCandumpTimestamp(t *testing.T) {
@@ -157,5 +161,167 @@ func TestCaptureManagerHasActiveSession(t *testing.T) {
 
 	if manager.hasActiveSession() {
 		t.Fatal("capture manager should report no active session after finalisation")
+	}
+}
+
+func TestCaptureManagerStopAndWaitWaitsForFinalisation(t *testing.T) {
+	manager := NewCaptureManager(nil)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+
+	manager.mu.Lock()
+	manager.session = &captureSession{
+		ctx:    ctx,
+		cancel: cancel,
+		done:   done,
+	}
+	manager.mu.Unlock()
+
+	result := make(chan error, 1)
+	go func() {
+		result <- manager.stopAndWait()
+	}()
+
+	select {
+	case <-ctx.Done():
+	case <-time.After(time.Second):
+		t.Fatal("stopAndWait did not cancel the capture process")
+	}
+
+	select {
+	case err := <-result:
+		t.Fatalf("stopAndWait returned before capture finalisation: %v", err)
+	case <-time.After(20 * time.Millisecond):
+	}
+
+	close(done)
+
+	select {
+	case err := <-result:
+		if err != nil {
+			t.Fatalf("stopAndWait returned an error: %v", err)
+		}
+	case <-time.After(time.Second):
+		t.Fatal("stopAndWait did not return after capture finalisation")
+	}
+}
+
+func TestCaptureManagerStopAndWaitWithoutActiveSession(t *testing.T) {
+	manager := NewCaptureManager(nil)
+	if err := manager.stopAndWait(); err != nil {
+		t.Fatalf("stopAndWait without an active session returned an error: %v", err)
+	}
+}
+
+func TestCaptureStopsWhenDatabaseCannotSaveFrames(t *testing.T) {
+	db := newDatabaseHandlerTestDB(t)
+
+	_, err := db.Exec(`
+		INSERT INTO captures
+			(id, started_at, interface, mode, frame_count, network_id)
+		VALUES
+			(2, '2026-12-02T10:00:00Z', 'vcan0', 'virtual', 0, 1)
+	`)
+	if err != nil {
+		t.Fatalf("cannot insert capture fixture: %v", err)
+	}
+
+	_, err = db.Exec(`
+		CREATE TRIGGER reject_capture_frames
+		BEFORE INSERT ON can_frames
+		BEGIN
+			SELECT RAISE(ABORT, 'simulated storage failure');
+		END
+	`)
+	if err != nil {
+		t.Fatalf("cannot create storage-failure trigger: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+
+	cmd := exec.CommandContext(ctx, "sh", "-c",
+		"i=0; while [ \"$i\" -lt 5000 ]; do printf '(1730000000.123456) vcan0 123#11223344\\n'; i=$((i+1)); done")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("cannot open command output: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("cannot start frame source: %v", err)
+	}
+
+	manager := NewCaptureManager(db)
+	session := &captureSession{
+		id:            2,
+		networkID:     1,
+		interfaceName: "vcan0",
+		ctx:           ctx,
+		cancel:        cancel,
+		done:          make(chan struct{}),
+	}
+	manager.mu.Lock()
+	manager.session = session
+	manager.status = CaptureStatus{Running: true, CaptureID: 2, Interface: "vcan0"}
+	manager.mu.Unlock()
+
+	go manager.runCapture(session, cmd, stdout)
+
+	select {
+	case <-session.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("capture did not stop after the database rejected a frame batch")
+	}
+
+	status := manager.getStatus()
+	if status.Running {
+		t.Fatal("capture should no longer be running after a storage failure")
+	}
+	if !strings.Contains(status.Error, "simulated storage failure") {
+		t.Fatalf("capture error = %q, want simulated storage failure", status.Error)
+	}
+	if status.FramesSaved != 0 {
+		t.Fatalf("saved %d frames despite the database rejecting inserts", status.FramesSaved)
+	}
+
+	var frameCount int64
+	if err := db.QueryRow("SELECT frame_count FROM captures WHERE id = 2").Scan(&frameCount); err != nil {
+		t.Fatalf("cannot read final frame count: %v", err)
+	}
+	if frameCount != 0 {
+		t.Fatalf("capture frame_count = %d, want 0", frameCount)
+	}
+}
+
+func TestCaptureNeedsInterfaceShutdown(t *testing.T) {
+	tests := []struct {
+		name          string
+		interfaceName string
+		cancel        bool
+		captureFailed bool
+		want          bool
+	}{
+		{name: "normal physical stop", interfaceName: "can0", cancel: true, want: true},
+		{name: "unexpected physical exit", interfaceName: "can0", want: true},
+		{name: "physical storage failure", interfaceName: "can0", cancel: true, captureFailed: true, want: true},
+		{name: "physical scanner failure", interfaceName: "can0", cancel: true, captureFailed: true, want: true},
+		{name: "virtual capture failure", interfaceName: "vcan0", cancel: true, captureFailed: true, want: false},
+	}
+
+	for _, test := range tests {
+		t.Run(test.name, func(t *testing.T) {
+			ctx, cancel := context.WithCancel(context.Background())
+			defer cancel()
+			if test.cancel {
+				cancel()
+			}
+
+			session := &captureSession{
+				interfaceName: test.interfaceName,
+				ctx:           ctx,
+			}
+			if got := captureNeedsInterfaceShutdown(session, test.captureFailed); got != test.want {
+				t.Fatalf("captureNeedsInterfaceShutdown() = %v, want %v", got, test.want)
+			}
+		})
 	}
 }

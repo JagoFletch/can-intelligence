@@ -374,15 +374,15 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 
-	flush := func() {
+	flush := func() bool {
 		if len(batch) == 0 {
-			return
+			return true
 		}
 
 		tx, err := m.db.Begin()
 		if err != nil {
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
 		stmt, err := tx.Prepare(`
@@ -394,7 +394,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		if err != nil {
 			_ = tx.Rollback()
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
 		for _, frame := range batch {
@@ -420,7 +420,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				_ = stmt.Close()
 				_ = tx.Rollback()
 				m.setCaptureError(err)
-				return
+				return false
 			}
 			if err := updateMessageDiscovery(tx, session.networkID, frame); err != nil {
 				_ = stmt.Close()
@@ -429,7 +429,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 					"message discovery failed for CAN ID 0x%X: %w",
 					frame.canID, err,
 				))
-				return
+				return false
 			}
 
 		}
@@ -443,12 +443,12 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		); err != nil {
 			_ = tx.Rollback()
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
 		if err := tx.Commit(); err != nil {
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
 		m.mu.Lock()
@@ -456,15 +456,23 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		m.mu.Unlock()
 
 		batch = batch[:0]
+		return true
 	}
 
+	storageFailed := false
 	for lines != nil {
 		select {
 		case <-ticker.C:
-			flush()
+			if !storageFailed && !flush() {
+				storageFailed = true
+				session.cancel()
+			}
 		case line, ok := <-lines:
 			if !ok {
 				lines = nil
+				continue
+			}
+			if storageFailed {
 				continue
 			}
 			frame, err := parseCandumpLine(line, session.interfaceName)
@@ -477,22 +485,45 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			m.status.FramesReceived++
 			m.status.LastFrameAt = frame.timestamp
 			m.mu.Unlock()
-			if len(batch) >= 100 {
-				flush()
+			if len(batch) >= 100 && !flush() {
+				storageFailed = true
+				session.cancel()
 			}
 		}
 	}
+	captureFailed := storageFailed
 	if err := <-scanErrors; err != nil {
 		m.setCaptureError(err)
+		captureFailed = true
+		session.cancel()
 	}
 
-	flush()
+	if !storageFailed {
+		if !flush() {
+			storageFailed = true
+			captureFailed = true
+			session.cancel()
+		}
+	}
 	waitErr := cmd.Wait()
 
-	m.mu.Lock()
-	if waitErr != nil && session.ctx.Err() == nil && m.status.Error == "" {
-		m.status.Error = waitErr.Error()
+	if session.ctx.Err() == nil {
+		captureFailed = true
+		if waitErr != nil {
+			m.setCaptureError(fmt.Errorf("candump exited unexpectedly: %w", waitErr))
+		} else {
+			m.setCaptureError(fmt.Errorf("candump exited unexpectedly"))
+		}
 	}
+
+	if captureNeedsInterfaceShutdown(session, captureFailed) {
+		output, err := canCommand("link", "set", "can0", "down")
+		if err != nil {
+			m.setCaptureError(fmt.Errorf("capture failed and can0 could not be brought DOWN: %s (%w)", output, err))
+		}
+	}
+
+	m.mu.Lock()
 	m.status.Running = false
 	m.mu.Unlock()
 
@@ -513,6 +544,12 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	m.mu.Unlock()
 }
 
+// captureNeedsInterfaceShutdown ensures can0 is brought DOWN whenever its
+// capture process exits, including normal stops and unexpected termination.
+func captureNeedsInterfaceShutdown(session *captureSession, _ bool) bool {
+	return session != nil && session.interfaceName == "can0"
+}
+
 func (m *CaptureManager) setCaptureError(err error) {
 	if err == nil {
 		return
@@ -524,10 +561,7 @@ func (m *CaptureManager) setCaptureError(err error) {
 }
 
 func (m *CaptureManager) stop() error {
-	m.mu.Lock()
-	session := m.session
-	m.mu.Unlock()
-
+	session := m.activeCaptureSession()
 	if session == nil {
 		return fmt.Errorf("no capture is running")
 	}
@@ -540,6 +574,26 @@ func (m *CaptureManager) stop() error {
 	case <-time.After(5 * time.Second):
 		return fmt.Errorf("capture process did not stop within five seconds")
 	}
+}
+
+// stopAndWait is used during application shutdown. Unlike the HTTP stop
+// handler, shutdown must not proceed while the capture goroutine is still
+// draining candump output or finalising its database transaction.
+func (m *CaptureManager) stopAndWait() error {
+	session := m.activeCaptureSession()
+	if session == nil {
+		return nil
+	}
+
+	session.cancel()
+	<-session.done
+	return nil
+}
+
+func (m *CaptureManager) activeCaptureSession() *captureSession {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.session
 }
 
 func (m *CaptureManager) handleCaptureStatus(w http.ResponseWriter, r *http.Request) {

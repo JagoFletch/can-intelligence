@@ -1,0 +1,102 @@
+# Assistant Working Notes
+
+This file records operational rules and project-specific reminders for future assistant sessions. Keep it concise, factual, and updated when a new recurring issue or user instruction is established.
+
+## SSH session safety
+
+- **Never include `exit`, `logout`, or another shell-terminating command in a command block intended to be pasted into the user's interactive SSH session.**
+- In particular, do not use `exit 1` for a failed preflight check. It terminates the remote login shell and closes the SSH connection. This happened during the 2026-12-03 deployment preflight: the Pi was on commit `fca1d307e60d989de0af83e02327122b429fbfba`, not the expected `708cf32372447bfdde4c726b7fdba6e2dace3b8e`; the explicit `exit 1` caused the session to close.
+- Avoid `set -e` (and `set -euo pipefail`) in interactive SSH paste-blocks: an unexpected non-zero command can terminate the shell/session. Prefer explicit `if ...; then ...; else ...; fi` checks, print a clear STOP message, and skip subsequent operations without exiting the shell.
+- Do not use `exec`, `logout`, or shell replacement/termination tricks in interactive SSH instructions.
+- Make preflight and deployment blocks safe to paste into the existing SSH session. On a failed check, report the failure and leave the prompt/session open.
+- If a multi-step operation must stop after a failed check, structure it inside an `if`/conditional block rather than terminating the user's shell.
+- Never imply that an SSH connection will remain open after a command that intentionally reboots, powers off, or restarts networking; avoid such operations unless explicitly required and agreed.
+
+## Repository and project boundaries
+
+- Work only in `JagoFletch/can-intelligence` for this project.
+- Never inspect, fetch, push to, or otherwise access `JagoFletch/transit-can-data`; the user explicitly prohibited access.
+- Do not upload raw CAN data.
+- All code changes must be committed and pushed before asking the user to deploy.
+- Inspect committed/pushed GitHub source rather than asking the user to paste source code.
+- Do not start physical CAN capture or Guided Training unless the user explicitly authorises it.
+- Never transmit CAN; the application is receive-only.
+
+## Pi operating procedure
+
+- Pi application directory: `/opt/can-intelligence`.
+- Service: `can-intelligence`; HTTP port 8090; health endpoint `/api/health`.
+- Database: `/var/lib/can-intelligence/can-intelligence.db`.
+- For all deployment instructions, verify the branch, local commit, upstream commit, and clean worktree without terminating the SSH shell.
+- Do not assume the Pi checkout is already at the latest pushed commit. It may be behind GitHub; report the exact mismatch and provide a safe fast-forward update procedure.
+- Back up the currently installed executable before replacing it. Verify the installed executable's embedded Git revision after deployment.
+- A service restart may briefly interrupt the web UI. Do not combine deployment with starting capture or Guided Training.
+
+## User's command preferences
+
+- Use one-shot, clearly labelled command blocks and inspect before changing anything.
+- Keep commands conservative and explain what they will do.
+- Never ask the user to test while driving. Training tests must be stationary with the handbrake firmly applied and engine off unless the specific exercise explicitly requires ignition II.
+
+
+## Guided Training redesign (2026-12-03)
+
+- Keep each action prompt to one physical control action. Action countdowns are 5 seconds; observation windows remain 8 seconds.
+- Keep the active training screen concise: one current instruction, a clear action/recording label, and the countdown. Avoid paragraphs during an exercise.
+- Ignition protocol records position 0 baseline, position I settled, position II settled, the II-to-I transition/residual window, settled position I, and a final return to position 0.
+- Baseline recordings retain all background CAN traffic. They are reference conditions, not noise filters; analysis must distinguish background, state-specific and transition/residual activity later.
+- Provide a dedicated clutch released/depressed/released exercise. Gear-selection exercises must remain unavailable in the UI and rejected by the backend until the clutch pedal's CAN state has been independently identified and verified by the analysis system. Completing the clutch exercise alone is not proof of identification; do not infer or manually bypass this prerequisite.
+- Do not start capture or training during code changes or deployment. User must explicitly authorise any vehicle test.
+
+
+## Mandatory vehicle baseline
+
+- A dedicated `vehicle_baseline` guided test must be completed and saved before any other guided test can start. Enforce this in both the HTTP handler and `createTrainingSession`; UI disabling alone is not sufficient.
+- The baseline records ignition position 0, position I settled, position II settled, the II-to-I transition/residual period, settled position I, and returned position 0. Keep the engine OFF and retain every raw frame.
+- Observation timers: 60 seconds at initial position 0, 60 seconds at position I, 90 seconds at position II, 30 seconds for II-to-I transition/residual, 60 seconds at settled position I, and 60 seconds at returned position 0. Key movements have a 5-second action countdown.
+- Only a non-empty, successfully completed baseline is persisted in `vehicle_baselines`; save its metadata atomically with completion. Aborted, interrupted, failed, or empty captures must not unlock other tests. Historical ignition exercises do not count as this mandatory baseline.
+
+## Baseline-aware comparison
+
+- `GET /api/analysis/baseline` builds an on-demand comparison report for every stored guided-training session, including historical sessions. The Guided Training page exposes this through **Compare all recorded tests**.
+- The first comparison layer is message-level: it compares CAN ID, standard/extended format and DLC; reports reference/test frame rates and payload counts; and counts exact payloads shared with or new relative to the matched baseline state.
+- Baseline position 0 combines the initial and returned settled phases; position I combines both settled phases; position II uses its settled phase; the II-to-I residual phase remains a separate transition reference.
+- A comparison is only made when the training session's network ID, interface and bitrate exactly match the saved baseline and the protocol/phase has a defensible ignition-state mapping. Unknown or ambiguous states (including clutch and central-locking phases, and the gear neutral baseline) are explicitly left unmatched.
+- A message seen in the baseline is contextual background evidence, not noise. No messages, payloads, candidates or raw frames are removed or suppressed. New payloads are differences only; they do not prove a control signal.
+- This is the first message-level comparison stage. Existing signal-candidate confidence and candidate calculations are not yet recalculated using baseline byte/bit distributions. That should be a later, separately tested stage; do not claim baseline-adjusted signal confidence until implemented.
+- The comparison is computed from saved phase boundaries and retained frames; it does not start a capture, change CAN configuration, or transmit CAN.
+
+
+## Monotonic guided-training timers
+
+- Live phase durations are measured with Go's process-local monotonic clock; UTC wall-clock timestamps remain in SQLite for audit and CAN-frame correlation.
+- The browser countdown is informational. Server-side advance and completion checks use the monotonic timer.
+- A process restart invalidates any in-memory phase timer. Running sessions are interrupted during startup recovery and must not resume from persisted wall-clock timestamps.
+- Do not attempt to reconstruct a monotonic timer from UTC timestamps after a restart.
+
+
+## Validated interrupted baseline recovery
+
+- A narrowly scoped recovery operation may promote an interrupted `vehicle_baseline` session only when all ten expected phases and their retained CAN frame ranges independently satisfy the protocol durations.
+- Validate the entire capture's frame timestamps in ID order, capture/frame counts, no CAN error or remote frames, phase boundaries, receive-only `can0` metadata, matching session/capture bitrate, and the expected application-restart interruption markers.
+- The capture's network record bitrate is descriptive/default metadata; the actual capture record and training-session bitrate are authoritative for the bitrate used.
+- Wall-clock `ended_at` metadata may be corrected to the final validated frame timestamp. Record recovery in the capture description and training-session error/audit text. Never edit or delete raw CAN frames.
+- Recovery must be an explicit POST for a specific session, reject active capture/training, run in one SQLite transaction, and never run automatically at startup.
+
+
+## Baseline-informed signal context (in development)
+
+- Schema version 8 adds `signal_context_observations`, separate from general signal candidates.
+- Context rows are intended to retain per-phase candidate statistics and value distributions for the saved ignition baseline and compatible completed guided-test phases.
+- The general candidate confidence remains unchanged; contextual differences are evidence only and must not infer a vehicle-function label.
+- Baseline observations are references, never filters. Do not remove or suppress raw frames, messages, or candidates.
+- Do not deploy schema-only or partially implemented contextual analysis as a completed feature. Complete analysis generation, comparison API, tests and UI before deployment.
+
+
+## Signal context generation and API
+
+- Signal analysis now stores per-candidate context observations for the six settled/transition ignition baseline phases and for completed guided-test phases whose ignition-state mapping is known and whose network, interface and bitrate match the saved baseline.
+- Context observations include sample count, unique values, range, change rate and a value-frequency distribution. The distribution is descriptive and preserves context-specific variation.
+- `GET /api/analysis/signal-context` returns the latest run's context observations, including distinct supporting training-session count. It is a data API; do not claim the browser UI presents these results until a UI view is implemented.
+- Context observations are generated only when a signal-analysis run processes messages. Existing runs are not retroactively populated; rerun signal analysis after deployment to create them.
+- Context is separate from general candidate confidence. No automatic vehicle-function labels or confidence inflation.

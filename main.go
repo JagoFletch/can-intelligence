@@ -10,8 +10,10 @@ import (
 	"net/url"
 	"os"
 	"os/exec"
+	"os/signal"
 	"strconv"
 	"strings"
+	"syscall"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -26,6 +28,7 @@ type App struct {
 	db       *sql.DB
 	capture  *CaptureManager
 	analysis *SignalAnalysisManager
+	training *TrainingManager
 }
 
 type Status struct {
@@ -70,6 +73,12 @@ func main() {
 	if err := initialiseDatabase(db); err != nil {
 		log.Fatalf("Cannot initialise database: %v", err)
 	}
+	if err := recoverInterruptedCaptures(db); err != nil {
+		log.Fatalf("Cannot recover interrupted capture sessions: %v", err)
+	}
+	if err := recoverInterruptedTrainingSessions(db); err != nil {
+		log.Fatalf("Cannot recover interrupted guided training sessions: %v", err)
+	}
 
 	readerURL := url.URL{Scheme: "file", Path: dbPath}
 	readerDSN := readerURL.String() + "?mode=ro&_busy_timeout=5000&_query_only=1"
@@ -88,7 +97,8 @@ func main() {
 	if err := analysisManager.Resume(); err != nil {
 		log.Fatalf("Cannot resume interrupted signal analysis: %v", err)
 	}
-	app := &App{db: db, capture: captureManager, analysis: analysisManager}
+	trainingManager := NewTrainingManager(db, captureManager)
+	app := &App{db: db, capture: captureManager, analysis: analysisManager, training: trainingManager}
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", app.handleHome)
@@ -99,9 +109,9 @@ func main() {
 	mux.HandleFunc("/api/can/start", app.handleCANStart)
 	mux.HandleFunc("/api/can/stop", app.handleCANStop)
 	mux.HandleFunc("/api/can/bitrate-sweep", app.handleBitrateSweep)
+	mux.HandleFunc("/api/session/start", app.handleSessionStart)
+	mux.HandleFunc("/api/session/stop", app.handleSessionStop)
 	mux.HandleFunc("/api/capture/status", app.capture.handleCaptureStatus)
-	mux.HandleFunc("/api/capture/start", app.capture.handleCaptureStart)
-	mux.HandleFunc("/api/capture/stop", app.capture.handleCaptureStop)
 	mux.HandleFunc("/api/capture/frames", app.capture.handleRecentFrames)
 	mux.HandleFunc("/api/database/summary", app.handleDatabaseSummary)
 	mux.HandleFunc("/api/database/captures", app.handleDatabaseCaptures)
@@ -110,6 +120,14 @@ func main() {
 	mux.HandleFunc("/api/analysis/start", app.handleAnalysisStart)
 	mux.HandleFunc("/api/analysis/status", app.handleAnalysisStatus)
 	mux.HandleFunc("/api/discoveries/candidates", app.handleSignalCandidates)
+	mux.HandleFunc("/api/analysis/signal-context", app.handleSignalContext)
+	mux.HandleFunc("/api/analysis/baseline", app.handleBaselineAnalysis)
+	mux.HandleFunc("/api/training/protocol", app.handleTrainingProtocol)
+	mux.HandleFunc("/api/training/status", app.handleTrainingStatus)
+	mux.HandleFunc("/api/training/start", app.handleTrainingStart)
+	mux.HandleFunc("/api/training/advance", app.handleTrainingAdvance)
+	mux.HandleFunc("/api/training/finish", app.handleTrainingFinish)
+	mux.HandleFunc("/api/training/baseline/recover", app.handleTrainingBaselineRecovery)
 
 	server := &http.Server{
 		Addr:              listenAddress,
@@ -121,8 +139,47 @@ func main() {
 	log.Printf("Database: %s", dbPath)
 	log.Printf("Web interface: http://0.0.0.0:8090")
 
-	if err := server.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-		log.Fatalf("Web server failed: %v", err)
+	serverErrors := make(chan error, 1)
+	go func() {
+		serverErrors <- server.ListenAndServe()
+	}()
+
+	shutdown := func(reason string) {
+		log.Printf("Shutting down CAN Intelligence: %s", reason)
+
+		shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cancel()
+
+		if err := server.Shutdown(shutdownContext); err != nil {
+			log.Printf("HTTP server shutdown did not complete cleanly: %v", err)
+			_ = server.Close()
+		}
+
+		if captureManager.hasActiveSession() {
+			captureStatus := captureManager.getStatus()
+			if err := captureManager.stopAndWait(); err != nil {
+				log.Printf("Could not confirm capture finalisation; leaving %s untouched: %v", captureStatus.Interface, err)
+			} else if captureStatus.Interface == "can0" {
+				output, err := canCommand("link", "set", "can0", "down")
+				if err != nil {
+					log.Printf("Could not bring can0 DOWN during shutdown: %s (%v)", output, err)
+				}
+			}
+		}
+	}
+
+	signals := make(chan os.Signal, 1)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	defer signal.Stop(signals)
+
+	select {
+	case received := <-signals:
+		shutdown(received.String())
+	case err := <-serverErrors:
+		if err != nil && err != http.ErrServerClosed {
+			shutdown("HTTP server failure")
+			log.Fatalf("Web server failed: %v", err)
+		}
 	}
 }
 
@@ -240,7 +297,29 @@ func initialiseDatabase(db *sql.DB) error {
 	if err != nil {
 		return err
 	}
-	return applyMigrations(db)
+	if err := applyMigrations(db); err != nil {
+		return err
+	}
+	_, err = db.Exec(`
+		CREATE TABLE IF NOT EXISTS vehicle_baselines (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			training_session_id INTEGER NOT NULL UNIQUE,
+			capture_id INTEGER NOT NULL,
+			network_id INTEGER NOT NULL,
+			interface TEXT NOT NULL,
+			bitrate INTEGER NOT NULL,
+			started_at TEXT NOT NULL,
+			completed_at TEXT NOT NULL,
+			frame_count INTEGER NOT NULL CHECK(frame_count > 0),
+			distinct_can_ids INTEGER NOT NULL CHECK(distinct_can_ids > 0),
+			FOREIGN KEY(training_session_id) REFERENCES training_sessions(id),
+			FOREIGN KEY(capture_id) REFERENCES captures(id),
+			FOREIGN KEY(network_id) REFERENCES networks(id)
+		);
+		CREATE INDEX IF NOT EXISTS idx_vehicle_baselines_completed
+		ON vehicle_baselines(completed_at DESC);
+	`)
+	return err
 }
 
 func (a *App) handleHome(w http.ResponseWriter, r *http.Request) {
@@ -523,6 +602,93 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   }
 }
 
+
+/* Focused, full-screen guided-training prompt */
+#training-overlay {
+  position:fixed; inset:0; z-index:1000;
+  display:grid; place-items:center;
+  padding:clamp(10px,3vw,28px);
+  background:rgba(5,12,17,.96);
+}
+#training-overlay[hidden] { display:none; }
+#training-overlay-content { width:min(760px,100%); max-height:100%; }
+#training-active-panel {
+  display:block;
+  width:100%; max-height:calc(100dvh - 32px); overflow:auto;
+  margin:0; padding:clamp(20px,5vw,42px);
+  border:1px solid #49616d; border-radius:18px;
+  background:#172630; box-shadow:0 20px 80px #0009;
+}
+#training-active-panel[hidden] { display:none; }
+#training-progress {
+  font-size:clamp(16px,2.5vw,20px); font-weight:750;
+  letter-spacing:.04em; color:var(--accent);
+}
+#training-session-label { font-size:14px; }
+#training-active-panel h3 {
+  font-size:clamp(27px,5vw,38px)!important;
+  line-height:1.15; margin:clamp(22px,5vh,42px) 0 18px!important;
+}
+#training-phase-instruction {
+  font-size:clamp(21px,4vw,29px)!important;
+  line-height:1.4!important; font-weight:550;
+  margin:0 0 24px;
+}
+#training-phase-started {
+  font-size:clamp(15px,2.8vw,19px);
+  line-height:1.4; font-weight:700; color:var(--blue);
+}
+#training-countdown {
+  min-height:1.25em; text-align:center;
+  font-size:clamp(64px,15vw,112px)!important;
+  line-height:1.1; font-weight:800!important;
+  letter-spacing:-.04em; color:var(--accent);
+  margin:22px 0!important;
+}
+#training-active-panel .control-grid {
+  display:grid; grid-template-columns:1fr; gap:12px; margin-top:24px;
+}
+#training-next-button {
+  min-height:72px; padding:18px;
+  font-size:clamp(19px,3.5vw,24px); font-weight:800;
+  border-radius:13px;
+}
+#training-abort-button {
+  min-height:48px; font-size:15px;
+  background:transparent; border-color:#53616a;
+}
+#training-active-panel .control-message {
+  font-size:16px; line-height:1.45; margin-top:18px;
+}
+body.training-open { overflow:hidden; }
+@media(max-width:600px) {
+  #training-overlay { padding:0; }
+  #training-overlay-content { height:100%; max-height:100%; }
+  #training-active-panel {
+    min-height:100%; max-height:100%; border:0;
+    border-radius:0; padding:calc(22px + env(safe-area-inset-top)) 22px
+      calc(22px + env(safe-area-inset-bottom));
+    display:flex; flex-direction:column; justify-content:center;
+  }
+  #training-active-panel .control-grid { margin-top:auto; padding-top:24px; }
+}
+
+
+#training-phase-visual {
+  width:min(100%,340px); height:clamp(132px,24vh,190px);
+  margin:8px auto 18px; display:grid; place-items:center;
+  border:1px solid #3b5663; border-radius:14px;
+  background:linear-gradient(145deg,#203642,#14232c);
+  overflow:hidden;
+}
+#training-phase-visual svg { width:100%; height:100%; max-height:180px; }
+#training-phase-visual .visual-caption { fill:#d9e8eb; font:700 13px system-ui,sans-serif; }
+#training-phase-visual .visual-line { fill:none; stroke:#b8cbd1; stroke-width:4; stroke-linecap:round; stroke-linejoin:round; }
+#training-phase-visual .visual-active { fill:#65d6bd; stroke:#65d6bd; }
+@media(max-width:600px) {
+  #training-phase-visual { width:min(100%,300px); height:clamp(125px,20vh,165px); margin:0 auto 16px; }
+}
+
 </style>
 </head>
 <body>
@@ -539,6 +705,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   <button data-view="monitor">Live monitor</button>
   <button data-view="database">Database</button>
   <button data-view="discoveries">Discoveries</button>
+  <button data-view="training">Guided training</button>
   <button data-view="hardware">Hardware</button>
 </nav>
 </div>
@@ -572,12 +739,12 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   <section id="monitor" hidden>
     <div class="eyebrow">OBSERVATION</div>
     <h2>Live CAN monitor</h2>
-    <p class="intro">Capture and inspect frames from the source selected by the HOME/VAN switch.</p>
+    <p class="intro">Start one complete recording session from the source selected by the HOME/VAN switch.</p>
 
     <div class="notice">
       <strong id="monitor-mode-title">Checking selected capture mode</strong><br>
       The selected capture source is determined by the physical HOME/VAN switch.
-      Physical CAN configuration is managed separately in Hardware.
+      Starting a session prepares CAN automatically in verified listen-only mode.
       No CAN messages are transmitted by the capture application.
     </div>
 
@@ -614,13 +781,13 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
           <button type="button" class="action-button primary"
             id="capture-start-button"
             onclick="startCapture()">
-            Start capture
+            Start session
           </button>
           <button type="button" class="action-button danger"
             id="capture-stop-button"
             onclick="stopCapture()"
             disabled>
-            Stop capture
+            Stop session
           </button>
           <button type="button" class="action-button"
             id="capture-pause-button"
@@ -832,6 +999,37 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       </div>
     </div>
 
+    <div class="section-title">Baseline-informed signal context</div>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Signal behaviour by ignition state and test phase</strong>
+        <span class="metric-note" id="signal-context-count">Awaiting analysis</span>
+      </div>
+      <div class="panel-body">
+        <p class="metric-note">Each candidate is measured separately in the saved ignition baseline and in compatible completed test phases. New values are differences from the matching baseline state, not proof of a control signal. Supporting sessions count independent completed training sessions.</p>
+        <div style="overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
+            <thead><tr>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">CAN ID</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Field</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Observation</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Ignition state</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Phase</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Samples</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Change rate</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Baseline values</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Test values</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">New / shared</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Supporting sessions</th>
+            </tr></thead>
+            <tbody id="signal-context-rows">
+              <tr><td colspan="11" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build baseline context.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <div class="section-title">Discovered message catalogue</div>
     <div class="panel">
       <div class="panel-head">
@@ -873,6 +1071,161 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
       </div>
     </div>
   </section>
+
+  <section id="training" hidden>
+    <div class="eyebrow">CONTROLLED OBSERVATIONS</div>
+    <h2>Guided vehicle training</h2>
+    <p class="intro">Record controlled, user-confirmed changes in vehicle state and compare the CAN traffic before, during and after each action.</p>
+    <div class="notice">
+      <strong>Safety requirements</strong><br>
+      Vehicle stationary on level ground, handbrake firmly applied and engine OFF throughout. Follow each exercise's specific instructions; for gear selection, fully depress the clutch and never force the lever. Keep all window openings clear. Never perform these tests while driving. The system only listens to CAN and never transmits messages.
+    </div>
+    <div class="panel">
+      <div class="panel-head"><strong>Training exercise</strong><span class="metric-note" id="training-readiness">Checking VAN mode…</span></div>
+      <div class="panel-body">
+        <div id="training-start-panel">
+          <p class="metric-note"><strong>Timing:</strong> One action per step. Actions have a 5-second countdown; each recording shows its own timer. The vehicle baseline takes about 6 minutes 20 seconds.</p>
+          <label for="training-protocol-select" class="metric-label">Choose an exercise</label>
+          <select id="training-protocol-select" style="display:block;width:100%;margin-top:7px;padding:12px;background:var(--panel2);color:var(--text);border:1px solid var(--line);border-radius:8px;font:inherit">
+            <option value="vehicle_baseline">Vehicle background baseline · required first</option>
+            <optgroup label="Ignition and pedals">
+              <option value="ignition">Ignition positions 0 / I / II and return transition</option>
+              <option value="clutch">Clutch pedal released / depressed / released</option>
+              <option value="brake">Brake pedal released / pressed / released</option>
+              <option value="accelerator">Accelerator released / pressed / released</option>
+            </optgroup>
+            <optgroup label="Lighting">
+              <option value="hazards">Hazards ON / automatic flashing / OFF</option>
+            </optgroup>
+            <optgroup label="Passenger window">
+              <option value="passenger_window_up">Passenger window up</option>
+              <option value="passenger_window_down">Passenger window down</option>
+            </optgroup>
+            <optgroup label="Driver window · short press">
+              <option value="driver_window_up_short">Driver window up · short press</option>
+              <option value="driver_window_down_short">Driver window down · short press</option>
+            </optgroup>
+            <optgroup label="Driver window · long press">
+              <option value="driver_window_up_long">Driver window up · long press</option>
+              <option value="driver_window_down_long">Driver window down · long press</option>
+            </optgroup>
+            <optgroup label="Six-speed manual gearbox · locked until clutch signal is verified">
+              <option value="gear_1" disabled>1st gear · locked</option>
+              <option value="gear_2" disabled>2nd gear · locked</option>
+              <option value="gear_3" disabled>3rd gear · locked</option>
+              <option value="gear_4" disabled>4th gear · locked</option>
+              <option value="gear_5" disabled>5th gear · locked</option>
+              <option value="gear_6" disabled>6th gear · locked</option>
+              <option value="gear_reverse" disabled>Reverse gear · locked</option>
+            </optgroup>
+            <optgroup label="Doors">
+              <option value="driver_door">Driver door · open / closed</option>
+              <option value="passenger_door">Passenger door · open / closed</option>
+              <option value="sliding_door">Sliding door · open / closed</option>
+            </optgroup>
+            <optgroup label="Central locking">
+              <option value="front_doors_lock">Front doors · locked / unlocked</option>
+              <option value="all_doors_lock">All doors · locked / unlocked</option>
+              <option value="lock_button">Dashboard LOCK button pressed</option>
+              <option value="unlock_button">Dashboard UNLOCK button pressed</option>
+            </optgroup>
+            <optgroup label="Infotainment menu buttons">
+              <option value="infotainment_left">LEFT</option>
+              <option value="infotainment_right">RIGHT</option>
+              <option value="infotainment_up">UP</option>
+              <option value="infotainment_down">DOWN</option>
+              <option value="infotainment_ok">OK</option>
+            </optgroup>
+            <optgroup label="Steering-wheel controls · speed limiter">
+              <option value="speed_limiter">LIM / speed limiter</option>
+              <option value="speed_limiter_plus">SET / +</option>
+              <option value="speed_limiter_minus">SET / −</option>
+            </optgroup>
+            <optgroup label="Steering-wheel controls · cruise control">
+              <option value="cruise_control">Cruise control ON / OFF</option>
+              <option value="cruise_set_plus">SET / +</option>
+              <option value="cruise_set_minus">SET / −</option>
+              <option value="cruise_resume">RES</option>
+              <option value="cruise_cancel">CANCEL</option>
+            </optgroup>
+          </select>
+          <details style="margin-top:12px"><summary class="metric-note" style="cursor:pointer">Exercise overview and safety instructions</summary>
+          <div id="training-protocol-preview" class="panel" style="margin-top:10px">
+            <div class="panel-body">
+              <strong id="training-preview-title">Loading exercise instructions…</strong>
+              <p id="training-preview-description" class="metric-note"></p>
+              <ol id="training-preview-phases" style="padding-left:22px;line-height:1.6"></ol>
+            </div>
+          </div>
+          </details>
+          <div class="metric-note" style="margin-top:10px">Starting an exercise automatically starts a new physical HS-CAN capture in verified listen-only mode. Stop any existing capture first. Some body functions may be carried on MS-CAN, which this current setup does not record.</div>
+          <div class="control-grid"><button type="button" class="action-button primary" id="training-start-button" onclick="startTraining()">Start guided training</button></div>
+        </div>
+        <div id="training-active-panel" hidden>
+          <div class="status-row"><span id="training-progress">Phase 1 of 3</span><span id="training-session-label">Session —</span></div>
+          <div style="height:7px;background:var(--bg);border-radius:6px;overflow:hidden;margin:12px 0 18px"><div id="training-progress-bar" style="height:100%;width:0;background:var(--accent);transition:width .2s"></div></div>
+          <div class="eyebrow">CURRENT INSTRUCTION</div>
+          <div id="training-phase-visual" role="img" aria-label="Illustration of the current action"></div>
+          <h3 id="training-phase-title" style="font-size:20px;margin:8px 0">Waiting for training session</h3>
+          <p id="training-phase-instruction" style="font-size:16px;line-height:1.4;color:var(--text);margin:8px 0"></p>
+          <div class="metric-note" id="training-phase-started"></div>
+          <div id="training-countdown" style="font-size:30px;font-weight:700;font-variant-numeric:tabular-nums;margin:12px 0" aria-live="off"></div>
+          <div class="control-grid">
+            <button type="button" class="action-button primary" id="training-next-button" onclick="advanceTraining()">I've completed this step</button>
+            <button type="button" class="action-button danger" id="training-abort-button" onclick="abortTraining()">Abandon training</button>
+          </div>
+        </div>
+        <div id="training-message" class="control-message" role="status" aria-live="polite">Guided training is available only in verified VAN mode.</div>
+      </div>
+    </div>
+    <details id="training-session-details" style="margin-top:18px"><summary style="cursor:pointer;font-weight:600;padding:10px 0">Session details and CAN evidence</summary>
+    <div class="panel" id="training-results-panel">
+      <div class="panel-head">
+        <strong id="training-results-heading">Training session evidence</strong>
+        <span class="metric-note" id="training-results-status">—</span>
+      </div>
+      <div class="panel-body">
+        <div class="status-row"><span>Frames saved</span><strong id="training-result-frames">0</strong></div>
+        <div class="status-row"><span>Distinct CAN IDs observed</span><strong id="training-result-ids">0</strong></div>
+        <div class="status-row"><span>Capture source</span><strong id="training-result-source">HS-CAN · can0 · receive-only</strong></div>
+      </div>
+      <div class="panel-body" style="overflow-x:auto">
+        <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap">
+          <thead><tr>
+            <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Phase</th>
+            <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Frames saved</th>
+            <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Distinct IDs</th>
+            <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Per-ID frames / distinct payloads</th>
+          </tr></thead>
+          <tbody id="training-phase-result-rows">
+            <tr><td colspan="4" style="padding:18px 8px;color:var(--muted)">Waiting for phase evidence…</td></tr>
+          </tbody>
+        </table>
+      </div>
+      <div class="panel-body">
+        <div class="metric-note">Payload variants count distinct complete byte sequences for each CAN ID in that phase. This helps distinguish repeated traffic from changing payloads, but does not decode byte meanings or prove a signal's purpose. A missing ID on this HS-CAN capture does not rule out activity on MS-CAN.</div>
+      </div>
+    </div>
+    <div class="panel" style="margin-top:16px">
+      <div class="panel-head">
+        <strong>Vehicle baseline comparison</strong>
+        <button type="button" class="action-button" onclick="loadBaselineComparisons()">Compare all recorded tests</button>
+      </div>
+      <div class="panel-body">
+        <div id="baseline-comparison-status" class="metric-note">Compare previous and future training sessions against the saved ignition-state baseline.</div>
+        <div id="baseline-comparison-results"></div>
+      </div>
+    </div>
+    <div class="section-title">How the evidence is stored</div>
+    <div class="panel"><div class="panel-body">
+      <div class="status-row"><span>User action</span><span>Stored as a confirmed label</span></div>
+      <div class="status-row"><span>CAN evidence</span><span>Raw frames retained unchanged</span></div>
+      <div class="status-row"><span>Phase boundaries</span><span>Capture and frame ID ranges recorded</span></div>
+      <div class="status-row"><span>Interpretation</span><span>Not automatically assigned to a CAN signal</span></div>
+    </div></div>
+    </details>
+  </section>
+
   <section id="hardware" hidden>
     <div class="eyebrow">CONNECTIONS</div><h2>Hardware and configuration</h2>
     <p class="intro">The physical adapter and Linux network interface detected by the Raspberry Pi.</p>
@@ -889,6 +1242,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
         <span class="metric-note">Receive-only operation</span>
       </div>
       <div class="panel-body">
+        <p class="metric-note">For normal recording, use Start session on the Live Monitor page. The session controller configures and starts CAN automatically. These controls remain available for hardware checks and manual diagnostics.</p>
 
         <div class="status-row">
           <label for="can-bitrate-select">CAN bitrate</label>
@@ -962,6 +1316,11 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
   </section>
   <footer>CAN Intelligence · Local vehicle research system · <span id="updated">Waiting for first update</span></footer>
 </main>
+
+<div id="training-overlay" hidden role="dialog" aria-modal="true" aria-labelledby="training-phase-title">
+  <div id="training-overlay-content"></div>
+</div>
+
 <script>
 const $ = id => document.getElementById(id);
 let selectedCaptureMode = "Unavailable";
@@ -984,7 +1343,9 @@ async function refresh() {
 
     selectedCaptureMode = s.network_type === 'virtual' ? 'HOME' : s.network_type === 'physical' ? 'VAN' : 'Unavailable';
     selectedCaptureInterface = s.capture_interface || '';
-    selectedCaptureAvailable = s.capture_interface_exists === true && s.capture_interface_up === true;
+    selectedCaptureAvailable = s.network_type === "physical"
+      ? s.adapter_connected === true && s.interface_exists === true
+      : s.capture_interface_exists === true && s.capture_interface_up === true;
 
     setText('selected-mode', selectedCaptureMode);
     setText('selected-capture-source', selectedCaptureInterface || 'Unavailable');
@@ -1047,10 +1408,10 @@ async function refreshCAN() {
     setText('can-mode-status', protectedMode ? 'Verified · listen-only' : 'Not verified');
     setText('can-running-status', running ? 'Running' : 'Stopped');
 
-    $('can-configure-button').disabled = !physicalControlsEnabled || !adapterReady || running;
-    $('can-sweep-button').disabled = !physicalControlsEnabled || !adapterReady || running || bitrateSweepRunning;
-    $('can-start-button').disabled = !physicalControlsEnabled || !adapterReady || running || !protectedMode;
-    $('can-stop-button').disabled = !s.interface_exists || !running;
+    $('can-configure-button').disabled = !physicalControlsEnabled || !adapterReady || running || captureIsRunning;
+    $('can-sweep-button').disabled = !physicalControlsEnabled || !adapterReady || running || bitrateSweepRunning || captureIsRunning;
+    $('can-start-button').disabled = !physicalControlsEnabled || !adapterReady || running || !protectedMode || captureIsRunning;
+    $('can-stop-button').disabled = !s.interface_exists || !running || captureIsRunning;
 
     if (!physicalControlsEnabled) {
       setCANMessage(s.mode === "HOME" ? "HOME mode: physical HS-CAN controls are disabled. Switch to VAN mode and reboot to enable them." : "Physical CAN controls are unavailable because the selected mode could not be verified.", "error");
@@ -1163,6 +1524,7 @@ async function refreshCapture() {
     if (!response.ok) throw new Error('HTTP ' + response.status);
 
     const s = await response.json();
+    captureIsRunning = s.running === true;
 
     setText('capture-state', s.running ? 'Running' : 'Stopped');
     setText('capture-interface', 'Interface: ' + (s.interface || 'None'));
@@ -1189,11 +1551,11 @@ async function refreshCapture() {
     } else if (!selectedCaptureInterface) {
       setCaptureMessage("No capture source is selected. Check the active network mode.", "error");
     } else if (!selectedCaptureAvailable) {
-      setCaptureMessage(selectedCaptureMode === "VAN" ? "HS-CAN is selected but not running. Configure and start listen-only mode in Hardware first." : "The virtual CAN interface is not available or UP.", "error");
+      setCaptureMessage(selectedCaptureMode === "VAN" ? "CANable adapter or can0 interface is not available." : "The virtual CAN interface is not available or UP.", "error");
     } else if (!s.capture_id) {
       setCaptureMessage('Waiting for the selected capture source.');
     } else {
-      setCaptureMessage('Capture stopped. Stored frames remain in the database.', 'success');
+      setCaptureMessage('Session stopped. Stored frames remain in the database.', 'success');
     }
 
     if (!captureDisplayPaused) {
@@ -1298,11 +1660,14 @@ async function performCaptureAction(path, payload) {
 }
 
 function startCapture() {
-  performCaptureAction('/api/capture/start');
+  const payload = selectedCaptureMode === "VAN"
+    ? {bitrate: Number($('can-bitrate-select').value)}
+    : {};
+  performCaptureAction('/api/session/start', payload);
 }
 
 function stopCapture() {
-  performCaptureAction('/api/capture/stop');
+  performCaptureAction('/api/session/stop');
 }
 
 function toggleCapturePause() {
@@ -1399,7 +1764,9 @@ async function refreshDatabase() {
         addDatabaseCell(row, bitrate);
         addDatabaseCell(row, Number(capture.frame_count || 0).toLocaleString());
         addDatabaseCell(row, capture.ended_at
-          ? formatDatabaseTime(capture.ended_at)
+          ? (String(capture.description || '').includes('[interrupted by application restart]')
+            ? 'Interrupted · ' + formatDatabaseTime(capture.ended_at)
+            : formatDatabaseTime(capture.ended_at))
           : 'In progress');
         captureBody.appendChild(row);
       }
@@ -1498,6 +1865,50 @@ async function refreshSignalAnalysis() {
   }
 }
 
+async function refreshSignalContext() {
+  const body = $('signal-context-rows');
+  try {
+    const response = await fetch('/api/analysis/signal-context', {cache:'no-store'});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Signal context API failed');
+    const observations = data.observations || [];
+    body.replaceChildren();
+    if (observations.length === 0) {
+      showDatabaseTableMessage('signal-context-rows', 11,
+        'No contextual observations yet. Run signal analysis after the baseline has been saved.');
+      setText('signal-context-count', 'No context observations');
+      return;
+    }
+    for (const item of observations) {
+      const row = document.createElement('tr');
+      addDatabaseCell(row, item.can_id + ' · ' + item.format);
+      addDatabaseCell(row, 'Byte ' + Math.floor(item.start_bit / 8) +
+        ' · ' + item.bit_length + '-bit · ' + item.byte_order);
+      addDatabaseCell(row, item.context_type === 'baseline' ? 'Baseline reference' : 'Training observation');
+      addDatabaseCell(row, item.reference_state);
+      addDatabaseCell(row, item.phase_key);
+      addDatabaseCell(row, Number(item.sample_count || 0).toLocaleString());
+      addDatabaseCell(row, (Number(item.change_rate || 0) * 100).toFixed(1) + '%');
+      addDatabaseCell(row, Number(item.baseline_unique_values || 0).toLocaleString());
+      addDatabaseCell(row, Number(item.test_unique_values || 0).toLocaleString());
+      addDatabaseCell(row, item.context_type === 'training'
+        ? Number(item.new_values || 0).toLocaleString() + ' new · ' +
+          Number(item.shared_values || 0).toLocaleString() + ' shared'
+        : '—');
+      addDatabaseCell(row, item.context_type === 'training'
+        ? Number(item.supporting_sessions || 0).toLocaleString()
+        : '—');
+      body.appendChild(row);
+    }
+    setText('signal-context-count',
+      observations.length.toLocaleString() + ' contextual observations');
+  } catch (error) {
+    showDatabaseTableMessage('signal-context-rows', 10,
+      'Signal context unavailable: ' + error.message);
+    setText('signal-context-count', 'Unavailable');
+  }
+}
+
 async function startSignalAnalysis() {
   $('analysis-start-button').disabled = true;
   setText('analysis-control-message', 'Starting analysis…');
@@ -1571,6 +1982,7 @@ function renderDiscoveredMessages() {
 async function refreshDiscoveries() {
   try {
     await refreshSignalAnalysis();
+    await refreshSignalContext();
     const response = await fetch('/api/discoveries/messages', {cache:'no-store'});
     if (!response.ok) throw new Error('Discoveries API returned HTTP ' + response.status);
 
@@ -1596,6 +2008,448 @@ async function refreshDiscoveries() {
 
 $('discovery-filter').addEventListener('input', renderDiscoveredMessages);
 
+$('training-protocol-select').addEventListener('change', refreshTrainingProtocolPreview);
+
+/* Guided training */
+
+// Keep the active exercise outside the normal page layout so it can take
+// over the screen without being clipped by the training panel.
+$('training-overlay-content').appendChild($('training-active-panel'));
+
+let trainingSession = null;
+let vehicleBaselineRecorded = false;
+let trainingRequestRunning = false;
+
+function setTrainingMessage(message, type = '') {
+  const element = $('training-message');
+  element.textContent = message;
+  element.className = 'control-message' + (type ? ' ' + type : '');
+}
+
+async function refreshTrainingProtocolPreview() {
+  const key = $('training-protocol-select').value;
+  const title = $('training-preview-title');
+  const description = $('training-preview-description');
+  const phases = $('training-preview-phases');
+  title.textContent = 'Loading exercise instructions…';
+  description.textContent = '';
+  phases.replaceChildren();
+  try {
+    const response = await fetch('/api/training/protocol?key=' + encodeURIComponent(key), {cache:'no-store'});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Unable to load exercise');
+    title.textContent = result.title;
+    description.textContent = result.description;
+    for (const phase of result.phases || []) {
+      const item = document.createElement('li');
+      const label = document.createElement('strong');
+      label.textContent = phase.label + ': ';
+      const instruction = document.createElement('span');
+      instruction.textContent = phase.instruction;
+      item.append(label, instruction);
+      phases.appendChild(item);
+    }
+  } catch (error) {
+    title.textContent = 'Exercise instructions unavailable';
+    description.textContent = error.message;
+  }
+}
+
+function renderTrainingResults(session) {
+  const body = $('training-phase-result-rows');
+  body.replaceChildren();
+  if (!session || !Array.isArray(session.phases)) {
+    setText('training-results-heading', 'Training session evidence');
+    setText('training-results-status', 'Awaiting first session');
+    setText('training-result-frames', '0');
+    setText('training-result-ids', '0');
+    setText('training-result-source', 'No capture recorded yet');
+    showDatabaseTableMessage('training-phase-result-rows', 4,
+      'No training sessions recorded yet. Results will appear here after the first exercise.');
+    return;
+  }
+  setText('training-results-heading', 'Session #' + session.id + ' · ' + (session.title || session.protocol));
+  setText('training-results-status', session.status);
+  setText('training-result-frames', Number(session.frames_saved || 0).toLocaleString());
+  setText('training-result-ids', Number(session.distinct_can_ids || 0).toLocaleString());
+  const bitrate = Number(session.bitrate || 0);
+  setText('training-result-source',
+    'HS-CAN · ' + (session.interface || 'can0') + ' · ' +
+    (bitrate ? (bitrate / 1000) + ' kbit/s' : 'bitrate unknown') + ' · receive-only');
+
+  for (const phase of session.phases) {
+    const row = document.createElement('tr');
+    addDatabaseCell(row, phase.label);
+    addDatabaseCell(row, Number(phase.frames_saved || 0).toLocaleString());
+    addDatabaseCell(row, Number(phase.distinct_can_ids || 0).toLocaleString());
+    const activity = (phase.messages || []).map(message =>
+      message.can_id + ': ' + Number(message.frames_saved || 0).toLocaleString() +
+      ' frames / ' + Number(message.distinct_payloads || 0).toLocaleString() + ' payloads'
+    ).join(' · ');
+    addDatabaseCell(row, activity || 'No CAN IDs observed');
+    body.appendChild(row);
+  }
+}
+
+
+async function loadBaselineComparisons() {
+  const status = $('baseline-comparison-status');
+  const results = $('baseline-comparison-results');
+  const button = document.querySelector('#training-session-details button[onclick="loadBaselineComparisons()"]');
+  if (button) button.disabled = true;
+  status.textContent = 'Comparing saved training phases with the vehicle baseline…';
+  results.replaceChildren();
+  try {
+    const response = await fetch('/api/analysis/baseline', {cache:'no-store'});
+    const report = await response.json();
+    if (!response.ok) throw new Error(report.error || 'Comparison failed');
+    if (!report.baseline) {
+      status.textContent = 'No saved vehicle baseline is available.';
+      return;
+    }
+    status.textContent = 'Baseline #' + report.baseline.id + ' · ' +
+      Number(report.baseline.frame_count || 0).toLocaleString() + ' frames · ' +
+      Number(report.baseline.distinct_can_ids || 0).toLocaleString() + ' CAN IDs. ' +
+      (report.sessions || []).length + ' training sessions examined.';
+    const note = document.createElement('p');
+    note.className = 'metric-note';
+    note.textContent = report.note || 'Baseline comparisons are observational only.';
+    results.appendChild(note);
+
+    const statusText = {
+      matched: 'Compared with ' ,
+      unknown_ignition_state: 'Not compared · ignition state unknown',
+      capture_mismatch: 'Not compared · capture settings differ',
+      reference_phase_unavailable: 'Not compared · baseline state unavailable',
+      no_test_frames: 'No frames recorded in this phase'
+    };
+    for (const session of report.sessions || []) {
+      const sessionDetails = document.createElement('details');
+      sessionDetails.style.marginTop = '10px';
+      const sessionSummary = document.createElement('summary');
+      sessionSummary.style.cursor = 'pointer';
+      sessionSummary.style.padding = '8px 0';
+      sessionSummary.style.fontWeight = '600';
+      sessionSummary.textContent = 'Session #' + session.id + ' · ' + session.protocol + ' · ' + session.status;
+      sessionDetails.appendChild(sessionSummary);
+
+      for (const phase of session.phases || []) {
+        const phaseDetails = document.createElement('details');
+        phaseDetails.style.margin = '6px 0 6px 12px';
+        const phaseSummary = document.createElement('summary');
+        phaseSummary.style.cursor = 'pointer';
+        phaseSummary.style.padding = '6px 0';
+        const stateText = phase.reference_state ? ' · ' + phase.reference_state.replaceAll('_', ' ') : '';
+        const explanation = phase.comparison_status === 'matched'
+          ? statusText.matched + stateText
+          : statusText[phase.comparison_status] || phase.comparison_status;
+        phaseSummary.textContent = phase.label + ' · ' + explanation;
+        phaseDetails.appendChild(phaseSummary);
+
+        if (phase.messages && phase.messages.length) {
+          const tableWrap = document.createElement('div');
+          tableWrap.style.overflowX = 'auto';
+          const table = document.createElement('table');
+          table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px';
+          const head = document.createElement('tr');
+          for (const label of ['CAN ID', 'Seen in test', 'Seen in baseline', 'Test frames/s', 'Baseline frames/s', 'Payloads shared / new']) {
+            const cell = document.createElement('th');
+            cell.style.cssText = 'padding:7px;border-bottom:1px solid var(--line)';
+            cell.textContent = label;
+            head.appendChild(cell);
+          }
+          const thead = document.createElement('thead');
+          thead.appendChild(head);
+          table.appendChild(thead);
+          const tbody = document.createElement('tbody');
+          for (const message of phase.messages) {
+            const row = document.createElement('tr');
+            const values = [
+              message.can_id + (message.format === 'Extended' ? ' · ext' : ''),
+              message.test_seen ? 'Yes · ' + Number(message.test_frames).toLocaleString() : 'No',
+              message.reference_seen ? 'Yes · ' + Number(message.reference_frames).toLocaleString() : 'No',
+              message.test_seen ? Number(message.test_frames_per_second).toFixed(1) : '—',
+              message.reference_seen ? Number(message.reference_frames_per_second).toFixed(1) : '—',
+              phase.comparison_status === 'matched'
+                ? Number(message.shared_payloads) + ' / ' + Number(message.new_payloads)
+                : 'Not compared'
+            ];
+            for (const value of values) {
+              const cell = document.createElement('td');
+              cell.style.cssText = 'padding:7px;border-bottom:1px solid #30434f66';
+              cell.textContent = String(value);
+              row.appendChild(cell);
+            }
+            tbody.appendChild(row);
+          }
+          table.appendChild(tbody);
+          tableWrap.appendChild(table);
+          phaseDetails.appendChild(tableWrap);
+        } else {
+          const empty = document.createElement('p');
+          empty.className = 'metric-note';
+          empty.textContent = 'No message-level comparison available for this phase.';
+          phaseDetails.appendChild(empty);
+        }
+        sessionDetails.appendChild(phaseDetails);
+      }
+      results.appendChild(sessionDetails);
+    }
+    if (!(report.sessions || []).length) {
+      const empty = document.createElement('p');
+      empty.className = 'metric-note';
+      empty.textContent = 'No previous training sessions are available to compare. Future sessions will appear here.';
+      results.appendChild(empty);
+    }
+  } catch (error) {
+    status.textContent = 'Baseline comparison unavailable: ' + error.message;
+  } finally {
+    if (button) button.disabled = false;
+  }
+}
+
+function renderTrainingVisual(protocol, phaseKey) {
+  const key = String(phaseKey || '');
+  const isReturn = key.includes('_return');
+  const isObserve = key.includes('_observed') || key.includes('_returned');
+  const isBaseline = key.includes('_baseline');
+  let art = '', caption = '';
+
+  if (protocol === 'ignition' || protocol === 'vehicle_baseline') {
+    const ignitionCaptions = {
+      baseline_position_0_initial:'Ignition position 0 · initial baseline',
+      baseline_to_position_1:'Turn key to position I',
+      baseline_position_1_settled:'Ignition position I · settled',
+      baseline_to_position_2:'Turn key to position II',
+      baseline_position_2_settled:'Ignition position II · settled',
+      baseline_return_to_position_1:'Return key to position I',
+      baseline_position_1_transition:'Position II → I · transition and residual',
+      baseline_position_1_settled_return:'Ignition position I · settled return',
+      baseline_return_to_position_0:'Return key to position 0',
+      baseline_position_0_returned:'Ignition position 0 · returned',
+      ignition_position_0_baseline:'Ignition position 0 · baseline',
+      ignition_to_position_1:'Turn key to position I',
+      ignition_position_1:'Ignition position I · settled',
+      ignition_to_position_2:'Turn key to position II',
+      ignition_position_2:'Ignition position II · settled',
+      ignition_return_to_position_1:'Return key to position I',
+      ignition_position_1_transition:'Position II → I · transition',
+      ignition_position_1_settled:'Position I · settled',
+      ignition_return_to_position_0:'Return key to position 0',
+      ignition_position_0_returned:'Position 0 · returned'
+    };
+    caption = ignitionCaptions[key] || 'Ignition position';
+    art = '<circle class="visual-line" cx="160" cy="75" r="42"/><path class="visual-line" d="M160 33v15m0 54v15M118 75h15m54 0h15"/><path class="visual-line visual-active" d="M160 75l26-19"/><circle class="visual-active" cx="160" cy="75" r="7"/><path class="visual-line" d="M82 132h156"/>';
+  } else if (protocol === 'brake' || protocol === 'accelerator') {
+    const brake = protocol === 'brake';
+    caption = isBaseline ? (brake ? 'Brake released' : 'Accelerator released') : brake ? (isReturn ? 'Release brake pedal' : 'Press brake pedal') : (isReturn ? 'Release accelerator' : 'Press accelerator');
+    art = '<path class="visual-line" d="M92 34v82m0-1h176"/><path class="visual-line" d="M126 48l-9 70h48l-9-70z"/><path class="visual-line" d="M196 48l-9 70h48l-9-70z"/>' +
+      (brake ? '<path class="visual-active" d="M126 48l-9 70h48l-9-70z"/>' : '<path class="visual-active" d="M196 48l-9 70h48l-9-70z"/>') +
+      '<path class="visual-line" d="M110 132h150"/>';
+  } else if (protocol === 'hazards') {
+    caption = isBaseline ? 'Hazards OFF' : isReturn ? 'Switch hazards OFF' : isObserve ? 'Observe hazard flashing' : 'Switch hazards ON';
+    art = '<path class="visual-line" d="M160 25 242 130H78z"/><path class="visual-active" d="M160 53 217 122H103z"/><path d="M160 76v23" stroke="#10232b" stroke-width="8" stroke-linecap="round"/><circle cx="160" cy="111" r="4" fill="#10232b"/>';
+  } else if (protocol.includes('window')) {
+    const protocolDown = protocol.includes('_down');
+    const down = isBaseline ? false : isReturn ? !protocolDown : protocolDown;
+    const up = !down;
+    caption = isBaseline ? 'Window partly open' : (protocol.includes('passenger') ? 'Passenger window' : 'Driver window') + ' · ' + (up ? 'move up' : 'move down');
+    art = '<path class="visual-line" d="M82 119V62l34-25h88l34 25v57z"/><path class="visual-line" d="M116 37v82m88-82v82"/><path d="M121 42h78v72h-78z" fill="#65d6bd" opacity=".22"/>' +
+      (up ? '<path class="visual-line visual-active" d="M160 112V48m-18 18 18-18 18 18"/>' : '<path class="visual-line visual-active" d="M160 48v64m-18-18 18 18 18-18"/>') +
+      '<path class="visual-line" d="M68 130h184"/>';
+  } else if (protocol.endsWith('_door')) {
+    const door = protocol === 'driver_door' ? 'Driver door' : protocol === 'passenger_door' ? 'Passenger door' : 'Sliding door';
+    const open = !isBaseline && !isReturn;
+    caption = isBaseline || isReturn ? door + ' closed' : door + ' open';
+    art = '<path class="visual-line" d="M72 116h176V62l-26-24H98L72 62z"/><path class="visual-line" d="M111 39v77m97-77v77"/>' +
+      (open ? '<path class="visual-active" d="M111 42l-35 23v49h35z"/>' : '<path class="visual-active" d="M112 43h95v70h-95z" opacity=".55"/>') +
+      '<path class="visual-line" d="M62 130h196"/>';
+  } else if (protocol.includes('lock')) {
+    const locked = !isBaseline && !isReturn;
+    caption = protocol === 'lock_button' ? 'Press LOCK' : protocol === 'unlock_button' ? 'Press UNLOCK' : locked ? 'Doors locked' : 'Doors unlocked';
+    art = '<rect class="visual-line" x="100" y="68" width="120" height="70" rx="12"/>' +
+      (locked ? '<path class="visual-line visual-active" d="M125 68V51a35 35 0 0 1 70 0v17"/>' : '<path class="visual-line visual-active" d="M125 68V51a35 35 0 0 1 62-22"/>' ) +
+      '<circle class="visual-active" cx="160" cy="100" r="8"/>';
+  } else if (protocol.startsWith('infotainment_')) {
+    const direction = protocol.replace('infotainment_', '').toUpperCase();
+    caption = 'Infotainment · ' + direction;
+    const arrows = {
+      LEFT:'M105 80h110m-42-34-34 34 34 34',
+      RIGHT:'M105 80h110m-42-34 34 34-34 34',
+      UP:'M160 125V35m-34 34 34-34 34 34',
+      DOWN:'M160 35v90m-34-34 34 34 34-34',
+      OK:'M125 80h70m-35-35v70'
+    };
+    art = '<rect class="visual-line" x="90" y="28" width="140" height="104" rx="14"/><path class="visual-line visual-active" d="' + (arrows[direction] || arrows.OK) + '"/>';
+  } else if (protocol.startsWith('speed_limiter') || protocol.startsWith('cruise_')) {
+    caption = protocol.startsWith('speed_limiter') ? 'Speed limiter control' : 'Cruise control';
+    art = '<circle class="visual-line" cx="160" cy="83" r="54"/><path class="visual-line" d="M122 104a44 44 0 0 1 76 0"/><path class="visual-line visual-active" d="M160 83l29-28"/><circle class="visual-active" cx="160" cy="83" r="7"/><rect class="visual-line" x="132" y="119" width="56" height="20" rx="6"/>';
+  } else if (protocol.startsWith('gear_')) {
+    const gear = protocol === 'gear_reverse' ? 'R' : protocol.replace('gear_','');
+    caption = isBaseline || isReturn ? 'Gearbox in neutral' : isObserve ? 'Hold ' + gear + ' gear' : 'Select ' + gear + ' gear';
+    const positions = {'1':[125,48],'2':[125,108],'3':[160,48],'4':[160,108],'5':[195,48],'6':[195,108],'R':[230,48]};
+    const p = (isBaseline || isReturn) ? [160,78] : (positions[gear] || [160,78]);
+    art = '<rect class="visual-line" x="95" y="25" width="130" height="110" rx="12"/><path class="visual-line" d="M125 40v80m35-80v80m35-80v80M125 80h70"/><circle class="visual-active" cx="'+p[0]+'" cy="'+p[1]+'" r="12"/><path class="visual-line" d="M160 80l'+(p[0]-160)+' '+(p[1]-80)+'" stroke-width="7"/><text class="visual-caption" x="65" y="53">R</text><text class="visual-caption" x="65" y="84">N</text><text class="visual-caption" x="65" y="115">1–6</text>';
+  } else {
+    caption = 'Vehicle control';
+    art = '<circle class="visual-line" cx="160" cy="80" r="48"/><path class="visual-line visual-active" d="M135 80h50m-25-25v50"/>';
+  }
+
+  const safeCaption = caption.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+  const target = $('training-phase-visual');
+  if (target) {
+    target.innerHTML = '<svg viewBox="0 0 320 160" role="presentation" aria-hidden="true"><g>' + art + '</g><text class="visual-caption" x="160" y="153" text-anchor="middle">' + safeCaption + '</text></svg>';
+    target.setAttribute('aria-label', caption);
+  }
+}
+
+async function refreshTraining() {
+  try {
+    const response = await fetch('/api/training/status', {cache:'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const result = await response.json();
+    trainingSession = result.session || null;
+    vehicleBaselineRecorded = result.baseline_recorded === true;
+    const protocolSelect = $('training-protocol-select');
+    for (const option of protocolSelect.options) {
+      if (option.value) option.disabled = option.value !== 'vehicle_baseline' && (!vehicleBaselineRecorded || option.value.startsWith('gear_'));
+    }
+    if (!vehicleBaselineRecorded && protocolSelect.value !== 'vehicle_baseline') {
+      protocolSelect.value = 'vehicle_baseline';
+      refreshTrainingProtocolPreview();
+    }
+    renderTrainingResults(trainingSession);
+    const active = trainingSession && trainingSession.status === 'running';
+    $('training-start-panel').hidden = !!active;
+    $('training-active-panel').hidden = !active;
+    $('training-overlay').hidden = !active;
+    document.body.classList.toggle('training-open', !!active);
+    const ready = selectedCaptureMode === 'VAN' && selectedCaptureAvailable && !captureIsRunning;
+    setText('training-readiness', selectedCaptureMode !== 'VAN' ? 'VAN mode required' :
+      !selectedCaptureAvailable ? 'CANable unavailable' :
+      captureIsRunning && !active ? 'Stop current capture first' :
+      !vehicleBaselineRecorded ? 'Baseline required · start here' : 'Baseline saved · VAN mode');
+    const baselineAllowsStart = vehicleBaselineRecorded || protocolSelect.value === 'vehicle_baseline';
+    $('training-start-button').disabled = !ready || !baselineAllowsStart || trainingRequestRunning || !!active;
+    if (active && trainingSession.phase) {
+      const phase = trainingSession.phase;
+      trainingPhaseClock = {
+        key: trainingSession.id + ':' + phase.sequence,
+        remainingMilliseconds: Math.max(0, Number(phase.remaining_milliseconds || 0)),
+        receivedAt: performance.now()
+      };
+      const index = Number(trainingSession.phase_index || phase.sequence || 1);
+      const count = Number(trainingSession.phase_count || 9);
+      const match = String(phase.key || '').match(/_repeat_(\d+)/);
+      const actionProgress = match ? ' · repetition ' + match[1] + ' of 2' : '';
+      setText('training-progress', 'Step ' + index + ' of ' + count + actionProgress);
+      setText('training-session-label', 'Session #' + trainingSession.id);
+      $('training-progress-bar').style.width = ((index / count) * 100) + '%';
+      renderTrainingVisual(trainingSession.protocol, phase.key);
+      setText('training-phase-title', phase.label);
+      setText('training-phase-instruction', phase.instruction);
+      const isObservation = phase.kind === 'observe';
+      setText('training-phase-started', isObservation
+        ? 'RECORDING · ' + phase.duration_seconds + ' seconds'
+        : 'ACTION · ' + phase.duration_seconds + ' seconds');
+      $('training-countdown').textContent = '';
+      $('training-next-button').hidden = true;
+      $('training-abort-button').textContent = 'Stop test';
+      $('training-next-button').disabled = true;
+      $('training-abort-button').disabled = trainingRequestRunning;
+      $('training-message').hidden = true;
+    } else {
+      $('training-message').hidden = false;
+      trainingPhaseClock = null;
+      if (trainingSession) {
+      const summary = 'Last session #' + trainingSession.id + ' · ' + trainingSession.title + ' · ' + trainingSession.status;
+      setTrainingMessage(trainingSession.error ? summary + ' · ' + trainingSession.error : summary,
+        trainingSession.status === 'completed' ? 'success' : '');
+    } else {
+      setTrainingMessage(ready ? 'Ready to start a controlled training exercise.' :
+        'Guided training requires verified VAN mode, a detected CANable adapter and no other active capture.');
+      }
+    }
+  } catch (error) {
+    setTrainingMessage('Unable to load guided training status: ' + error.message, 'error');
+    $('training-start-button').disabled = true;
+  }
+}
+
+async function trainingPost(path, payload, successMessage) {
+  if (trainingRequestRunning) return;
+  trainingRequestRunning = true;
+  $('training-start-button').disabled = true;
+  $('training-next-button').disabled = true;
+  $('training-abort-button').disabled = true;
+  setTrainingMessage('Recording training action…');
+  try {
+    const response = await fetch(path, {
+      method:'POST', cache:'no-store',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify(payload)
+    });
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.error || 'Training request failed');
+    trainingSession = result.session || trainingSession;
+    setTrainingMessage(successMessage, 'success');
+    // Update the next prompt immediately so its countdown is not hidden
+    // behind unrelated dashboard refresh requests.
+    await refreshTraining();
+  } catch (error) {
+    setTrainingMessage('Training action failed: ' + error.message, 'error');
+    await refreshTraining();
+  } finally {
+    trainingRequestRunning = false;
+    await refreshTraining();
+  }
+}
+
+function startTraining() {
+  const protocol = $('training-protocol-select').value;
+  const bitrate = Number($('can-bitrate-select').value);
+  trainingAutoAdvanceKey = '';
+  trainingPost('/api/training/start', {protocol,bitrate},
+    'Training started. Follow the countdowns; the exercise now runs automatically.');
+}
+
+let trainingAutoAdvanceKey = '';
+let trainingPhaseClock = null;
+function tickTrainingCountdown() {
+  if (!trainingSession || trainingSession.status !== 'running' || !trainingSession.phase || trainingRequestRunning) return;
+  const phase = trainingSession.phase;
+  if (!phase.duration_seconds || !trainingPhaseClock) return;
+  const key = trainingSession.id + ':' + phase.sequence;
+  if (trainingPhaseClock.key !== key) return;
+  const elapsed = performance.now() - trainingPhaseClock.receivedAt;
+  const remaining = Math.max(0, Math.ceil((trainingPhaseClock.remainingMilliseconds - elapsed) / 1000));
+  setText('training-countdown', remaining > 0 ? remaining : 'Moving on…');
+  if (remaining === 0 && trainingAutoAdvanceKey !== key) {
+    trainingAutoAdvanceKey = key;
+    advanceTraining();
+  }
+}
+
+function advanceTraining() {
+  if (!trainingSession) return;
+  const sessionID = trainingSession.id;
+  if (Number(trainingSession.phase_index) >= Number(trainingSession.phase_count)) {
+    const completionMessage = trainingSession.protocol === 'vehicle_baseline'
+      ? 'Vehicle baseline completed and saved. All other tests are now unlocked.'
+      : 'Training completed. Raw CAN evidence and phase labels have been saved.';
+    trainingPost('/api/training/finish', {session_id:sessionID}, completionMessage);
+  } else {
+    trainingPost('/api/training/advance', {session_id:sessionID},
+      'Phase recorded. The next countdown is starting.');
+  }
+}
+
+function abortTraining() {
+  if (!trainingSession || !confirm('Abandon this training session? The captured frames will be retained, but the session will be labelled as aborted.')) return;
+  trainingPost('/api/training/finish', {session_id:trainingSession.id,aborted:true},
+    'Training abandoned. Captured frames have been retained.');
+}
+
 /* Dashboard navigation */
 
 document.querySelectorAll('nav button').forEach(button => {
@@ -1619,20 +2473,27 @@ document.querySelectorAll('nav button').forEach(button => {
     if (button.dataset.view === "discoveries") {
       refreshDiscoveries();
     }
+    if (button.dataset.view === "training") {
+      refreshTraining();
+    }
   });
 });
 
 refresh();
 refreshCAN();
 refreshCapture();
+refreshTraining();
+refreshTrainingProtocolPreview();
 
 setInterval(refresh, 3000);
 setInterval(refreshCAN, 3000);
 setInterval(refreshCapture, 1500);
+setInterval(tickTrainingCountdown, 250);
 
 setInterval(() => {
   if (!$("database").hidden) refreshDatabase();
   if (!$("discoveries").hidden) refreshDiscoveries();
+  if (!$("training").hidden) refreshTraining();
 }, 10000);
 </script>
 </body>

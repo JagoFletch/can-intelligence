@@ -314,8 +314,9 @@ func (m *SignalAnalysisManager) processMessage(runID, messageID int64) error {
 		return rollback(err)
 	}
 	createdAt := time.Now().UTC().Format(time.RFC3339Nano)
+	contextCandidates := make([]signalContextCandidate, 0, len(candidates))
 	for _, candidate := range candidates {
-		if _, err := tx.Exec(`
+		result, err := tx.Exec(`
 			INSERT INTO signal_candidates (
 				run_id, message_id, start_bit, bit_length, byte_order,
 				sample_count, unique_values, minimum_value, maximum_value,
@@ -324,9 +325,20 @@ func (m *SignalAnalysisManager) processMessage(runID, messageID int64) error {
 		`, runID, messageID, candidate.StartBit, candidate.BitLength,
 			candidate.ByteOrder, candidate.Samples, candidate.UniqueValues,
 			candidate.Minimum, candidate.Maximum, candidate.ChangeRate,
-			candidate.Confidence, createdAt); err != nil {
+			candidate.Confidence, createdAt)
+		if err != nil {
 			return rollback(fmt.Errorf("cannot save signal candidate: %w", err))
 		}
+		candidateID, err := result.LastInsertId()
+		if err != nil {
+			return rollback(fmt.Errorf("cannot read signal candidate ID: %w", err))
+		}
+		contextCandidates = append(contextCandidates, signalContextCandidate{
+			id: candidateID, signalCandidate: candidate,
+		})
+	}
+	if err := saveSignalContextObservations(tx, m.reader, runID, messageID, contextCandidates, createdAt); err != nil {
+		return rollback(fmt.Errorf("cannot analyse baseline and exercise context for message %d: %w", messageID, err))
 	}
 	if _, err := tx.Exec(`
 		UPDATE signal_analysis_message_state
