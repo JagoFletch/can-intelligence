@@ -999,6 +999,36 @@ body.training-open { overflow:hidden; }
       </div>
     </div>
 
+    <div class="section-title">Baseline-informed signal context</div>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Signal behaviour by ignition state and test phase</strong>
+        <span class="metric-note" id="signal-context-count">Awaiting analysis</span>
+      </div>
+      <div class="panel-body">
+        <p class="metric-note">Each candidate is measured separately in the saved ignition baseline and in compatible completed test phases. New values are differences from the matching baseline state, not proof of a control signal. Supporting sessions count independent completed training sessions.</p>
+        <div style="overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
+            <thead><tr>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">CAN ID</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Field</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Observation</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Ignition state</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Phase</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Samples</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Baseline values</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Test values</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">New / shared</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Supporting sessions</th>
+            </tr></thead>
+            <tbody id="signal-context-rows">
+              <tr><td colspan="10" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build baseline context.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
     <div class="section-title">Discovered message catalogue</div>
     <div class="panel">
       <div class="panel-head">
@@ -1834,6 +1864,49 @@ async function refreshSignalAnalysis() {
   }
 }
 
+async function refreshSignalContext() {
+  const body = $('signal-context-rows');
+  try {
+    const response = await fetch('/api/analysis/signal-context', {cache:'no-store'});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Signal context API failed');
+    const observations = data.observations || [];
+    body.replaceChildren();
+    if (observations.length === 0) {
+      showDatabaseTableMessage('signal-context-rows', 10,
+        'No contextual observations yet. Run signal analysis after the baseline has been saved.');
+      setText('signal-context-count', 'No context observations');
+      return;
+    }
+    for (const item of observations) {
+      const row = document.createElement('tr');
+      addDatabaseCell(row, item.can_id + ' · ' + item.format);
+      addDatabaseCell(row, 'Byte ' + Math.floor(item.start_bit / 8) +
+        ' · ' + item.bit_length + '-bit · ' + item.byte_order);
+      addDatabaseCell(row, item.context_type === 'baseline' ? 'Baseline reference' : 'Training observation');
+      addDatabaseCell(row, item.reference_state);
+      addDatabaseCell(row, item.phase_key);
+      addDatabaseCell(row, Number(item.sample_count || 0).toLocaleString());
+      addDatabaseCell(row, Number(item.baseline_unique_values || 0).toLocaleString());
+      addDatabaseCell(row, Number(item.test_unique_values || 0).toLocaleString());
+      addDatabaseCell(row, item.context_type === 'training'
+        ? Number(item.new_values || 0).toLocaleString() + ' new · ' +
+          Number(item.shared_values || 0).toLocaleString() + ' shared'
+        : '—');
+      addDatabaseCell(row, item.context_type === 'training'
+        ? Number(item.supporting_sessions || 0).toLocaleString()
+        : '—');
+      body.appendChild(row);
+    }
+    setText('signal-context-count',
+      observations.length.toLocaleString() + ' contextual observations');
+  } catch (error) {
+    showDatabaseTableMessage('signal-context-rows', 10,
+      'Signal context unavailable: ' + error.message);
+    setText('signal-context-count', 'Unavailable');
+  }
+}
+
 async function startSignalAnalysis() {
   $('analysis-start-button').disabled = true;
   setText('analysis-control-message', 'Starting analysis…');
@@ -1907,6 +1980,7 @@ function renderDiscoveredMessages() {
 async function refreshDiscoveries() {
   try {
     await refreshSignalAnalysis();
+    await refreshSignalContext();
     const response = await fetch('/api/discoveries/messages', {cache:'no-store'});
     if (!response.ok) throw new Error('Discoveries API returned HTTP ' + response.status);
 
