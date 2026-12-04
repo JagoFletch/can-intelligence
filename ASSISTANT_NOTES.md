@@ -73,3 +73,12 @@ This file records operational rules and project-specific reminders for future as
 - The browser countdown is informational. Server-side advance and completion checks use the monotonic timer.
 - A process restart invalidates any in-memory phase timer. Running sessions are interrupted during startup recovery and must not resume from persisted wall-clock timestamps.
 - Do not attempt to reconstruct a monotonic timer from UTC timestamps after a restart.
+
+
+## Validated interrupted baseline recovery
+
+- A narrowly scoped recovery operation may promote an interrupted `vehicle_baseline` session only when all ten expected phases and their retained CAN frame ranges independently satisfy the protocol durations.
+- Validate the entire capture's frame timestamps in ID order, capture/frame counts, no CAN error or remote frames, phase boundaries, receive-only `can0` metadata, matching session/capture bitrate, and the expected application-restart interruption markers.
+- The capture's network record bitrate is descriptive/default metadata; the actual capture record and training-session bitrate are authoritative for the bitrate used.
+- Wall-clock `ended_at` metadata may be corrected to the final validated frame timestamp. Record recovery in the capture description and training-session error/audit text. Never edit or delete raw CAN frames.
+- Recovery must be an explicit POST for a specific session, reject active capture/training, run in one SQLite transaction, and never run automatically at startup.

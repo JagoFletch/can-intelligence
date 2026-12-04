@@ -126,6 +126,7 @@ func main() {
 	mux.HandleFunc("/api/training/start", app.handleTrainingStart)
 	mux.HandleFunc("/api/training/advance", app.handleTrainingAdvance)
 	mux.HandleFunc("/api/training/finish", app.handleTrainingFinish)
+	mux.HandleFunc("/api/training/baseline/recover", app.handleTrainingBaselineRecovery)
 
 	server := &http.Server{
 		Addr:              listenAddress,
