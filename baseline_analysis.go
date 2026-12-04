@@ -65,7 +65,7 @@ func baselineReferenceState(protocol, phaseKey string) (string, bool) {
 			return "position_1", true
 		case "ignition_position_2":
 			return "position_2", true
-		case "ignition_position_1_transition", "ignition_return_to_position_1":
+		case "ignition_position_1_transition":
 			return "transition", true
 		}
 		return "", false
