@@ -120,6 +120,7 @@ func main() {
 	mux.HandleFunc("/api/analysis/start", app.handleAnalysisStart)
 	mux.HandleFunc("/api/analysis/status", app.handleAnalysisStatus)
 	mux.HandleFunc("/api/discoveries/candidates", app.handleSignalCandidates)
+	mux.HandleFunc("/api/analysis/baseline", app.handleBaselineAnalysis)
 	mux.HandleFunc("/api/training/protocol", app.handleTrainingProtocol)
 	mux.HandleFunc("/api/training/status", app.handleTrainingStatus)
 	mux.HandleFunc("/api/training/start", app.handleTrainingStart)
