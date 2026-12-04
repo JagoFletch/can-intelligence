@@ -9,6 +9,7 @@ type vehicleBaselineRecord struct {
 	ID                int64  `json:"id"`
 	TrainingSessionID int64  `json:"training_session_id"`
 	CaptureID         int64  `json:"capture_id"`
+	NetworkID         int64  `json:"network_id"`
 	Interface         string `json:"interface"`
 	Bitrate           int64  `json:"bitrate"`
 	StartedAt         string `json:"started_at"`
@@ -32,14 +33,14 @@ func vehicleBaselineRecorded(db *sql.DB) (bool, error) {
 func latestVehicleBaseline(db *sql.DB) (*vehicleBaselineRecord, error) {
 	var result vehicleBaselineRecord
 	err := db.QueryRow(`
-		SELECT id, training_session_id, capture_id, interface, bitrate,
+		SELECT id, training_session_id, capture_id, network_id, interface, bitrate,
 		       started_at, completed_at, frame_count, distinct_can_ids
 		FROM vehicle_baselines
 		ORDER BY id DESC
 		LIMIT 1
 	`).Scan(
 		&result.ID, &result.TrainingSessionID, &result.CaptureID,
-		&result.Interface, &result.Bitrate, &result.StartedAt,
+		&result.NetworkID, &result.Interface, &result.Bitrate, &result.StartedAt,
 		&result.CompletedAt, &result.FrameCount, &result.DistinctCANIDs,
 	)
 	if err == sql.ErrNoRows {
