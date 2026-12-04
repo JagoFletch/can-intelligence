@@ -1,0 +1,62 @@
+package main
+
+import "testing"
+
+func TestSignalValueExtractsSupportedFieldOrders(t *testing.T) {
+	cases := []struct {
+		name string
+		candidate signalCandidate
+		data []byte
+		want uint64
+	}{
+		{"byte", signalCandidate{StartBit: 8, BitLength: 8, ByteOrder: "unsigned"}, []byte{0x11, 0x22}, 0x22},
+		{"little endian", signalCandidate{StartBit: 0, BitLength: 16, ByteOrder: "little_endian"}, []byte{0x34, 0x12}, 0x1234},
+		{"big endian", signalCandidate{StartBit: 0, BitLength: 16, ByteOrder: "big_endian"}, []byte{0x12, 0x34}, 0x1234},
+	}
+	for _, test := range cases {
+		t.Run(test.name, func(t *testing.T) {
+			got, ok := signalValue(test.data, test.candidate)
+			if !ok || got != test.want { t.Fatalf("got %x, %v; want %x, true", got, ok, test.want) }
+		})
+	}
+}
+
+func TestSignalValueRejectsUnsupportedField(t *testing.T) {
+	if _, ok := signalValue([]byte{1}, signalCandidate{StartBit: 0, BitLength: 16, ByteOrder: "little_endian"}); ok {
+		t.Fatal("expected truncated 16-bit field to be rejected")
+	}
+	if _, ok := signalValue([]byte{1, 2}, signalCandidate{StartBit: 1, BitLength: 8, ByteOrder: "unsigned"}); ok {
+		t.Fatal("expected non-byte-aligned field to be rejected")
+	}
+}
+
+func TestSignalContextStatsRetainsDistributionAndChangeRate(t *testing.T) {
+	stats := newSignalContextStats()
+	stats.add(1)
+	stats.add(1)
+	stats.add(2)
+	stats.add(2)
+	if stats.samples != 4 || stats.minimum != 1 || stats.maximum != 2 || len(stats.counts) != 2 {
+		t.Fatalf("unexpected stats: %+v", stats)
+	}
+	if stats.changeRate() != 1.0/3.0 {
+		t.Fatalf("change rate = %v, want %v", stats.changeRate(), 1.0/3.0)
+	}
+}
+
+func TestBaselineStateForPhaseKeyIsConservative(t *testing.T) {
+	for key, want := range map[string]string{
+		"baseline_position_0_initial": "position_0",
+		"baseline_position_0_returned": "position_0",
+		"baseline_position_1_settled": "position_1",
+		"baseline_position_1_settled_return": "position_1",
+		"baseline_position_2_settled": "position_2",
+		"baseline_position_1_transition": "transition",
+	} {
+		got, ok := baselineStateForPhaseKey(key)
+		if !ok || got != want { t.Errorf("%s => %q,%v; want %q,true", key, got, ok, want) }
+	}
+	if _, ok := baselineStateForPhaseKey("baseline_to_position_2"); ok {
+		t.Fatal("action phase must not be treated as a settled reference state")
+	}
+}

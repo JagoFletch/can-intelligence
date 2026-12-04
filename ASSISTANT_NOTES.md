@@ -91,3 +91,12 @@ This file records operational rules and project-specific reminders for future as
 - The general candidate confidence remains unchanged; contextual differences are evidence only and must not infer a vehicle-function label.
 - Baseline observations are references, never filters. Do not remove or suppress raw frames, messages, or candidates.
 - Do not deploy schema-only or partially implemented contextual analysis as a completed feature. Complete analysis generation, comparison API, tests and UI before deployment.
+
+
+## Signal context generation and API
+
+- Signal analysis now stores per-candidate context observations for the six settled/transition ignition baseline phases and for completed guided-test phases whose ignition-state mapping is known and whose network, interface and bitrate match the saved baseline.
+- Context observations include sample count, unique values, range, change rate and a value-frequency distribution. The distribution is descriptive and preserves context-specific variation.
+- `GET /api/analysis/signal-context` returns the latest run's context observations, including distinct supporting training-session count. It is a data API; do not claim the browser UI presents these results until a UI view is implemented.
+- Context observations are generated only when a signal-analysis run processes messages. Existing runs are not retroactively populated; rerun signal analysis after deployment to create them.
+- Context is separate from general candidate confidence. No automatic vehicle-function labels or confidence inflation.
