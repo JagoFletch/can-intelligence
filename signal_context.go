@@ -220,6 +220,10 @@ func saveSignalContextObservations(tx *sql.Tx, reader *sql.DB, runID, messageID 
 	return nil
 }
 
+func rawJSONFromSQLiteText(value string) json.RawMessage {
+	return json.RawMessage(value)
+}
+
 type signalContextObservation struct {
 	CandidateID int64 `json:"candidate_id"`
 	MessageID int64 `json:"message_id"`
@@ -277,14 +281,16 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		var item signalContextObservation
 		var canID int64
 		var extended int
+		var valueCountsJSON string
 		if err := rows.Scan(&item.CandidateID, &item.MessageID, &canID, &extended,
 			&item.StartBit, &item.BitLength, &item.ByteOrder, &item.ContextType,
 			&item.TrainingSessionID, &item.PhaseKey, &item.ReferenceState,
 			&item.SampleCount, &item.UniqueValues, &item.Minimum, &item.Maximum,
-			&item.ChangeRate, &item.ValueCounts, &item.SupportingSessions); err != nil {
+			&item.ChangeRate, &valueCountsJSON, &item.SupportingSessions); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read signal context row: " + err.Error()})
 			return
 		}
+		item.ValueCounts = rawJSONFromSQLiteText(valueCountsJSON)
 		item.CANID = fmt.Sprintf("0x%X", canID)
 		item.Format = "Standard"
 		if extended != 0 { item.Format = "Extended" }
