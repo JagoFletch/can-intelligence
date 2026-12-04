@@ -99,7 +99,7 @@ func TestRecoverInterruptedVehicleBaselineRejectsTimestampRegression(t *testing.
 	db, sessionID, _ := buildInterruptedBaselineFixture(t)
 	var frameID int64
 	if err := db.QueryRow("SELECT MIN(id)+1 FROM can_frames WHERE capture_id=2").Scan(&frameID); err != nil { t.Fatal(err) }
-	if _, err := db.Exec("UPDATE can_frames SET timestamp='2026-12-03T19:30:00Z' WHERE id=?",frameID); err != nil { t.Fatal(err) }
+	if _, err := db.Exec("UPDATE can_frames SET timestamp='2026-12-03T19:31:27.919537981Z' WHERE id=?",frameID); err != nil { t.Fatal(err) }
 	if _, err := recoverInterruptedVehicleBaseline(db, sessionID); err == nil {
 		t.Fatal("recovery accepted regressing CAN frame timestamps")
 	}

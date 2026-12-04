@@ -48,6 +48,13 @@ func recoverInterruptedVehicleBaseline(db *sql.DB, sessionID int64) (*vehicleBas
 	if sessionInterface != "can0" || sessionBitrate <= 0 {
 		return rollback(fmt.Errorf("the session does not identify a valid physical CAN capture"))
 	}
+	var runningSessions int
+	if err := tx.QueryRow("SELECT COUNT(*) FROM training_sessions WHERE status = 'running'").Scan(&runningSessions); err != nil {
+		return rollback(err)
+	}
+	if runningSessions != 0 {
+		return rollback(fmt.Errorf("another guided training session is still running"))
+	}
 	var existingBaseline int
 	if err := tx.QueryRow("SELECT EXISTS(SELECT 1 FROM vehicle_baselines)").Scan(&existingBaseline); err != nil {
 		return rollback(err)
@@ -80,11 +87,17 @@ func recoverInterruptedVehicleBaseline(db *sql.DB, sessionID int64) (*vehicleBas
 	var firstFrameAt, lastFrameAt string
 	if err := tx.QueryRow(`
 		SELECT COUNT(*),COUNT(DISTINCT can_id),COALESCE(SUM(is_error),0),COALESCE(SUM(is_remote),0),
-		       COALESCE(MIN(id),0),COALESCE(MAX(id),0),COALESCE(MIN(timestamp),''),COALESCE(MAX(timestamp),'')
+		       COALESCE(MIN(id),0),COALESCE(MAX(id),0)
 		FROM can_frames WHERE capture_id = ?
 	`, captureID).Scan(&actualFrameCount, &distinctCANIDs, &errorFrames, &remoteFrames,
-		&minFrameID, &maxFrameID, &firstFrameAt, &lastFrameAt); err != nil {
+		&minFrameID, &maxFrameID); err != nil {
 		return rollback(fmt.Errorf("cannot inspect retained CAN frames: %w", err))
+	}
+	if err := tx.QueryRow("SELECT timestamp FROM can_frames WHERE capture_id = ? ORDER BY id LIMIT 1", captureID).Scan(&firstFrameAt); err != nil {
+		return rollback(fmt.Errorf("cannot read first CAN frame timestamp: %w", err))
+	}
+	if err := tx.QueryRow("SELECT timestamp FROM can_frames WHERE capture_id = ? ORDER BY id DESC LIMIT 1", captureID).Scan(&lastFrameAt); err != nil {
+		return rollback(fmt.Errorf("cannot read final CAN frame timestamp: %w", err))
 	}
 	if actualFrameCount == 0 || distinctCANIDs == 0 || actualFrameCount != storedFrameCount {
 		return rollback(fmt.Errorf("capture frame count or CAN ID coverage does not match its stored capture record"))
@@ -227,12 +240,21 @@ func recoverInterruptedVehicleBaseline(db *sql.DB, sessionID int64) (*vehicleBas
 		var phaseFrames, phaseIDs, phaseErrors, phaseRemote int64
 		var phaseFirstAt, phaseLastAt string
 		if err := tx.QueryRow(`
-			SELECT COUNT(*),COUNT(DISTINCT can_id),COALESCE(SUM(is_error),0),COALESCE(SUM(is_remote),0),
-			       COALESCE(MIN(timestamp),''),COALESCE(MAX(timestamp),'')
+			SELECT COUNT(*),COUNT(DISTINCT can_id),COALESCE(SUM(is_error),0),COALESCE(SUM(is_remote),0)
 			FROM can_frames WHERE capture_id = ? AND id > ? AND id <= ?
 		`, captureID, phase.startFrameID, phase.endFrameID).Scan(
-			&phaseFrames, &phaseIDs, &phaseErrors, &phaseRemote, &phaseFirstAt, &phaseLastAt); err != nil {
+			&phaseFrames, &phaseIDs, &phaseErrors, &phaseRemote); err != nil {
 			return rollback(err)
+		}
+		if phaseFrames > 0 {
+			if err := tx.QueryRow("SELECT timestamp FROM can_frames WHERE capture_id = ? AND id > ? AND id <= ? ORDER BY id LIMIT 1",
+				captureID, phase.startFrameID, phase.endFrameID).Scan(&phaseFirstAt); err != nil {
+				return rollback(err)
+			}
+			if err := tx.QueryRow("SELECT timestamp FROM can_frames WHERE capture_id = ? AND id > ? AND id <= ? ORDER BY id DESC LIMIT 1",
+				captureID, phase.startFrameID, phase.endFrameID).Scan(&phaseLastAt); err != nil {
+				return rollback(err)
+			}
 		}
 		if phaseFrames == 0 || phaseIDs == 0 || phaseErrors != 0 || phaseRemote != 0 {
 			return rollback(fmt.Errorf("baseline phase %d has incomplete or invalid CAN frame evidence", index+1))
