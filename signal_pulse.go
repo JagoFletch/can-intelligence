@@ -43,7 +43,7 @@ func momentaryPulseDuration(item signalContextObservation, baseline uint64) (flo
 	values := parseValueCounts(counts)
 	_, baselineSeen := values[baseline]
 	_, pulseSeen := values[1-baseline]
-	if item.SampleCount < minimumSignalSamples || len(values) != 2 ||
+	if item.SampleCount < minimumMomentaryPulseSamples || len(values) != 2 ||
 		!baselineSeen || !pulseSeen ||
 		item.FirstValue != baseline || item.LastValue != baseline ||
 		item.TransitionCount != 2 || !item.TimingValid ||
@@ -87,7 +87,7 @@ func assessMomentaryPulsePatterns(observations []signalContextObservation) map[m
 		var baselineValues map[string]int
 		if json.Unmarshal(baseline.ValueCounts, &baselineValues) != nil { continue }
 		values := parseValueCounts(baselineValues)
-		if baseline.SampleCount < minimumSignalSamples || len(values) != 1 {
+		if baseline.SampleCount < minimumMomentaryPulseSamples || len(values) != 1 {
 			perSession[key] = sessionResult{reason:"The released-control baseline was not a stable single-bit state."}
 			continue
 		}
