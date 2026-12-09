@@ -237,3 +237,23 @@ func TestAnalysisStartRecordsCurrentEngineVersion(t *testing.T) {
 		t.Fatalf("unexpected analysis run: status=%s engine_version=%d",status,engineVersion)
 	}
 }
+
+
+func TestResumeDoesNotContinueInterruptedOlderEngineRun(t *testing.T) {
+	db, reader := newAnalysisTestDatabases(t)
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	result, err := db.Exec(`
+		INSERT INTO signal_analysis_runs (status,started_at,max_frame_id,total_messages,engine_version)
+		VALUES ('running',?,0,0,1)
+	`,now)
+	if err != nil { t.Fatal(err) }
+	runID, err := result.LastInsertId()
+	if err != nil { t.Fatal(err) }
+	manager := NewSignalAnalysisManager(db, reader)
+	if err := manager.Resume(); err != nil { t.Fatalf("resume stale analysis: %v",err) }
+	var status, message string
+	if err := db.QueryRow(`SELECT status,error FROM signal_analysis_runs WHERE id=?`,runID).Scan(&status,&message); err != nil { t.Fatal(err) }
+	if status != "failed" || message != "Superseded by a newer signal analysis engine" {
+		t.Fatalf("stale run was not safely superseded: status=%s error=%s",status,message)
+	}
+}
