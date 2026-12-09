@@ -2035,7 +2035,7 @@ function showFunctionEvidence(group) {
   const table = document.createElement('table');
   table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left;white-space:nowrap';
   const header = document.createElement('tr');
-  ['CAN ID','Signal location','Classification','Observed values','Training phase','Samples','Reason'].forEach(label => {
+  ['CAN ID','Signal location','Classification','Observed values','Training phase','Samples','Supporting sessions','Changed sessions','Evidence score','Reason'].forEach(label => {
     const th = document.createElement('th');
     th.textContent = label;
     th.style.cssText = 'padding:9px 7px;border-bottom:1px solid var(--line)';
@@ -2065,6 +2065,9 @@ function showFunctionEvidence(group) {
         values,
         item.phase_key,
         Number(item.sample_count || 0).toLocaleString(),
+        Number(item.supporting_sessions || 0).toLocaleString(),
+        Number(item.changed_sessions || 0).toLocaleString(),
+        Number(item.evidence_score || 0).toFixed(0) + '/100',
         item.classification_reason || 'Further evidence required'
       ];
       cells.forEach(value => {
