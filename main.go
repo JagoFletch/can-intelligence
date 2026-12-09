@@ -3366,20 +3366,18 @@ async function refreshLiveValidation(reset = false) {
       setText('validation-live-status',validationCandidates.length.toLocaleString()+' candidates · passive monitor');
       renderSignalActivityList();
     }
-    let activityChanged = false;
     for (const update of (data.updates || [])) {
       const id=Number(update.candidate_id);
       const previous=validationValues.get(id);
       if (previous && Number(previous.value)!==Number(update.value)) {
         validationActivity.set(id,{frame_id:Number(update.frame_id),timestamp:update.timestamp});
-        activityChanged = true;
       }
       validationValues.set(id,update);
       if (!validationSeenStates.has(id)) validationSeenStates.set(id,new Set());
       validationSeenStates.get(id).add(Number(update.value));
     }
     validationCursor=Number(data.next_frame_id || validationCursor);
-    if (activityChanged) renderSignalActivityList();
+    if ((data.updates || []).length) renderSignalActivityList();
     if (!validationInitialised && data.note) setText('validation-live-status',data.note);
     renderValidationIndicator();
   } catch(error) {
