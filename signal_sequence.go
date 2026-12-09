@@ -1,6 +1,9 @@
 package main
 
-import "fmt"
+import (
+	"encoding/json"
+	"fmt"
+)
 
 type controlCycleAssessment struct {
 	Classification string
@@ -83,5 +86,86 @@ func assessRepeatedControlCycle(bitLength int, protocol string, phases map[strin
 	result.Reason = "Both repetitions show a stable baseline, a changed state during the action, a stable held state, and a return to the original state. This is a complete behavioural cycle, not yet a physical-function identification."
 	result.Repetitions = 2
 	result.EvidenceScore = 75
+	return result
+}
+
+
+type controlSequenceKey struct {
+	CandidateID int64
+	Protocol string
+}
+type controlSequenceSessionKey struct {
+	controlSequenceKey
+	SessionID int64
+}
+
+func assessSignalControlSequences(observations []signalContextObservation) map[controlSequenceKey]controlCycleAssessment {
+	bySession := make(map[controlSequenceSessionKey]map[string]binaryPhaseEvidence)
+	bitLengths := make(map[controlSequenceKey]int)
+	for _, item := range observations {
+		if item.ContextType != "training" || item.TrainingSessionID <= 0 || item.Protocol == "" || item.BitLength != 1 {
+			continue
+		}
+		var rawCounts map[string]int
+		if err := json.Unmarshal(item.ValueCounts, &rawCounts); err != nil { continue }
+		key := controlSequenceKey{CandidateID: item.CandidateID, Protocol: item.Protocol}
+		sessionKey := controlSequenceSessionKey{controlSequenceKey: key, SessionID: item.TrainingSessionID}
+		if bySession[sessionKey] == nil { bySession[sessionKey] = make(map[string]binaryPhaseEvidence) }
+		bySession[sessionKey][item.PhaseKey] = binaryPhaseEvidence{
+			SessionID: item.TrainingSessionID,
+			PhaseKey: item.PhaseKey,
+			SampleCount: item.SampleCount,
+			ChangeRate: item.ChangeRate,
+			TransitionCount: item.TransitionCount,
+			FirstValue: item.FirstValue,
+			LastValue: item.LastValue,
+			LeadingRunFraction: item.LeadingRunFraction,
+			TrailingRunFraction: item.TrailingRunFraction,
+			Counts: parseValueCounts(rawCounts),
+		}
+		bitLengths[key] = item.BitLength
+	}
+
+	type aggregate struct { supporting, confirmed int; lastReason string }
+	aggregates := make(map[controlSequenceKey]aggregate)
+	for sessionKey, phases := range bySession {
+		assessment := assessRepeatedControlCycle(bitLengths[sessionKey.controlSequenceKey], sessionKey.Protocol, phases)
+		if assessment.Classification == "insufficient_sequence_evidence" { continue }
+		current := aggregates[sessionKey.controlSequenceKey]
+		current.supporting++
+		if assessment.Classification == "control_cycle_candidate" {
+			current.confirmed++
+		}
+		current.lastReason = assessment.Reason
+		aggregates[sessionKey.controlSequenceKey] = current
+	}
+
+	result := make(map[controlSequenceKey]controlCycleAssessment)
+	for key, current := range aggregates {
+		assessment := controlCycleAssessment{
+			SupportingSessions: current.supporting,
+			ConfirmedSessions: current.confirmed,
+			Repetitions: 2,
+		}
+		switch {
+		case current.confirmed == 0:
+			assessment.Classification = "inconsistent_control_cycle"
+			assessment.EvidenceScore = 35
+			assessment.Reason = "The complete two-repetition sequence was available, but the expected stable state changes and returns were not reproduced. " + current.lastReason
+		case current.confirmed == current.supporting && current.confirmed >= 2:
+			assessment.Classification = "repeatable_control_cycle"
+			assessment.EvidenceScore = 95
+			assessment.Reason = fmt.Sprintf("Both complete control cycles were reproduced in all %d independent completed training sessions. Each cycle shows a stable baseline, changed state, held state and return. This is strong behavioural evidence, not a physical-function identification.", current.confirmed)
+		case current.confirmed == current.supporting:
+			assessment.Classification = "control_cycle_candidate"
+			assessment.EvidenceScore = 75
+			assessment.Reason = "Both complete control cycles were observed in one completed training session. Independent-session replication is still needed."
+		default:
+			assessment.Classification = "inconsistent_control_cycle"
+			assessment.EvidenceScore = 50
+			assessment.Reason = fmt.Sprintf("The complete sequence was available in %d sessions, but only %d reproduced both cycles. Further evidence is needed.", current.supporting, current.confirmed)
+		}
+		result[key] = assessment
+	}
 	return result
 }
