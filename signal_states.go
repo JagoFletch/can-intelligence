@@ -125,12 +125,10 @@ func assessMultiStateEncodings(observations []signalContextObservation) map[int6
 				break
 			}
 		}
-		perProtocol[key] = perProtocol[key]
 		if perProtocol[key] == nil { perProtocol[key] = make(map[int64]signalStateSessionEvidence) }
 		perProtocol[key][key.SessionID] = signalStateSessionEvidence{baseline:baselineValue,target:targetValue,complete:complete}
 	}
 
-	type protocolState struct { protocol string; value uint64; sessions int }
 	type candidateAggregate struct {
 		baseline *uint64
 		states map[uint64]map[string]int
