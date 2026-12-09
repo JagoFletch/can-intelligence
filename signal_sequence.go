@@ -23,11 +23,13 @@ func stableBinaryPhaseAt(phase binaryPhaseEvidence, value uint64) bool {
 		phase.LeadingRunFraction >= 0.8 && phase.TrailingRunFraction >= 0.8
 }
 
-func phaseEndsInBinaryState(phase binaryPhaseEvidence, value uint64) bool {
+func phaseTransitionsToState(phase binaryPhaseEvidence, from, to uint64) bool {
 	values := valueSet(phase.Counts)
-	_, observed := values[value]
+	_, fromObserved := values[from]
+	_, toObserved := values[to]
 	return phase.SampleCount >= minimumSignalSamples &&
-		observed && phase.LastValue == value &&
+		fromObserved && toObserved && from != to &&
+		phase.TransitionCount > 0 && phase.LastValue == to &&
 		phase.TrailingRunFraction >= 0.8
 }
 
@@ -73,9 +75,9 @@ func assessRepeatedControlCycle(bitLength int, protocol string, phases map[strin
 			result.Reason = fmt.Sprintf("Repetition %d is missing one or more action, held-state or return phases.", repetition)
 			return result
 		}
-		if !phaseEndsInBinaryState(action, changedValue) ||
+		if !phaseTransitionsToState(action, baselineValue, changedValue) ||
 			!stableBinaryPhaseAt(observed, changedValue) ||
-			!phaseEndsInBinaryState(returning, baselineValue) ||
+			!phaseTransitionsToState(returning, changedValue, baselineValue) ||
 			!stableBinaryPhaseAt(returned, baselineValue) {
 			result.Classification = "incomplete_control_cycle"
 			result.Reason = fmt.Sprintf("Repetition %d does not show a stable change from baseline to the opposite state and a stable return.", repetition)
