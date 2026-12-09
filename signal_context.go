@@ -229,19 +229,6 @@ func saveSignalContextObservations(tx *sql.Tx, reader *sql.DB, runID, messageID 
 	return nil
 }
 
-func trainingValueSetsForObservation(items []signalContextObservation, candidateID int64) map[string]struct{} {
-	values := make(map[string]struct{})
-	for i, item := range items {
-		if item.CandidateID != candidateID { continue }
-		var counts map[string]int
-		if json.Unmarshal(item.ValueCounts, &counts) == nil {
-			for value := range counts { values[value] = struct{}{} }
-		}
-		_ = i
-	}
-	return values
-}
-
 func rawJSONFromSQLiteText(value string) json.RawMessage {
 	return json.RawMessage(value)
 }
@@ -352,15 +339,15 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		phases map[string]struct{}
 	}
 	behaviours := make(map[int64]*candidateBehaviour)
-	for _, item := range result {
+	for i, item := range result {
 		b := behaviours[item.CandidateID]
 		if b == nil {
 			b = &candidateBehaviour{baseline: make(map[string]struct{}), training: make(map[string]struct{}), sessions: make(map[int64]struct{}), phases: make(map[string]struct{})}
 			behaviours[item.CandidateID] = b
 		}
-		for value := range trainingValueSetsForObservation(result, item.CandidateID) {
-			if item.ContextType == "baseline" { b.baseline[value] = struct{}{} } else { b.training[value] = struct{}{} }
-		}
+		target := b.training
+		if item.ContextType == "baseline" { target = b.baseline }
+		for value := range trainingValueSets[i] { target[value] = struct{}{} }
 		if item.ContextType == "training" {
 			b.sessions[item.TrainingSessionID] = struct{}{}
 			b.phases[item.PhaseKey] = struct{}{}
