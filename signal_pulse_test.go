@@ -22,8 +22,8 @@ func completePulseTestSession(candidate, session int64, duration1, duration2 flo
 	return []signalContextObservation{
 		pulseTestObservation(candidate, session, "lock_button_baseline", map[string]int{"0":20}, 0, 0, 0, 0, 0, false),
 		pulseTestObservation(candidate, session, "lock_button_press_1", map[string]int{"0":18,"1":2}, 0, 0, 2, 1, duration1, true),
-		pulseTestObservation(candidate, session, "lock_button_observed_1", map[string]int{"0":500}, 0, 0, 0, 0, 0, false),
-		pulseTestObservation(candidate, session, "lock_button_press_2", map[string]int{"0":498,"1":2}, 0, 0, 2, 1, duration2, true),
+		pulseTestObservation(candidate, session, "lock_button_observed_1", map[string]int{"0":20}, 0, 0, 0, 0, 0, false),
+		pulseTestObservation(candidate, session, "lock_button_press_2", map[string]int{"0":18,"1":2}, 0, 0, 2, 1, duration2, true),
 		pulseTestObservation(candidate, session, "lock_button_observed_2", map[string]int{"0":500}, 0, 0, 0, 0, 0, false),
 	}
 }
@@ -56,7 +56,7 @@ func TestAssessMomentaryPulsePatternsRejectsUnstableOrUnreturnedSignal(t *testin
 	}
 
 	items = completePulseTestSession(5, 20, 0.15, 0.16)
-	items[2].ValueCounts = json.RawMessage(`{"0":250,"1":250}`)
+	items[2].ValueCounts = json.RawMessage(`{"0":10,"1":10}`)
 	items[2].TransitionCount = 2
 	got = assessMomentaryPulsePatterns(items)
 	if _, exists := got[momentaryPulseKey{CandidateID:5, Protocol:"lock_button"}]; exists {
