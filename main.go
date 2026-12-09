@@ -1958,7 +1958,7 @@ function renderVehicleFunctionCards(observations) {
     const definition = definitions.find(([prefix]) => phaseKey === prefix || phaseKey.startsWith(prefix + '_'));
     if (!definition) continue;
     const key = definition[0];
-    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), controlCycles:new Set(), repeatableCycles:new Set(), periodicToggles:new Set(), repeatablePeriodicToggles:new Set(), momentaryPulses:new Set(), repeatableMomentaryPulses:new Set(), sessions:new Set(), observations:0, items:[]});
+    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), controlCycles:new Set(), repeatableCycles:new Set(), periodicToggles:new Set(), repeatablePeriodicToggles:new Set(), momentaryPulses:new Set(), repeatableMomentaryPulses:new Set(), multistateEncodings:new Set(), sessions:new Set(), observations:0, items:[]});
     const group = groups.get(key);
     group.items.push(item);
     group.candidates.add(String(item.candidate_id));
@@ -1970,6 +1970,7 @@ function renderVehicleFunctionCards(observations) {
     if (item.periodic_classification === 'repeatable_periodic_toggle') group.repeatablePeriodicToggles.add(String(item.candidate_id));
     if (item.momentary_pulse_classification === 'momentary_pulse_candidate' || item.momentary_pulse_classification === 'repeatable_momentary_pulse') group.momentaryPulses.add(String(item.candidate_id));
     if (item.momentary_pulse_classification === 'repeatable_momentary_pulse') group.repeatableMomentaryPulses.add(String(item.candidate_id));
+    if (item.state_encoding_classification === 'repeatable_multistate_encoding') group.multistateEncodings.add(String(item.candidate_id));
     if (item.training_session_id) group.sessions.add(String(item.training_session_id));
     group.observations++;
   }
@@ -2001,7 +2002,8 @@ function renderVehicleFunctionCards(observations) {
       group.periodicToggles.size.toLocaleString() + ' show periodic binary toggling, including ' +
       group.repeatablePeriodicToggles.size.toLocaleString() + ' reproduced across independent sessions; ' +
       group.momentaryPulses.size.toLocaleString() + ' show a brief press-phase pulse, including ' +
-      group.repeatableMomentaryPulses.size.toLocaleString() + ' reproduced across independent sessions.';
+      group.repeatableMomentaryPulses.size.toLocaleString() + ' reproduced across independent sessions; ' +
+      group.multistateEncodings.size.toLocaleString() + ' show repeatable multi-state numeric encoding.';
     const status = document.createElement('span');
     status.className = 'function-status';
     status.textContent = group.sessions.size > 1 ? 'Repeated candidate evidence' : 'Candidate evidence';
@@ -2049,7 +2051,7 @@ function showFunctionEvidence(group) {
   const table = document.createElement('table');
   table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left;white-space:nowrap';
   const header = document.createElement('tr');
-  ['CAN ID','Signal location','Classification','Control sequence','Sequence score','Sequence reason','Periodicity','Estimated cycle','Toggle interval CV','Periodic sessions','Momentary pulse','Pulse duration','Pulse sessions','Observed values','Training phase','Samples','Transitions','First → last','Stable start','Stable end','Supporting sessions','Sequence sessions','Sequence confirmed','Changed sessions','Evidence score','Reason'].forEach(label => {
+  ['CAN ID','Signal location','Classification','Control sequence','Sequence score','Sequence reason','Periodicity','Estimated cycle','Toggle interval CV','Periodic sessions','Momentary pulse','Pulse duration','Pulse sessions','Multi-state encoding','State count','State mapping','State sessions','Observed values','Training phase','Samples','Transitions','First → last','Stable start','Stable end','Supporting sessions','Sequence sessions','Sequence confirmed','Changed sessions','Evidence score','Reason'].forEach(label => {
     const th = document.createElement('th');
     th.textContent = label;
     th.style.cssText = 'padding:9px 7px;border-bottom:1px solid var(--line)';
@@ -2086,6 +2088,10 @@ function showFunctionEvidence(group) {
         item.momentary_pulse_classification || '—',
         Number(item.momentary_pulse_duration_seconds || 0) > 0 ? Number(item.momentary_pulse_duration_seconds).toFixed(3) + ' s' : '—',
         Number(item.momentary_pulse_supporting_sessions || 0).toLocaleString(),
+        item.state_encoding_classification || '—',
+        Number(item.state_encoding_state_count || 0).toLocaleString(),
+        item.state_encoding_state_map || '—',
+        Number(item.state_encoding_supporting_sessions || 0).toLocaleString(),
         values,
         item.phase_key,
         Number(item.sample_count || 0).toLocaleString(),
