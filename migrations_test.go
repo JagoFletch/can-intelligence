@@ -625,7 +625,28 @@ func TestMigrationV9AddsOrderedSignalMeasurements(t *testing.T) {
 	`)
 	if err != nil { t.Fatal(err) }
 	if err := migrateToV8(db); err != nil { t.Fatalf("v8 migration failed: %v", err) }
+	_, err = db.Exec(`
+		INSERT INTO signal_analysis_runs (id) VALUES (1);
+		INSERT INTO can_messages (id) VALUES (1);
+		INSERT INTO signal_candidates (id) VALUES (1);
+		INSERT INTO training_sessions (id) VALUES (1);
+		INSERT INTO training_phases (id) VALUES (1);
+		INSERT INTO signal_context_observations (
+			run_id,candidate_id,message_id,context_type,source_phase_id,
+			training_session_id,phase_key,reference_state,sample_count,
+			unique_values,minimum_value,maximum_value,change_rate,value_counts_json,created_at
+		) VALUES (1,1,1,'training',1,1,'brake_observed_repeat_1','position_2',
+			250,2,0,1,0.01,'{"0":100,"1":150}','2026-12-09T00:00:00Z');
+	`)
+	if err != nil { t.Fatalf("could not seed pre-migration observation: %v", err) }
 	if err := migrateToV9(db); err != nil { t.Fatalf("v9 migration failed: %v", err) }
+	var transitionCount int64
+	var firstValue, lastValue int64
+	var leading, trailing float64
+	if err := db.QueryRow(`SELECT transition_count,first_value,last_value,leading_run_fraction,trailing_run_fraction FROM signal_context_observations WHERE id=1`).Scan(&transitionCount,&firstValue,&lastValue,&leading,&trailing); err != nil { t.Fatal(err) }
+	if transitionCount != 0 || firstValue != 0 || lastValue != 0 || leading != 0 || trailing != 0 {
+		t.Fatalf("existing observations should be preserved with neutral temporal defaults: %d %d %d %v %v",transitionCount,firstValue,lastValue,leading,trailing)
+	}
 	for _, column := range []string{"transition_count","first_value","last_value","leading_run_fraction","trailing_run_fraction"} {
 		var count int
 		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('signal_context_observations') WHERE name = ?`, column).Scan(&count); err != nil { t.Fatal(err) }
