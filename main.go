@@ -1997,7 +1997,8 @@ async function refreshSignalAnalysis() {
   }
 }
 
-function renderVehicleFunctionCards(observations) {
+function renderVehicleFunctionCards(observations, attributions) {
+  const attributionByCandidate = new Map((attributions || []).map(item => [String(item.candidate_id), item]));
   const target = $('vehicle-function-cards');
   if (!target) return;
   target.replaceChildren();
@@ -2034,10 +2035,15 @@ function renderVehicleFunctionCards(observations) {
     const definition = definitions.find(([prefix]) => phaseKey === prefix || phaseKey.startsWith(prefix + '_'));
     if (!definition) continue;
     const key = definition[0];
-    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), controlCycles:new Set(), repeatableCycles:new Set(), periodicToggles:new Set(), repeatablePeriodicToggles:new Set(), momentaryPulses:new Set(), repeatableMomentaryPulses:new Set(), multistateEncodings:new Set(), sessions:new Set(), observations:0, items:[]});
+    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), controlCycles:new Set(), repeatableCycles:new Set(), periodicToggles:new Set(), repeatablePeriodicToggles:new Set(), momentaryPulses:new Set(), repeatableMomentaryPulses:new Set(), multistateEncodings:new Set(), eventSpecific:new Set(), eventAssociated:new Set(), multiEvent:new Set(), backgroundConfounded:new Set(), sessions:new Set(), observations:0, items:[]});
     const group = groups.get(key);
     group.items.push(item);
     group.candidates.add(String(item.candidate_id));
+    const attribution = attributionByCandidate.get(String(item.candidate_id));
+    if (attribution?.classification === 'event_specific_repeatable') group.eventSpecific.add(String(item.candidate_id));
+    if (attribution?.classification === 'event_associated_repeatable') group.eventAssociated.add(String(item.candidate_id));
+    if (attribution?.classification === 'multi_event_associated') group.multiEvent.add(String(item.candidate_id));
+    if (attribution?.classification === 'background_confounded') group.backgroundConfounded.add(String(item.candidate_id));
     if (item.signal_classification === 'binary_state_change_candidate' || item.signal_classification === 'repeatable_binary_behaviour') group.binary.add(String(item.candidate_id));
     if (item.signal_classification === 'repeatable_binary_behaviour') group.repeatableBinary.add(String(item.candidate_id));
     if (item.control_sequence_classification === 'control_cycle_candidate' || item.control_sequence_classification === 'repeatable_control_cycle') group.controlCycles.add(String(item.candidate_id));
@@ -2079,7 +2085,11 @@ function renderVehicleFunctionCards(observations) {
       group.repeatablePeriodicToggles.size.toLocaleString() + ' reproduced across independent sessions; ' +
       group.momentaryPulses.size.toLocaleString() + ' show a brief press-phase pulse, including ' +
       group.repeatableMomentaryPulses.size.toLocaleString() + ' reproduced across independent sessions; ' +
-      group.multistateEncodings.size.toLocaleString() + ' show repeatable multi-state numeric encoding.';
+      group.multistateEncodings.size.toLocaleString() + ' show repeatable multi-state numeric encoding. ' +
+      group.eventSpecific.size.toLocaleString() + ' meet event-specific repeatability criteria; ' +
+      group.eventAssociated.size.toLocaleString() + ' are repeatably event-associated; ' +
+      group.multiEvent.size.toLocaleString() + ' respond across multiple protocols; ' +
+      group.backgroundConfounded.size.toLocaleString() + ' also change during the ignition baseline.';
     const status = document.createElement('span');
     status.className = 'function-status';
     status.textContent = group.sessions.size > 1 ? 'Repeated candidate evidence' : 'Candidate evidence';
@@ -2334,7 +2344,7 @@ async function refreshSignalContext() {
     const groups = data.groups || [];
     const attributions = data.event_attributions || [];
     renderSignalEventAttributions(attributions);
-    renderVehicleFunctionCards(observations);
+    renderVehicleFunctionCards(observations, attributions);
     renderSignalGroups(groups);
     renderSignalRelationships(relationships);
     body.replaceChildren();
