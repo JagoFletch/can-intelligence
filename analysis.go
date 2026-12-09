@@ -85,8 +85,10 @@ func (m *SignalAnalysisManager) Resume() error {
 	if baseline == nil { return nil }
 	var engineVersion int
 	err = m.db.QueryRow(`SELECT engine_version FROM signal_analysis_runs ORDER BY id DESC LIMIT 1`).Scan(&engineVersion)
-	if err == sql.ErrNoRows { return nil }
-	if err != nil { return fmt.Errorf("cannot read previous analysis engine version: %w", err) }
+	if err != nil && err != sql.ErrNoRows {
+		return fmt.Errorf("cannot read previous analysis engine version: %w", err)
+	}
+	if err == sql.ErrNoRows { engineVersion = 0 }
 	if engineVersion < currentSignalAnalysisEngineVersion {
 		if _, err := m.Start(); err != nil {
 			return fmt.Errorf("cannot rebuild stale signal analysis: %w", err)
