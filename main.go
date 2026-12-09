@@ -541,6 +541,39 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 }
 @media(max-width:360px) {.grid {grid-template-columns:1fr 1fr}}
 
+.discovery-details {
+  margin:18px 0;
+  border:1px solid var(--line);
+  border-radius:12px;
+  background:var(--panel);
+  overflow:hidden;
+}
+.discovery-details > summary {
+  cursor:pointer;
+  list-style:none;
+  padding:15px 17px;
+  font-weight:700;
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  gap:12px;
+}
+.discovery-details > summary::-webkit-details-marker { display:none; }
+.discovery-details > summary::after { content:"+"; color:var(--accent); font-size:20px; line-height:1; }
+.discovery-details[open] > summary { border-bottom:1px solid var(--line); }
+.discovery-details[open] > summary::after { content:"−"; }
+.discovery-details > .panel { margin:0; border:0; border-radius:0; }
+.function-grid { margin:12px 0 22px; }
+.function-card { display:flex; flex-direction:column; gap:8px; min-height:145px; }
+.function-card h3 { margin:0; font-size:15px; }
+.function-card .function-count { font-size:24px; font-weight:750; }
+.function-card .function-note { color:var(--muted); font-size:12px; line-height:1.45; }
+.function-card .function-status {
+  align-self:flex-start; border:1px solid #66553b; background:#332c22;
+  color:#e9c895; border-radius:20px; padding:4px 8px; font-size:11px;
+}
+
+
 .control-grid {
   display:grid;
   grid-template-columns:repeat(3,minmax(0,1fr));
@@ -949,7 +982,12 @@ body.training-open { overflow:hidden; }
 
     <div class="notice">Message discovery records which CAN messages have been observed, how frequently they occur and their data lengths. It does not yet establish what those messages mean.</div>
 
-    <div class="section-title">Historical signal analysis</div>
+    <h3 class="section-title">Vehicle function overview</h3>
+    <div id="vehicle-function-cards" class="grid function-grid">
+      <div class="placeholder" style="grid-column:1/-1">Loading function evidence…</div>
+    </div>
+
+    <details class="discovery-details"><summary>Historical signal analysis</summary>
     <div class="panel">
       <div class="panel-head">
         <strong>Analyse stored CAN frames</strong>
@@ -969,7 +1007,9 @@ body.training-open { overflow:hidden; }
       </div>
     </div>
 
-    <div class="section-title">Signal candidates</div>
+    </details>
+
+<details class="discovery-details"><summary>Signal candidates</summary>
     <div class="panel">
       <div class="panel-head">
         <strong>Fields showing variation</strong>
@@ -999,7 +1039,9 @@ body.training-open { overflow:hidden; }
       </div>
     </div>
 
-    <div class="section-title">Baseline-informed signal context</div>
+    </details>
+
+<details class="discovery-details"><summary>Baseline-informed signal context</summary>
     <div class="panel">
       <div class="panel-head">
         <strong>Signal behaviour by ignition state and test phase</strong>
@@ -1030,7 +1072,9 @@ body.training-open { overflow:hidden; }
       </div>
     </div>
 
-    <div class="section-title">Discovered message catalogue</div>
+    </details>
+
+<details class="discovery-details"><summary>Discovered message catalogue</summary>
     <div class="panel">
       <div class="panel-head">
         <strong>Observed CAN messages</strong>
@@ -1060,7 +1104,9 @@ body.training-open { overflow:hidden; }
       </div>
     </div>
 
-    <div class="section-title">How interpretations are handled</div>
+    </details>
+
+<details class="discovery-details"><summary>How interpretations are handled</summary>
     <div class="panel">
       <div class="panel-body">
         <div class="status-row"><span>Raw CAN frames</span><span>Retained independently</span></div>
@@ -1070,7 +1116,9 @@ body.training-open { overflow:hidden; }
         <div class="status-row"><span>Previous interpretations</span><span>Must remain traceable</span></div>
       </div>
     </div>
-  </section>
+  </details>
+
+</section>
 
   <section id="training" hidden>
     <div class="eyebrow">CONTROLLED OBSERVATIONS</div>
@@ -1687,6 +1735,7 @@ function toggleCapturePause() {
 /* Database and discovery screens */
 
 let discoveredMessages = [];
+let signalCandidateRecords = [];
 
 function formatDatabaseTime(value) {
   if (!value) return '—';
@@ -1818,6 +1867,7 @@ async function refreshSignalAnalysis() {
       responses.map(response => response.json())
     );
     const candidates = candidateData.candidates || [];
+    signalCandidateRecords = candidates;
     const running = status.status === 'running';
     $('analysis-start-button').disabled = running;
     $('analysis-progress').value = Number(status.progress || 0);
@@ -1865,6 +1915,95 @@ async function refreshSignalAnalysis() {
   }
 }
 
+function renderVehicleFunctionCards(observations) {
+  const target = $('vehicle-function-cards');
+  if (!target) return;
+  target.replaceChildren();
+
+  const definitions = [
+    ['hazards', 'Hazard warning lights', 'Hazard switch and automatic flashing behaviour'],
+    ['brake', 'Brake pedal', 'Brake pedal pressed and released states'],
+    ['clutch', 'Clutch pedal', 'Clutch pedal pressed and released states'],
+    ['accelerator', 'Accelerator pedal', 'Accelerator pedal position changes'],
+    ['ignition', 'Ignition system', 'Ignition positions and transitions'],
+    ['passenger_window_up', 'Passenger window · up', 'Passenger window raising behaviour'],
+    ['passenger_window_down', 'Passenger window · down', 'Passenger window lowering behaviour'],
+    ['driver_window_up_short', 'Driver window · short up', 'Short-press driver window raising behaviour'],
+    ['driver_window_down_short', 'Driver window · short down', 'Short-press driver window lowering behaviour'],
+    ['driver_window_up_long', 'Driver window · long up', 'Long-press driver window raising behaviour'],
+    ['driver_window_down_long', 'Driver window · long down', 'Long-press driver window lowering behaviour'],
+    ['gear_1', 'First gear', 'First-gear selection and return to neutral'],
+    ['gear_2', 'Second gear', 'Second-gear selection and return to neutral'],
+    ['gear_3', 'Third gear', 'Third-gear selection and return to neutral'],
+    ['gear_4', 'Fourth gear', 'Fourth-gear selection and return to neutral'],
+    ['gear_5', 'Fifth gear', 'Fifth-gear selection and return to neutral'],
+    ['gear_6', 'Sixth gear', 'Sixth-gear selection and return to neutral'],
+    ['gear_reverse', 'Reverse gear', 'Reverse selection and return to neutral'],
+    ['driver_door', 'Driver door', 'Driver door open and closed states'],
+    ['passenger_door', 'Passenger door', 'Passenger door open and closed states'],
+    ['sliding_door', 'Sliding door', 'Sliding door open and closed states'],
+    ['lock_button', 'Central locking', 'Lock and unlock control behaviour'],
+    ['unlock_button', 'Unlock control', 'Unlock button behaviour']
+  ];
+  const training = observations.filter(item => item.context_type === 'training');
+  const groups = new Map();
+  for (const item of training) {
+    const phaseKey = String(item.phase_key || '');
+    const definition = definitions.find(([prefix]) => phaseKey === prefix || phaseKey.startsWith(prefix + '_'));
+    if (!definition) continue;
+    const key = definition[0];
+    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), sessions:new Set(), observations:0});
+    const group = groups.get(key);
+    group.candidates.add(String(item.candidate_id));
+    if (item.training_session_id) group.sessions.add(String(item.training_session_id));
+    group.observations++;
+  }
+
+  const candidateIDs = new Set(signalCandidateRecords.map(item => String(item.id ?? item.candidate_id ?? '')).filter(Boolean));
+  const contextualIDs = new Set(training.map(item => String(item.candidate_id)));
+  const unclassified = [...candidateIDs].filter(id => !contextualIDs.has(id)).length;
+
+  for (const group of groups.values()) {
+    const card = document.createElement('article');
+    card.className = 'card function-card';
+    const heading = document.createElement('h3');
+    heading.textContent = group.definition[1];
+    const count = document.createElement('div');
+    count.className = 'function-count';
+    count.textContent = group.candidates.size.toLocaleString();
+    const note = document.createElement('div');
+    note.className = 'function-note';
+    note.textContent = group.definition[2] + '. ' + group.sessions.size.toLocaleString() +
+      ' supporting training session(s); ' + group.observations.toLocaleString() + ' contextual observations.';
+    const status = document.createElement('span');
+    status.className = 'function-status';
+    status.textContent = group.sessions.size > 1 ? 'Repeated candidate evidence' : 'Candidate evidence';
+    card.append(heading, count, note, status);
+    target.appendChild(card);
+  }
+
+  if (unclassified > 0 || groups.size === 0) {
+    const card = document.createElement('article');
+    card.className = 'card function-card';
+    const heading = document.createElement('h3');
+    heading.textContent = 'Unclassified signal candidates';
+    const count = document.createElement('div');
+    count.className = 'function-count';
+    count.textContent = unclassified.toLocaleString();
+    const note = document.createElement('div');
+    note.className = 'function-note';
+    note.textContent = 'Variable fields without a supported association to one of the recorded vehicle-function exercises.';
+    const status = document.createElement('span');
+    status.className = 'function-status';
+    status.textContent = 'Unclassified';
+    card.append(heading, count, note, status);
+    target.appendChild(card);
+  }
+  if (groups.size === 0 && unclassified === 0) {
+    target.innerHTML = '<div class="placeholder" style="grid-column:1/-1">No vehicle-function candidates yet. Run signal analysis and complete controlled exercises to build evidence.</div>';
+  }
+}
+
 async function refreshSignalContext() {
   const body = $('signal-context-rows');
   try {
@@ -1872,6 +2011,7 @@ async function refreshSignalContext() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Signal context API failed');
     const observations = data.observations || [];
+    renderVehicleFunctionCards(observations);
     body.replaceChildren();
     if (observations.length === 0) {
       showDatabaseTableMessage('signal-context-rows', 11,
