@@ -12,6 +12,12 @@ import (
 )
 
 type validationLockEvidence struct {
+	NetworkID int64 `json:"network_id"`
+	CANID int64 `json:"can_id"`
+	Extended bool `json:"extended"`
+	StartBit int `json:"start_bit"`
+	BitLength int `json:"bit_length"`
+	ByteOrder string `json:"byte_order"`
 	MinimumValue uint64 `json:"minimum_value"`
 	MaximumValue uint64 `json:"maximum_value"`
 	Unit string `json:"unit"`
@@ -21,6 +27,9 @@ type validationLockEvidence struct {
 type validationCandidate struct {
 	CandidateID int64 `json:"candidate_id"`
 	MessageID int64 `json:"message_id"`
+	NetworkID int64 `json:"network_id"`
+	CANIDValue int64 `json:"-"`
+	Extended bool `json:"-"`
 	CANID string `json:"can_id"`
 	Format string `json:"format"`
 	StartBit int `json:"start_bit"`
@@ -61,6 +70,50 @@ type validationCandidateKey struct {
 	NetworkID int64
 	CANID int64
 	Extended bool
+}
+
+type validationLockKey struct {
+	MessageID int64
+	NetworkID int64
+	CANID int64
+	Extended bool
+	StartBit int
+	BitLength int
+	ByteOrder string
+}
+
+func lockKeyForCandidate(candidate validationCandidate) validationLockKey {
+	return validationLockKey{
+		MessageID:candidate.MessageID, NetworkID:candidate.NetworkID,
+		CANID:candidate.CANIDValue, Extended:candidate.Extended,
+		StartBit:candidate.StartBit, BitLength:candidate.BitLength, ByteOrder:candidate.ByteOrder,
+	}
+}
+
+func lockKeyForEvidence(messageID int64, evidence validationLockEvidence) validationLockKey {
+	return validationLockKey{
+		MessageID:messageID, NetworkID:evidence.NetworkID, CANID:evidence.CANID,
+		Extended:evidence.Extended, StartBit:evidence.StartBit,
+		BitLength:evidence.BitLength, ByteOrder:evidence.ByteOrder,
+	}
+}
+
+func latestFieldInterpretation(tx *sql.Tx, key validationLockKey) (sql.NullInt64, string, error) {
+	rows, err := tx.Query(`SELECT id, COALESCE(category,''), COALESCE(evidence,'')
+		FROM interpretations WHERE entity_type='signal_field' AND entity_id=? ORDER BY id DESC`, key.MessageID)
+	if err != nil { return sql.NullInt64{}, "", err }
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var category, raw string
+		if err:=rows.Scan(&id,&category,&raw);err!=nil { return sql.NullInt64{},"",err }
+		var evidence validationLockEvidence
+		if json.Unmarshal([]byte(raw),&evidence)!=nil { continue }
+		if lockKeyForEvidence(key.MessageID,evidence)==key {
+			return sql.NullInt64{Int64:id,Valid:true},category,rows.Err()
+		}
+	}
+	return sql.NullInt64{},"",rows.Err()
 }
 
 func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
@@ -115,6 +168,9 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read candidate metadata: "+err.Error()})
 			return
 		}
+		item.NetworkID=networkID
+		item.CANIDValue=canID
+		item.Extended=extended!=0
 		item.CANID=fmt.Sprintf("0x%X",canID)
 		item.Format="Standard"
 		if extended!=0 { item.Format="Extended" }
@@ -127,35 +183,35 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 	if err:=rows.Err();err!=nil { _=rows.Close(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot finish reading candidates: "+err.Error()}); return }
 	_ = rows.Close()
 
-	locks, err := a.db.Query(`
-		SELECT i.entity_id, i.interpretation, COALESCE(i.category,''), COALESCE(i.evidence,''), i.created_at
+	lockRows, err := a.db.Query(`
+		SELECT i.entity_id, COALESCE(i.interpretation,''), COALESCE(i.category,''), COALESCE(i.evidence,''), COALESCE(i.created_at,'')
 		FROM interpretations i
-		WHERE i.entity_type='signal_candidate'
-		  AND i.id=(SELECT MAX(latest.id) FROM interpretations latest
-		            WHERE latest.entity_type=i.entity_type AND latest.entity_id=i.entity_id)
-		  AND COALESCE(i.category,'')!='unlocked'
+		WHERE i.entity_type='signal_field'
+		ORDER BY i.id ASC
 	`)
 	if err != nil {
 		writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read confirmed interpretations: "+err.Error()})
 		return
 	}
-	lockByCandidate:=make(map[int64]struct{label,displayType,unit,at string; minimum,maximum uint64})
-	for locks.Next() {
-		var id int64
+	lockByField:=make(map[validationLockKey]struct{label,displayType,unit,at string; minimum,maximum uint64})
+	for lockRows.Next() {
+		var messageID int64
 		var label,displayType,evidenceJSON,createdAt string
-		if err:=locks.Scan(&id,&label,&displayType,&evidenceJSON,&createdAt);err!=nil {
-			_ = locks.Close(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read confirmation: "+err.Error()}); return
+		if err:=lockRows.Scan(&messageID,&label,&displayType,&evidenceJSON,&createdAt);err!=nil {
+			_ = lockRows.Close(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read confirmation: "+err.Error()}); return
 		}
 		var evidence validationLockEvidence
 		if json.Unmarshal([]byte(evidenceJSON),&evidence)!=nil || !evidence.UserConfirmed { continue }
-		lockByCandidate[id]=struct{label,displayType,unit,at string; minimum,maximum uint64}{
+		key:=lockKeyForEvidence(messageID,evidence)
+		if displayType=="unlocked" { delete(lockByField,key); continue }
+		lockByField[key]=struct{label,displayType,unit,at string; minimum,maximum uint64}{
 			label,displayType,evidence.Unit,createdAt,evidence.MinimumValue,evidence.MaximumValue,
 		}
 	}
-	if err:=locks.Err();err!=nil { _=locks.Close(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot finish reading confirmations: "+err.Error()}); return }
-	_ = locks.Close()
+	if err:=lockRows.Err();err!=nil { _=lockRows.Close(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot finish reading confirmations: "+err.Error()}); return }
+	_ = lockRows.Close()
 	for i:=range candidates {
-		if lock,ok:=lockByCandidate[candidates[i].CandidateID];ok {
+		if lock,ok:=lockByField[lockKeyForCandidate(candidates[i])];ok {
 			candidates[i].LockedLabel=lock.label
 			candidates[i].DisplayType=lock.displayType
 			candidates[i].Unit=lock.unit
@@ -164,7 +220,6 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 			candidates[i].DisplayMaximum=lock.maximum
 		}
 	}
-
 	query:=`SELECT f.id,f.timestamp,COALESCE(c.network_id,0),f.can_id,f.is_extended,
 		f.is_remote,f.is_error,f.data
 		FROM can_frames f LEFT JOIN captures c ON c.id=f.capture_id `
@@ -236,8 +291,14 @@ func (a *App) handleValidationLock(w http.ResponseWriter,r *http.Request) {
 	if err:=a.db.QueryRow(`SELECT id FROM signal_analysis_runs WHERE status='completed' ORDER BY id DESC LIMIT 1`).Scan(&runID);err!=nil {
 		writeJSON(w,http.StatusConflict,map[string]string{"error":"No completed signal analysis is available"}); return
 	}
-	var bitLength int
-	err:=a.db.QueryRow(`SELECT bit_length FROM signal_candidates WHERE id=? AND run_id=?`,request.CandidateID,runID).Scan(&bitLength)
+	var messageID, networkID, canID int64
+	var extended, bitLength, startBit int
+	var byteOrder string
+	err:=a.db.QueryRow(`SELECT sc.message_id,COALESCE(m.network_id,0),m.can_id,m.is_extended,
+		sc.start_bit,sc.bit_length,sc.byte_order
+		FROM signal_candidates sc JOIN can_messages m ON m.id=sc.message_id
+		WHERE sc.id=? AND sc.run_id=?`,request.CandidateID,runID).Scan(
+		&messageID,&networkID,&canID,&extended,&startBit,&bitLength,&byteOrder)
 	if err==sql.ErrNoRows { writeJSON(w,http.StatusNotFound,map[string]string{"error":"Candidate is not part of the latest completed analysis"}); return }
 	if err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot verify candidate: "+err.Error()}); return }
 	switch request.DisplayType {
@@ -249,15 +310,18 @@ func (a *App) handleValidationLock(w http.ResponseWriter,r *http.Request) {
 		if bitLength<2 { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Multi-state display requires a multi-bit candidate"}); return }
 	}
 	evidence,err:=json.Marshal(validationLockEvidence{
-		MinimumValue:request.MinimumValue,MaximumValue:request.MaximumValue,Unit:request.Unit,UserConfirmed:true,
+		NetworkID:networkID,CANID:canID,Extended:extended!=0,StartBit:startBit,
+		BitLength:bitLength,ByteOrder:byteOrder,MinimumValue:request.MinimumValue,
+		MaximumValue:request.MaximumValue,Unit:request.Unit,UserConfirmed:true,
 	})
 	if err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot encode confirmation"}); return }
 	tx,err:=a.db.Begin()
 	if err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot begin confirmation"}); return }
-	var previousID sql.NullInt64
-	_ = tx.QueryRow(`SELECT id FROM interpretations WHERE entity_type='signal_candidate' AND entity_id=? ORDER BY id DESC LIMIT 1`,request.CandidateID).Scan(&previousID)
+	key:=validationLockKey{MessageID:messageID,NetworkID:networkID,CANID:canID,Extended:extended!=0,StartBit:startBit,BitLength:bitLength,ByteOrder:byteOrder}
+	previousID,_,lookupErr:=latestFieldInterpretation(tx,key)
+	if lookupErr!=nil { _=tx.Rollback(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot find previous confirmation: "+lookupErr.Error()}); return }
 	_,err=tx.Exec(`INSERT INTO interpretations(entity_type,entity_id,interpretation,category,confidence,evidence,created_at,supersedes_id)
-		VALUES('signal_candidate',?,?,?,1,?,?,?)`,request.CandidateID,request.Label,request.DisplayType,string(evidence),time.Now().UTC().Format(time.RFC3339Nano),previousID)
+		VALUES('signal_field',?,?,?,1,?,?,?)`,messageID,request.Label,request.DisplayType,string(evidence),time.Now().UTC().Format(time.RFC3339Nano),previousID)
 	if err!=nil { _=tx.Rollback(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot save confirmation: "+err.Error()}); return }
 	if err:=tx.Commit();err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot commit confirmation: "+err.Error()}); return }
 	writeJSON(w,http.StatusOK,map[string]any{"success":true,"candidate_id":request.CandidateID,"label":request.Label,"display_type":request.DisplayType})
@@ -269,17 +333,34 @@ func (a *App) handleValidationUnlock(w http.ResponseWriter,r *http.Request) {
 	if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&request);err!=nil || request.CandidateID<=0 {
 		writeJSON(w,http.StatusBadRequest,map[string]string{"error":"A valid candidate_id is required"}); return
 	}
+	var runID int64
+	if err:=a.db.QueryRow(`SELECT id FROM signal_analysis_runs WHERE status='completed' ORDER BY id DESC LIMIT 1`).Scan(&runID);err!=nil {
+		writeJSON(w,http.StatusConflict,map[string]string{"error":"No completed signal analysis is available"}); return
+	}
+	var key validationLockKey
+	err:=a.db.QueryRow(`SELECT sc.message_id,COALESCE(m.network_id,0),m.can_id,m.is_extended,
+		sc.start_bit,sc.bit_length,sc.byte_order
+		FROM signal_candidates sc JOIN can_messages m ON m.id=sc.message_id
+		WHERE sc.id=? AND sc.run_id=?`,request.CandidateID,runID).Scan(
+		&key.MessageID,&key.NetworkID,&key.CANID,&key.Extended,&key.StartBit,&key.BitLength,&key.ByteOrder)
+	if err==sql.ErrNoRows { writeJSON(w,http.StatusNotFound,map[string]string{"error":"Candidate is not part of the latest completed analysis"}); return }
+	if err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot verify candidate: "+err.Error()}); return }
 	tx,err:=a.db.Begin()
 	if err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot begin unlock"}); return }
-	var previousID sql.NullInt64
-	if err:=tx.QueryRow(`SELECT id FROM interpretations WHERE entity_type='signal_candidate' AND entity_id=? ORDER BY id DESC LIMIT 1`,request.CandidateID).Scan(&previousID);err!=nil {
+	previousID,category,lookupErr:=latestFieldInterpretation(tx,key)
+	if lookupErr!=nil { _=tx.Rollback(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot find saved interpretation: "+lookupErr.Error()}); return }
+	if !previousID.Valid || category=="unlocked" {
 		_ = tx.Rollback()
-		if err==sql.ErrNoRows { writeJSON(w,http.StatusNotFound,map[string]string{"error":"No saved interpretation exists for this candidate"}); return }
-		writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot find saved interpretation"}); return
+		writeJSON(w,http.StatusNotFound,map[string]string{"error":"No active confirmation exists for this signal field"})
+		return
 	}
+	evidence,_:=json.Marshal(validationLockEvidence{
+		NetworkID:key.NetworkID,CANID:key.CANID,Extended:key.Extended,StartBit:key.StartBit,
+		BitLength:key.BitLength,ByteOrder:key.ByteOrder,UserConfirmed:true,
+	})
 	_,err=tx.Exec(`INSERT INTO interpretations(entity_type,entity_id,interpretation,category,confidence,evidence,created_at,supersedes_id)
-		VALUES('signal_candidate',?,'User removed the confirmation lock','unlocked',0,'{}',?,?)`,
-		request.CandidateID,time.Now().UTC().Format(time.RFC3339Nano),previousID)
+		VALUES('signal_field',?,'User removed the confirmation lock','unlocked',0,?,?,?)`,
+		key.MessageID,string(evidence),time.Now().UTC().Format(time.RFC3339Nano),previousID)
 	if err!=nil { _=tx.Rollback(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot record unlock: "+err.Error()}); return }
 	if err:=tx.Commit();err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot commit unlock: "+err.Error()}); return }
 	writeJSON(w,http.StatusOK,map[string]any{"success":true,"candidate_id":request.CandidateID,"unlocked":true})
