@@ -1736,6 +1736,7 @@ function toggleCapturePause() {
 
 let discoveredMessages = [];
 let signalCandidateRecords = [];
+let signalCandidateTotal = 0;
 
 function formatDatabaseTime(value) {
   if (!value) return '—';
@@ -1868,6 +1869,7 @@ async function refreshSignalAnalysis() {
     );
     const candidates = candidateData.candidates || [];
     signalCandidateRecords = candidates;
+    signalCandidateTotal = Number(status.candidate_count || 0);
     const running = status.status === 'running';
     $('analysis-start-button').disabled = running;
     $('analysis-progress').value = Number(status.progress || 0);
@@ -1959,9 +1961,8 @@ function renderVehicleFunctionCards(observations) {
     group.observations++;
   }
 
-  const candidateIDs = new Set(signalCandidateRecords.map(item => String(item.id ?? item.candidate_id ?? '')).filter(Boolean));
-  const contextualIDs = new Set(training.map(item => String(item.candidate_id)));
-  const unclassified = [...candidateIDs].filter(id => !contextualIDs.has(id)).length;
+  const contextualIDs = new Set(observations.map(item => String(item.candidate_id)));
+  const unclassified = Math.max(0, signalCandidateTotal - contextualIDs.size);
 
   for (const group of groups.values()) {
     const card = document.createElement('article');
