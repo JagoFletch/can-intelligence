@@ -22,6 +22,8 @@ type signalEventAttribution struct {
 	Reason string `json:"reason"`
 	BaselineActive bool `json:"baseline_active"`
 	BaselineActiveStates []string `json:"baseline_active_states"`
+	BaselineObservedStates []string `json:"baseline_observed_states"`
+	BaselineComplete bool `json:"baseline_complete"`
 	Protocols []signalProtocolEvidence `json:"protocols"`
 	RepeatableProtocols int `json:"repeatable_protocols"`
 	NegativeControlProtocols int `json:"negative_control_protocols"`
@@ -40,6 +42,7 @@ type eventCandidateEvidence struct {
 	metadata signalContextObservation
 	protocols map[string]map[int64]*eventProtocolSession
 	baselineStates map[string]bool
+	baselineObservedStates map[string]bool
 }
 
 // assessSignalEventAttribution compares each candidate against its own ignition
@@ -55,10 +58,14 @@ func assessSignalEventAttribution(observations []signalContextObservation, relat
 				metadata: item,
 				protocols: make(map[string]map[int64]*eventProtocolSession),
 				baselineStates: make(map[string]bool),
+				baselineObservedStates: make(map[string]bool),
 			}
 			candidates[item.CandidateID] = evidence
 		}
 		if item.ContextType == "baseline" {
+			if item.ReferenceState != "" && item.ReferenceState != "transition" {
+				evidence.baselineObservedStates[item.ReferenceState] = true
+			}
 			if item.ReferenceState != "" && item.ReferenceState != "transition" &&
 				(item.TransitionCount > 0 || item.ChangeRate > 0.005) {
 				evidence.baselineStates[item.ReferenceState] = true
@@ -111,12 +118,20 @@ func assessSignalEventAttribution(observations []signalContextObservation, relat
 			StartBit: evidence.metadata.StartBit,
 			BitLength: evidence.metadata.BitLength,
 			BaselineActiveStates: make([]string, 0, len(evidence.baselineStates)),
+			BaselineObservedStates: make([]string, 0, len(evidence.baselineObservedStates)),
 			RelationshipCount: relationshipCounts[candidateID],
 			GroupIDs: append([]string(nil), groupIDs[candidateID]...),
 		}
 		for state := range evidence.baselineStates {
 			item.BaselineActiveStates = append(item.BaselineActiveStates, state)
 		}
+		for state := range evidence.baselineObservedStates {
+			item.BaselineObservedStates = append(item.BaselineObservedStates, state)
+		}
+		sort.Strings(item.BaselineObservedStates)
+		item.BaselineComplete = containsBaselineState(item.BaselineObservedStates, "position_0") &&
+			containsBaselineState(item.BaselineObservedStates, "position_1") &&
+			containsBaselineState(item.BaselineObservedStates, "position_2")
 		sort.Strings(item.BaselineActiveStates)
 		item.BaselineActive = len(item.BaselineActiveStates) > 0
 		for role := range groupRoles[candidateID] {
@@ -156,6 +171,9 @@ func assessSignalEventAttribution(observations []signalContextObservation, relat
 		case item.BaselineActive:
 			item.Classification = "background_confounded"
 			item.Reason = "The signal changes during the saved ignition baseline (" + joinEvidenceNames(item.BaselineActiveStates) + "). Test activity cannot yet be separated confidently from background vehicle activity."
+		case !item.BaselineComplete:
+			item.Classification = "insufficient_baseline_coverage"
+			item.Reason = "The candidate does not have observations across all three settled ignition baseline states. Event specificity is withheld until baseline coverage is complete."
 		case item.RepeatableProtocols > 1:
 			item.Classification = "multi_event_associated"
 			item.Reason = "The signal changes repeatably in more than one controlled protocol. It may be a shared system response or a signal used by multiple functions; no single control can be attributed."
@@ -213,4 +231,9 @@ func joinEvidenceNames(values []string) string {
 		}
 		return result
 	}
+}
+
+func containsBaselineState(states []string, target string) bool {
+	for _, state := range states { if state == target { return true } }
+	return false
 }
