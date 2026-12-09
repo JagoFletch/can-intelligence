@@ -179,9 +179,25 @@ func (a *App) handleSessionStop(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	analysisStarted := false
+	var analysisRunID int64
+	analysisMessage := "Capture saved. Automatic analysis was not started."
+	if a.analysis != nil {
+		if runID, analysisErr := a.analysis.Start(); analysisErr == nil {
+			analysisStarted = true
+			analysisRunID = runID
+			analysisMessage = "Capture saved. Stored CAN evidence is being analysed automatically."
+		} else {
+			analysisMessage = "Capture saved. Automatic analysis could not start: " + analysisErr.Error()
+		}
+	}
+
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
 		"message": "Capture session stopped and finalised.",
 		"session": a.capture.getStatus(),
+		"analysis_started": analysisStarted,
+		"analysis_run_id": analysisRunID,
+		"analysis_message": analysisMessage,
 	})
 }
