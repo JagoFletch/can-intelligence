@@ -50,6 +50,8 @@ type signalContextStats struct {
 	timingValid bool
 }
 
+const minimumSignalContextSamples = 20
+
 func newSignalContextStats() *signalContextStats {
 	return &signalContextStats{counts: make(map[uint64]int), leadingRunOpen: true, timingValid: true}
 }
@@ -303,7 +305,7 @@ func saveSignalContextObservations(tx *sql.Tx, reader *sql.DB, runID, messageID 
 		if closeErr != nil { return closeErr }
 
 		for i, stat := range stats {
-			if stat.samples < minimumSignalSamples || !stat.hasValue { continue }
+			if stat.samples < minimumSignalContextSamples || !stat.hasValue { continue }
 			counts := make(map[string]int, len(stat.counts))
 			for value, count := range stat.counts { counts[strconv.FormatUint(value, 10)] = count }
 			encoded, err := json.Marshal(counts)
