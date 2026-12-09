@@ -77,3 +77,26 @@ func TestAssessBinaryPhaseEvidenceIgnoresUntouchedProtocolBaseline(t *testing.T)
 		t.Fatalf("protocol baseline must not count as an action: %+v", got)
 	}
 }
+
+func TestAssessBinaryPhaseEvidenceRequiresStableChangedEnding(t *testing.T) {
+	got := assessBinaryPhaseEvidence(1, map[uint64]struct{}{0: {}}, []binaryPhaseEvidence{
+		{SessionID: 10, PhaseKey: "brake_action_repeat_1", SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		{SessionID: 11, PhaseKey: "brake_action_repeat_1", SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+	})
+	if got.Classification != "binary_state_change_candidate" {
+		t.Fatalf("unstable ending was overstated: %+v", got)
+	}
+}
+
+func TestAssessBinaryPhaseEvidenceRejectsDifferentTemporalSignatures(t *testing.T) {
+	got := assessBinaryPhaseEvidence(1, map[uint64]struct{}{0: {}}, []binaryPhaseEvidence{
+		{SessionID: 10, PhaseKey: "brake_observed_repeat_1", SampleCount: 500, FirstValue: 1, LastValue: 1, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{1: 500}},
+		{SessionID: 11, PhaseKey: "brake_observed_repeat_1", SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 100, 1: 400}},
+	})
+	if got.Classification != "binary_state_change_candidate" {
+		t.Fatalf("different temporal signatures were overstated: %+v", got)
+	}
+	if got.ConsistentSessions != 1 {
+		t.Fatalf("consistent sessions = %d; want 1", got.ConsistentSessions)
+	}
+}
