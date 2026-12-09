@@ -1092,6 +1092,10 @@ body.training-open { overflow:hidden; }
             <div id="validation-position-view" hidden>
               <div class="validation-bar-track"><div id="validation-position-fill" class="validation-bar-fill"></div></div>
               <div class="validation-bar-scale"><span id="validation-position-min">0</span><span id="validation-position-percent">—</span><span id="validation-position-max">100%</span></div>
+              <div id="validation-position-calibration" class="validation-actions" style="margin-top:10px">
+                <button type="button" class="action-button" id="validation-set-minimum">Set current value as 0%</button>
+                <button type="button" class="action-button" id="validation-set-maximum">Set current value as 100%</button>
+              </div>
             </div>
             <div id="validation-multistate-view" hidden>
               <div id="validation-state-current" class="validation-state-current">Waiting for a decoded value</div>
@@ -3211,7 +3215,7 @@ function loadValidationCandidateSettings(candidate) {
   if (!candidate) return;
   $('validation-label').value = candidate.locked_label || '';
   $('validation-display-type').value = candidate.display_type ||
-    (candidate.bit_length === 1 ? 'binary' : candidate.unique_values > 2 ? 'position' : 'multistate');
+    (candidate.bit_length === 1 ? 'binary' : candidate.unique_values > 8 ? 'position' : 'multistate');
   $('validation-minimum').value = candidate.display_minimum ?? candidate.minimum_value ?? 0;
   $('validation-maximum').value = candidate.display_maximum ?? candidate.maximum_value ?? 1;
   $('validation-unit').value = candidate.unit || '';
@@ -3368,6 +3372,18 @@ $('validation-minimum').addEventListener('input',renderValidationIndicator);
 $('validation-maximum').addEventListener('input',renderValidationIndicator);
 $('validation-lock-button').addEventListener('click',saveValidationLock);
 $('validation-unlock-button').addEventListener('click',unlockValidationCandidate);
+$('validation-set-minimum').addEventListener('click',()=>{
+  const live=validationValues.get(Number($('validation-candidate-select').value));
+  if(!live) { setText('validation-confirmation-message','No live value is available to calibrate the lower endpoint.'); return; }
+  $('validation-minimum').value=String(live.value);
+  renderValidationIndicator();
+});
+$('validation-set-maximum').addEventListener('click',()=>{
+  const live=validationValues.get(Number($('validation-candidate-select').value));
+  if(!live) { setText('validation-confirmation-message','No live value is available to calibrate the upper endpoint.'); return; }
+  $('validation-maximum').value=String(live.value);
+  renderValidationIndicator();
+});
 
 refreshLiveValidation(true);
 setInterval(() => refreshLiveValidation(false),1000);
