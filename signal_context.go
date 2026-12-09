@@ -296,6 +296,12 @@ type signalContextObservation struct {
 	ChangedSessions int `json:"changed_sessions"`
 	ConsistentSessions int `json:"consistent_sessions"`
 	EvidenceScore float64 `json:"evidence_score"`
+	ControlSequenceClassification string `json:"control_sequence_classification"`
+	ControlSequenceReason string `json:"control_sequence_reason"`
+	ControlSequenceSupportingSessions int `json:"control_sequence_supporting_sessions"`
+	ControlSequenceConfirmedSessions int `json:"control_sequence_confirmed_sessions"`
+	ControlSequenceRepetitions int `json:"control_sequence_repetitions"`
+	ControlSequenceScore float64 `json:"control_sequence_score"`
 }
 
 func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
@@ -424,6 +430,19 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		} else {
 			item.SignalClassification = "baseline_reference"
 			item.ClassificationReason = "Reference values from the saved vehicle baseline; not a vehicle-function finding."
+		}
+	}
+	sequenceAssessments := assessSignalControlSequences(result)
+	for i := range result {
+		item := &result[i]
+		if item.ContextType != "training" { continue }
+		if assessment, ok := sequenceAssessments[controlSequenceKey{CandidateID: item.CandidateID, Protocol: item.Protocol}]; ok {
+			item.ControlSequenceClassification = assessment.Classification
+			item.ControlSequenceReason = assessment.Reason
+			item.ControlSequenceSupportingSessions = assessment.SupportingSessions
+			item.ControlSequenceConfirmedSessions = assessment.ConfirmedSessions
+			item.ControlSequenceRepetitions = assessment.Repetitions
+			item.ControlSequenceScore = assessment.EvidenceScore
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
