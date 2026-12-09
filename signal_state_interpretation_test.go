@@ -41,6 +41,9 @@ func TestSignalStateInterpretationRequiresIndependentRepetition(t *testing.T) {
 	if got[0].Classification!="repeatable_state_mapping" || got[0].BaselineValue!=0 || got[0].ActionValue!=42 || got[0].SupportingSessions!=2 {
 		t.Fatalf("unexpected repeatable mapping: %+v",got[0])
 	}
+	if got[0].ProtocolTitle != "Brake pedal" || got[0].ActionLabel != "Press brake pedal" || got[0].ReturnLabel != "Release brake pedal" {
+		t.Fatalf("guided phase labels were not resolved: %+v",got[0])
+	}
 }
 
 func TestSignalStateInterpretationSingleSessionRemainsCandidate(t *testing.T) {
