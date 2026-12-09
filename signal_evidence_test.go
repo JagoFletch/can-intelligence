@@ -68,3 +68,12 @@ func TestAssessBinaryPhaseEvidenceRequiresChangedStateInEveryRepeatedSession(t *
 		t.Fatalf("changed sessions = %d; want 1", got.ChangedSessions)
 	}
 }
+
+func TestAssessBinaryPhaseEvidenceIgnoresUntouchedProtocolBaseline(t *testing.T) {
+	got := assessBinaryPhaseEvidence(1, map[uint64]struct{}{0: {}}, []binaryPhaseEvidence{
+		{SessionID: 10, PhaseKey: "brake_baseline", SampleCount: 500, Counts: map[uint64]int{1: 500}},
+	})
+	if got.Classification != "unclassified_bit" || got.SupportingSessions != 0 {
+		t.Fatalf("protocol baseline must not count as an action: %+v", got)
+	}
+}
