@@ -644,6 +644,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		"groups": groups,
 		"event_attributions": attributions,
 		"state_interpretations": stateInterpretations,
+		"vehicle_behaviour": assessVehicleBehaviourHypotheses(result, attributions, stateInterpretations, relationships, groups),
 		"note": "Context observations and signal relationships are descriptive evidence, not vehicle-function identification or proof of causation. Baseline traffic is retained and never filtered. Supporting sessions count distinct completed training sessions.",
 	})
 }

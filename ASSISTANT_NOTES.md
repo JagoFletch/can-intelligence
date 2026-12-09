@@ -210,3 +210,14 @@ This file records operational rules and project-specific reminders for future as
 - Numeric values are not assigned physical meanings. Protocol labels provide the controlled exercise context only; the classifier does not claim the CAN signal is a direct switch input or identify the transmitting module.
 - Momentary button protocols retain their dedicated pulse classifier because they use press/after-press phases rather than the maintained-state cycle. Gear multi-state mapping remains an additional cross-protocol layer.
 - This is derived at API read time from stored signal-context observations. No schema migration, analysis-engine version change, raw-frame modification, capture, guided training or transmission is required.
+
+
+## Unified vehicle behaviour hypotheses
+
+- A derived evidence-fusion layer combines baseline/event specificity, repeatable numeric state mappings, momentary pulses, periodic behaviour, multi-state encodings, repeatable cross-signal relationships and phase-specific signal-group temporal roles.
+- Each candidate receives an explainable behavioural hypothesis and evidence tier: strong, repeatable, limited, conflicted, confounded or insufficient. Rules are explicit; no arbitrary weighted confidence score is used.
+- Strong action-associated signals require event-specific repeatability plus an independently repeatable state mapping, pulse or periodic pattern. This does not claim a direct physical switch input or identify the transmitting module.
+- Later-changing group members are described as possible downstream/status responses; near-synchronous members remain shared-event participants. Temporal order is not treated as causation.
+- Conflicting state mappings and baseline activity take precedence over positive test evidence. Non-repeatable relationships do not create group-derived behaviour roles.
+- The API returns the derived list as `vehicle_behaviour`. It is computed from existing observations and does not alter raw frames, stored confidence, schema version or analysis-engine version.
+- This is source-only work on `feature/unified-capture-controller`; it is not deployed to the Pi. No CAN capture, guided training or transmission has been started.
