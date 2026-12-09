@@ -92,6 +92,7 @@ func assessSignalEventAttribution(observations []signalContextObservation, relat
 
 	relationshipCounts := make(map[int64]int)
 	for _, relationship := range relationships {
+		if relationship.EvidenceStatus != "repeatable" { continue }
 		relationshipCounts[relationship.CandidateAID]++
 		relationshipCounts[relationship.CandidateBID]++
 	}
