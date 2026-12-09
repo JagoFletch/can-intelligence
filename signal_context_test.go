@@ -39,7 +39,9 @@ func TestSignalContextStatsRetainsDistributionAndChangeRate(t *testing.T) {
 	stats.add(1)
 	stats.add(2)
 	stats.add(2)
-	if stats.samples != 4 || stats.minimum != 1 || stats.maximum != 2 || len(stats.counts) != 2 {
+	if stats.samples != 4 || stats.minimum != 1 || stats.maximum != 2 || len(stats.counts) != 2 ||
+		stats.firstValue != 1 || stats.lastValue != 2 || stats.changes != 1 ||
+		stats.leadingRunFraction() != 0.5 || stats.trailingRunFraction() != 0.5 {
 		t.Fatalf("unexpected stats: %+v", stats)
 	}
 	if stats.changeRate() != 1.0/3.0 {
@@ -73,5 +75,16 @@ func TestRawJSONFromSQLiteText(t *testing.T) {
 	}
 	if counts["1"] != 12 || counts["2"] != 3 {
 		t.Fatalf("unexpected decoded counts: %#v", counts)
+	}
+}
+
+func TestSignalContextStatsTracksOrderedTransitionsAndStableEdges(t *testing.T) {
+	stats := newSignalContextStats()
+	for _, value := range []uint64{0, 0, 1, 1, 1} { stats.add(value) }
+	if stats.firstValue != 0 || stats.lastValue != 1 || stats.changes != 1 {
+		t.Fatalf("unexpected ordered signal measurements: %+v", stats)
+	}
+	if stats.leadingRunFraction() != 0.4 || stats.trailingRunFraction() != 0.6 {
+		t.Fatalf("unexpected stable edge fractions: leading=%v trailing=%v", stats.leadingRunFraction(), stats.trailingRunFraction())
 	}
 }
