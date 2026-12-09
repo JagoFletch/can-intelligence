@@ -710,3 +710,30 @@ func TestMigrationV11AddsTimestampIntervalMetrics(t *testing.T) {
 	if err := db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil { t.Fatal(err) }
 	if version != 11 { t.Fatalf("expected schema version 11, got %d", version) }
 }
+
+
+func TestMigrationV12AddsTransitionEventHistory(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"migration-v12.db")
+	db,err:=sql.Open("sqlite3",path+"?_foreign_keys=on&_busy_timeout=5000")
+	if err!=nil {t.Fatal(err)}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_,err=db.Exec(`
+		CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
+		CREATE TABLE signal_context_observations (
+			id INTEGER PRIMARY KEY,
+			transition_count INTEGER NOT NULL DEFAULT 0
+		);
+		INSERT INTO signal_context_observations (id,transition_count) VALUES (1,4);
+	`)
+	if err!=nil {t.Fatal(err)}
+	if err:=migrateToV12(db);err!=nil {t.Fatalf("v12 migration failed: %v",err)}
+	var count int
+	var events string
+	var truncated int
+	if err:=db.QueryRow(`SELECT transition_count,transition_events_json,transition_events_truncated FROM signal_context_observations WHERE id=1`).Scan(&count,&events,&truncated);err!=nil {t.Fatal(err)}
+	if count!=4||events!="[]"||truncated!=0 {t.Fatalf("existing evidence not preserved: %d %q %d",count,events,truncated)}
+	var version int
+	if err:=db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version);err!=nil {t.Fatal(err)}
+	if version!=12 {t.Fatalf("expected schema version 12, got %d",version)}
+}
