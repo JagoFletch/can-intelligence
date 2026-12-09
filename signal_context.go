@@ -391,6 +391,11 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			PhaseKey: item.PhaseKey,
 			SampleCount: item.SampleCount,
 			ChangeRate: item.ChangeRate,
+			TransitionCount: item.TransitionCount,
+			FirstValue: item.FirstValue,
+			LastValue: item.LastValue,
+			LeadingRunFraction: item.LeadingRunFraction,
+			TrailingRunFraction: item.TrailingRunFraction,
 			Counts: parseValueCounts(counts),
 		})
 		_ = i
