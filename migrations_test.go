@@ -233,8 +233,8 @@ func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
 	).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 8 {
-		t.Fatalf("expected schema version 8, found %d", version)
+	if version != 9 {
+		t.Fatalf("expected schema version 9, found %d", version)
 	}
 
 	afterFirstRun := readFrameSnapshots(t, db)
@@ -606,4 +606,32 @@ func TestMigrationV8CreatesSignalContextSchema(t *testing.T) {
 			t.Errorf("signal_context_observations missing column %q", column)
 		}
 	}
+}
+
+
+func TestMigrationV9AddsOrderedSignalMeasurements(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration-v9.db")
+	db, err := sql.Open("sqlite3", path+"?_foreign_keys=on&_busy_timeout=5000")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`
+		CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
+		CREATE TABLE signal_analysis_runs (id INTEGER PRIMARY KEY);
+		CREATE TABLE can_messages (id INTEGER PRIMARY KEY);
+		CREATE TABLE signal_candidates (id INTEGER PRIMARY KEY);
+		CREATE TABLE training_sessions (id INTEGER PRIMARY KEY);
+		CREATE TABLE training_phases (id INTEGER PRIMARY KEY);
+	`)
+	if err != nil { t.Fatal(err) }
+	if err := migrateToV8(db); err != nil { t.Fatalf("v8 migration failed: %v", err) }
+	if err := migrateToV9(db); err != nil { t.Fatalf("v9 migration failed: %v", err) }
+	for _, column := range []string{"transition_count","first_value","last_value","leading_run_fraction","trailing_run_fraction"} {
+		var count int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('signal_context_observations') WHERE name = ?`, column).Scan(&count); err != nil { t.Fatal(err) }
+		if count != 1 { t.Errorf("signal_context_observations missing temporal column %q", column) }
+	}
+	var version int
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil { t.Fatal(err) }
+	if version != 9 { t.Fatalf("expected schema version 9, got %d", version) }
 }
