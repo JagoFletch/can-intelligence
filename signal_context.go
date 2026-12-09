@@ -438,12 +438,17 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var latestRunID int64
-	if err := a.db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM signal_analysis_runs`).Scan(&latestRunID); err != nil {
+	var latestRunStatus string
+	if err := a.db.QueryRow(`
+		SELECT COALESCE(MAX(id),0),
+		       COALESCE((SELECT status FROM signal_analysis_runs ORDER BY id DESC LIMIT 1),'')
+		FROM signal_analysis_runs
+	`).Scan(&latestRunID, &latestRunStatus); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot identify latest signal analysis: " + err.Error()})
 		return
 	}
 	a.relationshipMu.Lock()
-	cacheHit := a.relationshipCacheValid && a.relationshipCacheRunID == latestRunID
+	cacheHit := latestRunStatus == "completed" && a.relationshipCacheValid && a.relationshipCacheRunID == latestRunID
 	cachedRelationships := append([]signalRelationship(nil), a.relationshipCache...)
 	a.relationshipMu.Unlock()
 
@@ -623,11 +628,13 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 	relationships := cachedRelationships
 	if !cacheHit {
 		relationships = assessSignalRelationships(result)
-		a.relationshipMu.Lock()
-		a.relationshipCacheRunID = latestRunID
-		a.relationshipCacheValid = true
-		a.relationshipCache = append([]signalRelationship(nil), relationships...)
-		a.relationshipMu.Unlock()
+		if latestRunStatus == "completed" {
+			a.relationshipMu.Lock()
+			a.relationshipCacheRunID = latestRunID
+			a.relationshipCacheValid = true
+			a.relationshipCache = append([]signalRelationship(nil), relationships...)
+			a.relationshipMu.Unlock()
+		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"observations": result,
