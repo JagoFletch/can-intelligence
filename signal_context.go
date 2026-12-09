@@ -28,7 +28,17 @@ type signalContextCandidate struct {
 	signalCandidate
 }
 
+type signalTransitionEvent struct {
+	At string `json:"at"`
+	From uint64 `json:"from"`
+	To uint64 `json:"to"`
+}
+
+const maximumStoredTransitionEvents = 4096
+
 type signalContextStats struct {
+	transitionEvents []signalTransitionEvent
+	transitionEventsTruncated bool
 	samples int64
 	minimum uint64
 	maximum uint64
@@ -92,9 +102,13 @@ func (s *signalContextStats) add(value uint64) {
 func (s *signalContextStats) addTimed(value uint64, timestamp time.Time) {
 	if timestamp.IsZero() {
 		s.timingValid = false
+		s.transitionEvents = nil
+		s.transitionEventsTruncated = true
 	} else if s.hasTimestamp && !timestamp.After(s.lastTimestamp) {
 		s.timingValid = false
 		s.transitionIntervals = nil
+		s.transitionEvents = nil
+		s.transitionEventsTruncated = true
 		s.hasTransitionAt = false
 	} else {
 		s.lastTimestamp = timestamp
@@ -119,6 +133,13 @@ func (s *signalContextStats) addTimed(value uint64, timestamp time.Time) {
 	if s.hasPrevious && s.previous != value {
 		s.changes++
 		if s.timingValid && !timestamp.IsZero() {
+			if len(s.transitionEvents) < maximumStoredTransitionEvents {
+				s.transitionEvents = append(s.transitionEvents, signalTransitionEvent{
+					At: timestamp.UTC().Format(time.RFC3339Nano), From: s.previous, To: value,
+				})
+			} else {
+				s.transitionEventsTruncated = true
+			}
 			if s.hasTransitionAt {
 				interval := timestamp.Sub(s.lastTransitionAt).Seconds()
 				if interval <= 0 || interval > 30 {
@@ -311,6 +332,9 @@ func saveSignalContextObservations(tx *sql.Tx, reader *sql.DB, runID, messageID 
 			encoded, err := json.Marshal(counts)
 			if err != nil { return err }
 			intervalCount, meanInterval, stddevInterval, intervalCV, minimumInterval, maximumInterval, timingValid := stat.transitionIntervalSummary()
+			transitionEventsJSONBytes, err := json.Marshal(stat.transitionEvents)
+			if err != nil { return err }
+			transitionEventsJSON := string(transitionEventsJSONBytes)
 			_, err = tx.Exec(`
 				INSERT OR REPLACE INTO signal_context_observations (
 					run_id, candidate_id, message_id, context_type,
@@ -318,16 +342,18 @@ func saveSignalContextObservations(tx *sql.Tx, reader *sql.DB, runID, messageID 
 					sample_count, unique_values, minimum_value, maximum_value,
 					change_rate, value_counts_json, transition_count, first_value,
 				last_value, leading_run_fraction, trailing_run_fraction,
+				transition_events_json, transition_events_truncated,
 				transition_interval_count, mean_transition_interval_seconds,
 				stddev_transition_interval_seconds, transition_interval_cv,
 				minimum_transition_interval_seconds, maximum_transition_interval_seconds,
 				timing_valid, created_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			`, runID, candidates[i].id, messageID, phase.contextType,
 				phase.sourcePhaseID, phase.sessionID, phase.phaseKey, phase.referenceState,
 				stat.samples, len(stat.counts), stat.minimum, stat.maximum,
 				stat.changeRate(), string(encoded), stat.changes, stat.firstValue,
 				stat.lastValue, stat.leadingRunFraction(), stat.trailingRunFraction(),
+			transitionEventsJSON, boolToInt(stat.transitionEventsTruncated),
 			intervalCount, meanInterval, stddevInterval, intervalCV, minimumInterval, maximumInterval,
 			boolToInt(timingValid), createdAt)
 			if err != nil { return fmt.Errorf("save signal context observation: %w", err) }
@@ -370,6 +396,8 @@ type signalContextObservation struct {
 	MinimumTransitionIntervalSeconds float64 `json:"minimum_transition_interval_seconds"`
 	MaximumTransitionIntervalSeconds float64 `json:"maximum_transition_interval_seconds"`
 	TimingValid bool `json:"timing_valid"`
+	TransitionEvents []signalTransitionEvent `json:"transition_events"`
+	TransitionEventsTruncated bool `json:"transition_events_truncated"`
 	PeriodicClassification string `json:"periodic_classification"`
 	PeriodicReason string `json:"periodic_reason"`
 	EstimatedCycleSeconds float64 `json:"estimated_cycle_seconds"`
@@ -420,7 +448,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		       o.transition_interval_count, o.mean_transition_interval_seconds,
 		       o.stddev_transition_interval_seconds, o.transition_interval_cv,
 		       o.minimum_transition_interval_seconds, o.maximum_transition_interval_seconds,
-		       o.timing_valid,
+		       o.timing_valid, o.transition_events_json, o.transition_events_truncated,
 		       (SELECT COUNT(DISTINCT other.training_session_id)
 		        FROM signal_context_observations other
 		        WHERE other.run_id = o.run_id AND other.candidate_id = o.candidate_id
@@ -445,6 +473,8 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		var extended int
 		var valueCountsJSON string
 		var timingValid int
+		var transitionEventsJSON string
+		var transitionEventsTruncated int
 		if err := rows.Scan(&item.CandidateID, &item.MessageID, &canID, &extended,
 			&item.Protocol, &item.StartBit, &item.BitLength, &item.ByteOrder, &item.ContextType,
 			&item.TrainingSessionID, &item.PhaseKey, &item.ReferenceState,
@@ -454,11 +484,17 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			&item.TrailingRunFraction, &item.TransitionIntervalCount,
 			&item.MeanTransitionIntervalSeconds, &item.StdDevTransitionIntervalSeconds,
 			&item.TransitionIntervalCV, &item.MinimumTransitionIntervalSeconds,
-			&item.MaximumTransitionIntervalSeconds, &timingValid, &item.SupportingSessions); err != nil {
+			&item.MaximumTransitionIntervalSeconds, &timingValid,
+			&transitionEventsJSON, &transitionEventsTruncated, &item.SupportingSessions); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read signal context row: " + err.Error()})
 			return
 		}
 		item.TimingValid = timingValid != 0
+		item.TransitionEventsTruncated = transitionEventsTruncated != 0
+		if err := json.Unmarshal([]byte(transitionEventsJSON), &item.TransitionEvents); err != nil {
+			item.TransitionEvents = nil
+			item.TransitionEventsTruncated = true
+		}
 		item.ValueCounts = rawJSONFromSQLiteText(valueCountsJSON)
 		item.CANID = fmt.Sprintf("0x%X", canID)
 		item.Format = "Standard"
