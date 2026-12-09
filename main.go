@@ -1960,7 +1960,7 @@ function renderVehicleFunctionCards(observations) {
     const group = groups.get(key);
     group.items.push(item);
     group.candidates.add(String(item.candidate_id));
-    if (item.signal_classification === 'binary_behaviour_candidate' || item.signal_classification === 'repeatable_binary_behaviour') group.binary.add(String(item.candidate_id));
+    if (item.signal_classification === 'binary_state_change_candidate' || item.signal_classification === 'repeatable_binary_behaviour') group.binary.add(String(item.candidate_id));
     if (item.signal_classification === 'repeatable_binary_behaviour') group.repeatableBinary.add(String(item.candidate_id));
     if (item.training_session_id) group.sessions.add(String(item.training_session_id));
     group.observations++;
@@ -1986,7 +1986,7 @@ function renderVehicleFunctionCards(observations) {
     note.className = 'function-note';
     note.textContent = group.definition[2] + '. ' + group.sessions.size.toLocaleString() +
       ' supporting training session(s); ' + group.observations.toLocaleString() + ' contextual observations; ' +
-      group.binary.size.toLocaleString() + ' binary-behaviour candidate(s), including ' +
+      group.binary.size.toLocaleString() + ' binary state-change candidate(s), including ' +
       group.repeatableBinary.size.toLocaleString() + ' repeated across sessions.';
     const status = document.createElement('span');
     status.className = 'function-status';
