@@ -8,13 +8,13 @@ import (
 func TestAssessRepeatedControlCycleFindsTwoStableRepetitions(t *testing.T) {
 	phases := map[string]binaryPhaseEvidence{
 		"brake_baseline": {SampleCount: 500, FirstValue: 0, LastValue: 0, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{0: 500}},
-		"brake_action_repeat_1": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_action_repeat_1": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 100, 1: 400}},
 		"brake_observed_repeat_1": {SampleCount: 500, FirstValue: 1, LastValue: 1, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{1: 500}},
-		"brake_return_repeat_1": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_return_repeat_1": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 400, 1: 100}},
 		"brake_returned_repeat_1": {SampleCount: 500, FirstValue: 0, LastValue: 0, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{0: 500}},
-		"brake_action_repeat_2": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_action_repeat_2": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 100, 1: 400}},
 		"brake_observed_repeat_2": {SampleCount: 500, FirstValue: 1, LastValue: 1, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{1: 500}},
-		"brake_return_repeat_2": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_return_repeat_2": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 400, 1: 100}},
 		"brake_returned_repeat_2": {SampleCount: 500, FirstValue: 0, LastValue: 0, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{0: 500}},
 	}
 	got := assessRepeatedControlCycle(1, "brake", phases)
@@ -46,13 +46,13 @@ func TestAssessRepeatedControlCycleRejectsUnstableBaseline(t *testing.T) {
 func TestAssessSignalControlSequencesRequiresIndependentRepetition(t *testing.T) {
 	base := map[string]binaryPhaseEvidence{
 		"brake_baseline": {SampleCount: 500, FirstValue: 0, LastValue: 0, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{0: 500}},
-		"brake_action_repeat_1": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_action_repeat_1": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 100, 1: 400}},
 		"brake_observed_repeat_1": {SampleCount: 500, FirstValue: 1, LastValue: 1, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{1: 500}},
-		"brake_return_repeat_1": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_return_repeat_1": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 400, 1: 100}},
 		"brake_returned_repeat_1": {SampleCount: 500, FirstValue: 0, LastValue: 0, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{0: 500}},
-		"brake_action_repeat_2": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_action_repeat_2": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 100, 1: 400}},
 		"brake_observed_repeat_2": {SampleCount: 500, FirstValue: 1, LastValue: 1, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{1: 500}},
-		"brake_return_repeat_2": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_return_repeat_2": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 400, 1: 100}},
 		"brake_returned_repeat_2": {SampleCount: 500, FirstValue: 0, LastValue: 0, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{0: 500}},
 	}
 	var observations []signalContextObservation
@@ -81,13 +81,13 @@ func TestAssessSignalControlSequencesDoesNotConfirmOneSession(t *testing.T) {
 	var observations []signalContextObservation
 	phases := map[string]binaryPhaseEvidence{
 		"brake_baseline": {SampleCount: 500, FirstValue: 0, LastValue: 0, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{0: 500}},
-		"brake_action_repeat_1": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_action_repeat_1": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 100, 1: 400}},
 		"brake_observed_repeat_1": {SampleCount: 500, FirstValue: 1, LastValue: 1, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{1: 500}},
-		"brake_return_repeat_1": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_return_repeat_1": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 400, 1: 100}},
 		"brake_returned_repeat_1": {SampleCount: 500, FirstValue: 0, LastValue: 0, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{0: 500}},
-		"brake_action_repeat_2": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_action_repeat_2": {SampleCount: 500, FirstValue: 0, LastValue: 1, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 100, 1: 400}},
 		"brake_observed_repeat_2": {SampleCount: 500, FirstValue: 1, LastValue: 1, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{1: 500}},
-		"brake_return_repeat_2": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.5, TrailingRunFraction: 0.5, Counts: map[uint64]int{0: 250, 1: 250}},
+		"brake_return_repeat_2": {SampleCount: 500, FirstValue: 1, LastValue: 0, TransitionCount: 1, LeadingRunFraction: 0.2, TrailingRunFraction: 0.8, Counts: map[uint64]int{0: 400, 1: 100}},
 		"brake_returned_repeat_2": {SampleCount: 500, FirstValue: 0, LastValue: 0, LeadingRunFraction: 1, TrailingRunFraction: 1, Counts: map[uint64]int{0: 500}},
 	}
 	for phaseKey, phase := range phases {
