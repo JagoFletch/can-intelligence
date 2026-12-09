@@ -115,9 +115,9 @@ This file records operational rules and project-specific reminders for future as
 
 ## Automatic analysis engine refresh (schema version 10)
 
-- Schema v10 adds `signal_analysis_runs.engine_version`. Historical runs default to engine version 1; new runs use `currentSignalAnalysisEngineVersion = 3`.
+- Schema v10 adds `signal_analysis_runs.engine_version`. Historical runs default to engine version 1; new runs use the current engine version declared in `analysis.go` (subsequently advanced as analytical capabilities were added).
 - At startup, after resuming any interrupted run, the analysis manager checks whether a saved vehicle baseline exists and whether the latest derived run is older than the current engine. If so, it starts one automatic rebuild from retained CAN frames.
-- The rebuild is one-time: the new run records engine version 2, so subsequent restarts do not repeat it. No capture or training is started.
+- The rebuild is one-time: the new run records the current engine version, so subsequent restarts do not repeat it. No capture or training is started.
 - Future analytical upgrades should increment the engine version when a full reanalysis of retained evidence is required.
 
 
@@ -133,12 +133,24 @@ This file records operational rules and project-specific reminders for future as
 ## Timestamp-aware periodic signal analysis (9 December 2026)
 
 - Schema v11 adds timing fields to `signal_context_observations`: transition interval count, mean, standard deviation, coefficient of variation, minimum/maximum interval and a timing-valid flag. Existing observations receive neutral defaults; CAN frames are not modified.
-- Signal analysis engine version is now 4. On startup, an existing baseline plus an older engine version triggers one automatic rebuild of derived signal analysis. No capture or guided training is started.
+- Signal analysis engine version was initially advanced to 4 for timestamp-aware periodic analysis and has since advanced to 6. On startup, an existing baseline plus an older engine version triggers one automatic rebuild of derived signal analysis. No capture or guided training is started.
 - `signal_context.go` now reads each frame's stored RFC3339Nano timestamp alongside its payload and calculates real elapsed intervals between value transitions.
 - Timing evidence is invalidated for missing, repeated or backwards timestamps and for transition gaps over 30 seconds. Periodic classification is currently limited to single-bit candidates with at least four measured transition intervals, a mean toggle interval of 0.1–5 seconds, coefficient of variation no greater than 0.20, and a max/min interval ratio no greater than 1.5.
 - The periodic detector currently targets repeated observation phases (`_observed_repeat_1` and `_observed_repeat_2`). It requires both repeats within a session to agree within 25%, then requires at least two independent sessions whose cycle estimates agree within 20% before returning `repeatable_periodic_toggle`.
 - The estimated full cycle is twice the mean transition interval (two toggles per full on/off cycle). The API and discovery UI expose periodic classification, estimated cycle, timing variation and supporting sessions. These are behavioural findings, not physical-function labels.
 - Current timing uses the stored candump frame timestamps, which are wall-clock timestamps. Strict ordering and gap checks protect against obvious clock discontinuities, but this is not yet a dedicated monotonic timestamp stream. For future CAN/camera correlation and immunity to wall-clock adjustments, consider persisting a monotonic elapsed timestamp at capture time.
-- Unit tests cover regular intervals, non-monotonic timestamps, incomplete repeated phases and independent-session replication. GitHub Actions push and pull-request workflows passed for the v11 implementation before the final UI placeholder-only adjustment; the latter is a markup-only change and still requires its own CI confirmation.
-- Latest code commit at this stage: `f52f587130f3af8a147d06b6d0f4d318927a32a6`; documentation-only follow-up commit: `636954c00b01914821b2eb4cdaced1f7b7ad7d48`.
+- Unit tests cover regular intervals, non-monotonic timestamps, incomplete repeated phases and independent-session replication. The initial v11 periodic-analysis implementation passed GitHub Actions before subsequent pulse and multi-state work.
+- This section records the initial timestamp-aware periodic-analysis implementation; see the current discovery-engine section below for later extensions.
 - This work is committed and pushed to `feature/unified-capture-controller`, but is not deployed to the Raspberry Pi. The Pi remains on `4b25929...` with schema v8. No physical CAN capture, training or transmission has been started.
+
+
+## Momentary pulses, multi-state encodings and low-rate signal retention (9 December 2026)
+
+- The signal-context builder now retains observations with as few as three matching frames per phase. This is a descriptive retention threshold only; each classifier applies its own stricter evidence requirements. This avoids silently discarding low-frequency message behaviour before specialist analysis can assess it.
+- Momentary pulse analysis applies to the dedicated press-button protocols. It requires a stable released baseline, two separate press phases each containing exactly one binary excursion and return (two transitions), a measured pulse duration of 20 ms to 2.5 s, stable released observations after both presses, and similar pulse durations within the session. A candidate is promoted to repeatable only when the same pattern and similar duration recur in at least two independent completed sessions.
+- Pulse duration is derived from the real timestamps between the two transitions in each press action phase. Invalid, missing, non-monotonic or excessively separated timestamps do not produce timing evidence. These findings do not identify the physical control or prove whether the transmitting node is a switch module or ECU.
+- Multi-state encoding analysis currently targets the repeated gear-selection protocols and multi-bit candidates. It requires a stable neutral baseline, two complete select/observe/return/returned cycles in each session, the same selected numeric state in both repetitions, and at least two independent sessions per protocol. A candidate is only reported as a repeatable multi-state encoding when at least three distinct numeric states (including baseline) are mapped across at least two protocols, and every included protocol has a consistent state mapping across all its complete sessions.
+- The state mapping reports numeric values and protocol associations only. It does not label a value as first gear, second gear or any other physical function; the guided exercise supplies the contextual association, not proof of the underlying ECU signal meaning.
+- Discovery cards and the detailed evidence table expose pulse and multi-state findings. No raw CAN frames are removed or modified.
+- Analysis engine version is now 6. Deployment with an existing baseline and an older analysis run will automatically rebuild derived analysis once. Schema v11 remains the latest migration; the added pulse and multi-state assessments are computed from stored context observations and do not require another database migration.
+- Current implementation is committed to `feature/unified-capture-controller`. The latest code commit is `bea5f0b5261b4606e8e4b05c089eccb9f6574602`; later commits may supersede it. GitHub Actions validation is still running for the current changes. The Raspberry Pi remains on `4b25929...` with schema v8; none of this work has been deployed. No CAN capture, guided training or transmission has been initiated.
