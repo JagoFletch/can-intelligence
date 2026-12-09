@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"strconv"
 	"strings"
 )
@@ -14,6 +15,11 @@ type binaryPhaseEvidence struct {
 	PhaseKey string
 	SampleCount int64
 	ChangeRate float64
+	TransitionCount int64
+	FirstValue uint64
+	LastValue uint64
+	LeadingRunFraction float64
+	TrailingRunFraction float64
 	Counts map[uint64]int
 }
 
@@ -63,12 +69,12 @@ func assessBinaryPhaseEvidence(bitLength int, baseline map[uint64]struct{}, obse
 	var baselineValue uint64
 	for value := range baseline { baselineValue = value }
 
-	bySession := make(map[int64]map[uint64]struct{})
+	bySession := make(map[int64]binaryPhaseEvidence)
 	for _, observation := range observations {
 		if observation.SampleCount < minimumSignalSamples || observation.SessionID <= 0 || strings.HasSuffix(observation.PhaseKey, "_baseline") { continue }
 		values := valueSet(observation.Counts)
 		if len(values) == 0 || len(values) > 2 { continue }
-		bySession[observation.SessionID] = values
+		bySession[observation.SessionID] = observation
 	}
 	result.SupportingSessions = len(bySession)
 	if len(bySession) == 0 {
@@ -76,13 +82,36 @@ func assessBinaryPhaseEvidence(bitLength int, baseline map[uint64]struct{}, obse
 		return result
 	}
 
-	var referenceSet map[uint64]struct{}
-	for _, values := range bySession {
-		if referenceSet == nil { referenceSet = values }
-		if sameValueSet(referenceSet, values) { result.ConsistentSessions++ }
+	var referenceValues map[uint64]struct{}
+	var referenceFirst, referenceLast uint64
+	var referenceTransitionState bool
+	var referenceLeading, referenceTrailing float64
+	signatureSet := false
+	stableEndSessions := 0
+	for _, observation := range bySession {
+		values := valueSet(observation.Counts)
+		if referenceValues == nil { referenceValues = values }
+		consistent := sameValueSet(referenceValues, values)
+		transitionState := observation.TransitionCount > 0
+		if !signatureSet {
+			referenceFirst, referenceLast = observation.FirstValue, observation.LastValue
+			referenceTransitionState = transitionState
+			referenceLeading, referenceTrailing = observation.LeadingRunFraction, observation.TrailingRunFraction
+			signatureSet = true
+		} else if consistent {
+			consistent = observation.FirstValue == referenceFirst &&
+				observation.LastValue == referenceLast &&
+				transitionState == referenceTransitionState &&
+				math.Abs(observation.LeadingRunFraction-referenceLeading) <= 0.25 &&
+				math.Abs(observation.TrailingRunFraction-referenceTrailing) <= 0.25
+		}
+		if consistent { result.ConsistentSessions++ }
 		changed := false
 		for value := range values { if value != baselineValue { changed = true } }
 		if changed { result.ChangedSessions++ }
+		if observation.LastValue != baselineValue && observation.TrailingRunFraction >= 0.8 {
+			stableEndSessions++
+		}
 	}
 	if result.ChangedSessions == 0 {
 		result.Reason = fmt.Sprintf("The bit remained at baseline value %d in the sufficiently sampled training phases.", baselineValue)
@@ -90,11 +119,12 @@ func assessBinaryPhaseEvidence(bitLength int, baseline map[uint64]struct{}, obse
 	}
 	result.Classification = "binary_state_change_candidate"
 	result.EvidenceScore = 55
-	result.Reason = fmt.Sprintf("The matching baseline is stable at %d; the bit takes the opposite state in %d of %d completed training sessions for this exact phase. This is an exercise-associated candidate, not yet a physical-function identification.", baselineValue, result.ChangedSessions, result.SupportingSessions)
-	if result.SupportingSessions >= 2 && result.ChangedSessions == result.SupportingSessions && result.ConsistentSessions == result.SupportingSessions {
+	result.Reason = fmt.Sprintf("The matching baseline is stable at %d; the bit takes the opposite state in %d of %d completed sessions. Ordered frame evidence shows %d consistent phase signatures and a stable changed ending in %d sessions.", baselineValue, result.ChangedSessions, result.SupportingSessions, result.ConsistentSessions, stableEndSessions)
+	if result.SupportingSessions >= 2 && result.ChangedSessions == result.SupportingSessions &&
+		result.ConsistentSessions == result.SupportingSessions && stableEndSessions == result.SupportingSessions {
 		result.Classification = "repeatable_binary_behaviour"
-		result.EvidenceScore = 85
-		result.Reason = fmt.Sprintf("The matching baseline is stable at %d and the same binary state distribution is reproduced in all %d independent completed training sessions for this exact phase. This establishes repeatable binary behaviour, not by itself the physical function.", baselineValue, result.SupportingSessions)
+		result.EvidenceScore = 90
+		result.Reason = fmt.Sprintf("The baseline is stable at %d. All %d independent sessions reproduce the same binary state distribution and ordered transition signature, ending in the opposite state with at least 80%% of the phase's final samples stable. This establishes repeatable binary behaviour, not by itself the physical function.", baselineValue, result.SupportingSessions)
 	}
 	return result
 }
