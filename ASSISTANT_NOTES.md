@@ -128,3 +128,17 @@ This file records operational rules and project-specific reminders for future as
 - A complete two-repetition cycle is a behavioural candidate within one session. It is classified as a repeatable control cycle only when the complete sequence is reproduced in at least two independent completed sessions.
 - A complete cycle does not prove the physical control label. It is particularly useful for stable binary states such as pedal, door and window position flags. Periodic signals such as hazard flashing are not forced into this maintained-state model.
 - The function cards and evidence detail panel expose control-cycle classifications, supporting/confirmed sessions, evidence score and explanation.
+
+
+## Timestamp-aware periodic signal analysis (9 December 2026)
+
+- Schema v11 adds timing fields to `signal_context_observations`: transition interval count, mean, standard deviation, coefficient of variation, minimum/maximum interval and a timing-valid flag. Existing observations receive neutral defaults; CAN frames are not modified.
+- Signal analysis engine version is now 4. On startup, an existing baseline plus an older engine version triggers one automatic rebuild of derived signal analysis. No capture or guided training is started.
+- `signal_context.go` now reads each frame's stored RFC3339Nano timestamp alongside its payload and calculates real elapsed intervals between value transitions.
+- Timing evidence is invalidated for missing, repeated or backwards timestamps and for transition gaps over 30 seconds. Periodic classification is currently limited to single-bit candidates with at least four measured transition intervals, a mean toggle interval of 0.1–5 seconds, coefficient of variation no greater than 0.20, and a max/min interval ratio no greater than 1.5.
+- The periodic detector currently targets repeated observation phases (`_observed_repeat_1` and `_observed_repeat_2`). It requires both repeats within a session to agree within 25%, then requires at least two independent sessions whose cycle estimates agree within 20% before returning `repeatable_periodic_toggle`.
+- The estimated full cycle is twice the mean transition interval (two toggles per full on/off cycle). The API and discovery UI expose periodic classification, estimated cycle, timing variation and supporting sessions. These are behavioural findings, not physical-function labels.
+- Current timing uses the stored candump frame timestamps, which are wall-clock timestamps. Strict ordering and gap checks protect against obvious clock discontinuities, but this is not yet a dedicated monotonic timestamp stream. For future CAN/camera correlation and immunity to wall-clock adjustments, consider persisting a monotonic elapsed timestamp at capture time.
+- Unit tests cover regular intervals, non-monotonic timestamps, incomplete repeated phases and independent-session replication. GitHub Actions push and pull-request workflows passed for the v11 implementation before the final UI placeholder-only adjustment; the latter is a markup-only change and still requires its own CI confirmation.
+- Latest branch commit before the final UI placeholder adjustment: `f52f587130f3af8a147d06b6d0f4d318927a32a6` (verify current branch head before further changes).
+- This work is committed and pushed to `feature/unified-capture-controller`, but is not deployed to the Raspberry Pi. The Pi remains on `4b25929...` with schema v8. No physical CAN capture, training or transmission has been started.
