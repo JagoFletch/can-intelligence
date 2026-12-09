@@ -119,3 +119,12 @@ This file records operational rules and project-specific reminders for future as
 - At startup, after resuming any interrupted run, the analysis manager checks whether a saved vehicle baseline exists and whether the latest derived run is older than the current engine. If so, it starts one automatic rebuild from retained CAN frames.
 - The rebuild is one-time: the new run records engine version 2, so subsequent restarts do not repeat it. No capture or training is started.
 - Future analytical upgrades should increment the engine version when a full reanalysis of retained evidence is required.
+
+
+## Repeated control-cycle analysis
+
+- Signal-context API rows include the source training protocol. The sequence analyser groups individual-bit observations by candidate, protocol and independent training session.
+- For protocols using the repeated baseline/action/observe/return pattern, it checks both repetitions in order: stable exercise baseline, actual transition to the opposite bit state, stable held state, actual transition back, and stable returned state.
+- A complete two-repetition cycle is a behavioural candidate within one session. It is classified as a repeatable control cycle only when the complete sequence is reproduced in at least two independent completed sessions.
+- A complete cycle does not prove the physical control label. It is particularly useful for stable binary states such as pedal, door and window position flags. Periodic signals such as hazard flashing are not forced into this maintained-state model.
+- The function cards and evidence detail panel expose control-cycle classifications, supporting/confirmed sessions, evidence score and explanation.
