@@ -16,6 +16,8 @@ func TestEventAttributionRequiresRepeatedPositiveAndNegativeEvidence(t *testing.
 	observations := []signalContextObservation{
 		attributionObservation(1, "baseline", "", "baseline_position_0_initial", "position_0", 1, 0),
 		attributionObservation(1, "baseline", "", "baseline_position_1_settled", "position_1", 1, 0),
+		attributionObservation(1, "baseline", "", "baseline_position_2_settled", "position_2", 1, 0),
+		attributionObservation(1, "baseline", "", "baseline_position_1_settled", "position_1", 1, 0),
 		attributionObservation(1, "training", "hazards", "hazards_observed_repeat_1", "position_2", 10, 2),
 		attributionObservation(1, "training", "hazards", "hazards_observed_repeat_1", "position_2", 11, 2),
 		attributionObservation(1, "training", "brake", "brake_observed", "position_2", 20, 0),
@@ -37,6 +39,8 @@ func TestEventAttributionRequiresRepeatedPositiveAndNegativeEvidence(t *testing.
 func TestEventAttributionBaselineActivityConfoundsSpecificity(t *testing.T) {
 	observations := []signalContextObservation{
 		attributionObservation(2, "baseline", "", "baseline_position_0_initial", "position_0", 1, 3),
+		attributionObservation(2, "baseline", "", "baseline_position_1_settled", "position_1", 1, 0),
+		attributionObservation(2, "baseline", "", "baseline_position_2_settled", "position_2", 1, 0),
 		attributionObservation(2, "training", "hazards", "hazards_observed_repeat_1", "position_2", 10, 2),
 		attributionObservation(2, "training", "hazards", "hazards_observed_repeat_1", "position_2", 11, 2),
 		attributionObservation(2, "training", "brake", "brake_observed", "position_2", 20, 0),
@@ -56,6 +60,8 @@ func TestEventAttributionBaselineActivityConfoundsSpecificity(t *testing.T) {
 func TestEventAttributionDoesNotPromoteSingleSessionOrMissingControls(t *testing.T) {
 	observations := []signalContextObservation{
 		attributionObservation(3, "baseline", "", "baseline_position_0_initial", "position_0", 1, 0),
+		attributionObservation(3, "baseline", "", "baseline_position_1_settled", "position_1", 1, 0),
+		attributionObservation(3, "baseline", "", "baseline_position_2_settled", "position_2", 1, 0),
 		attributionObservation(3, "training", "hazards", "hazards_observed_repeat_1", "position_2", 10, 2),
 		attributionObservation(3, "training", "brake", "brake_observed", "position_2", 20, 0),
 		attributionObservation(3, "training", "brake", "brake_observed", "position_2", 21, 0),
@@ -69,6 +75,8 @@ func TestEventAttributionDoesNotPromoteSingleSessionOrMissingControls(t *testing
 func TestEventAttributionIdentifiesMultiProtocolResponseAndGroupContext(t *testing.T) {
 	observations := []signalContextObservation{
 		attributionObservation(4, "baseline", "", "baseline_position_0_initial", "position_0", 1, 0),
+		attributionObservation(4, "baseline", "", "baseline_position_1_settled", "position_1", 1, 0),
+		attributionObservation(4, "baseline", "", "baseline_position_2_settled", "position_2", 1, 0),
 		attributionObservation(4, "training", "hazards", "hazards_observed_repeat_1", "position_2", 10, 2),
 		attributionObservation(4, "training", "hazards", "hazards_observed_repeat_1", "position_2", 11, 2),
 		attributionObservation(4, "training", "brake", "brake_observed", "position_2", 20, 2),
