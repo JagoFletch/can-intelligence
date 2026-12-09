@@ -178,3 +178,11 @@ This file records operational rules and project-specific reminders for future as
 - No new database migration or analysis-engine version is needed for this layer: it operates on the phase-specific relationships derived from the timestamp histories introduced in schema v12.
 - Tests cover three-signal group formation, the common-session requirement, phase separation, exclusion of non-repeatable relationships, and phase-specific relationship assessment.
 - Latest source commit: `4467d4eb5b97fe2756eded044cba8f0c3671ecba`. GitHub Actions push tests and build passed; pull-request validation was running at the time of this note. Raspberry Pi remains on the prior deployed revision; this work is not deployed. No CAN capture, guided training or transmission has been initiated.
+
+
+### Temporal roles within event-related groups
+
+- Signal-group members now include descriptive temporal roles derived from their repeatable links: earlier-changing signal, later-changing signal, near-synchronous participant, or mixed timing.
+- These roles count relationships within the same phase-specific group and never claim that an earlier-changing signal is the physical switch or causal source. A signal can be an intermediate participant (both earlier and later links), which is shown as mixed timing.
+- The group UI now displays the temporal role alongside each CAN ID and bit position. Tests verify a three-signal lead/follow chain and its intermediate mixed role.
+- Role enhancement commit: `5677a33580f12512ec29b46750f415b0645850c7`; push workflow test and build steps passed. Pull-request validation was still running. This remains undeployed.
