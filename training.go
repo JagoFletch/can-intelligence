@@ -839,7 +839,13 @@ func (a *App) handleTrainingAdvance(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "session": result})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"session": result,
+		"analysis_started": analysisStarted,
+		"analysis_run_id": analysisRunID,
+		"analysis_message": analysisMessage,
+	})
 }
 
 func (a *App) handleTrainingFinish(w http.ResponseWriter, r *http.Request) {
@@ -912,6 +918,18 @@ func (a *App) handleTrainingFinish(w http.ResponseWriter, r *http.Request) {
 	if err := a.training.finishSession(request.SessionID, finalStatus, reason); err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
+	}
+	var analysisRunID int64
+	analysisStarted := false
+	var analysisMessage string
+	if finalStatus == "completed" && a.analysis != nil {
+		if runID, analysisErr := a.analysis.Start(); analysisErr == nil {
+			analysisRunID = runID
+			analysisStarted = true
+			analysisMessage = "Stored CAN evidence is being reanalysed automatically."
+		} else {
+			analysisMessage = "Training was saved; automatic analysis could not start: " + analysisErr.Error()
+		}
 	}
 	result, err := a.training.Status()
 	if err != nil {
