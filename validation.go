@@ -91,7 +91,7 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 	candidates := make([]validationCandidate, 0)
 	candidateByMessage := make(map[validationCandidateKey][]validationCandidate)
 	rows, err := a.db.Query(`
-		SELECT sc.id, sc.message_id, m.network_id, m.can_id, m.is_extended,
+		SELECT sc.id, sc.message_id, COALESCE(m.network_id,0), m.can_id, m.is_extended,
 		       sc.start_bit, sc.bit_length, sc.byte_order, sc.minimum_value,
 		       sc.maximum_value, sc.confidence, sc.sample_count, sc.unique_values
 		FROM signal_candidates sc
@@ -128,7 +128,7 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 	_ = rows.Close()
 
 	locks, err := a.db.Query(`
-		SELECT i.entity_id, i.interpretation, i.category, i.evidence, i.created_at
+		SELECT i.entity_id, i.interpretation, COALESCE(i.category,''), COALESCE(i.evidence,''), i.created_at
 		FROM interpretations i
 		WHERE i.entity_type='signal_candidate'
 		  AND i.id=(SELECT MAX(latest.id) FROM interpretations latest
