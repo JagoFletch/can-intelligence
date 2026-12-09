@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"sort"
+	"strings"
 )
 
 type signalStateInterpretation struct {
@@ -12,6 +13,10 @@ type signalStateInterpretation struct {
 	StartBit int `json:"start_bit"`
 	BitLength int `json:"bit_length"`
 	Protocol string `json:"protocol"`
+	ProtocolTitle string `json:"protocol_title"`
+	BaselineLabel string `json:"baseline_label"`
+	ActionLabel string `json:"action_label"`
+	ReturnLabel string `json:"return_label"`
 	Classification string `json:"classification"`
 	BaselineValue uint64 `json:"baseline_value"`
 	ActionValue uint64 `json:"action_value"`
@@ -122,7 +127,20 @@ func assessSignalStateInterpretations(observations []signalContextObservation) [
 		assessment := signalStateInterpretation{
 			CandidateID:key.CandidateID, CANID:item.CANID, Format:item.Format,
 			StartBit:item.StartBit, BitLength:item.BitLength, Protocol:key.Protocol,
-			Repetitions:2,
+			ProtocolTitle:key.Protocol, Repetitions:2,
+		}
+		if definition, ok := trainingProtocols[key.Protocol]; ok {
+			assessment.ProtocolTitle = definition.Title
+			for _, phase := range definition.Phases {
+				switch phase.Key {
+				case key.Protocol+"_baseline":
+					assessment.BaselineLabel = phase.Label
+				case key.Protocol+"_action_repeat_1":
+					assessment.ActionLabel = strings.TrimSuffix(phase.Label, " · repetition 1")
+				case key.Protocol+"_return_repeat_1":
+					assessment.ReturnLabel = strings.TrimSuffix(phase.Label, " · repetition 1")
+				}
+			}
 		}
 		pairCounts := make(map[signalStateInterpretationPair]int)
 		for _, session := range sessions {
