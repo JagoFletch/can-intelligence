@@ -186,3 +186,15 @@ This file records operational rules and project-specific reminders for future as
 - These roles count relationships within the same phase-specific group and never claim that an earlier-changing signal is the physical switch or causal source. A signal can be an intermediate participant (both earlier and later links), which is shown as mixed timing.
 - The group UI now displays the temporal role alongside each CAN ID and bit position. Tests verify a three-signal lead/follow chain and its intermediate mixed role.
 - Role enhancement commit: `5677a33580f12512ec29b46750f415b0645850c7`; push workflow test and build steps passed. Pull-request validation was still running. This remains undeployed.
+
+
+## Baseline-aware event attribution and specificity
+
+- The signal-context API now derives an event-attribution profile for every candidate from retained baseline and completed guided-test observations. No additional capture or database migration is required.
+- Attribution compares changed versus observed independent sessions for each controlled protocol. A protocol counts as a negative control only when it has at least two independent observations and the candidate remained unchanged in every observed session.
+- Event-specific repeatable classification requires: no observed activity in the saved ignition baseline; complete observations across all three settled ignition states (positions 0, I and II); at least two independent changed sessions in exactly one controlled protocol; and at least two other protocols each observed in at least two independent sessions with no candidate changes.
+- A repeatable response in multiple protocols is labelled multi-event-associated. A repeated response without sufficient negative-control coverage is event-associated, not event-specific. Baseline activity takes precedence and marks the candidate background-confounded. Incomplete baseline coverage prevents event-specific attribution.
+- The profile also reports protocol-level observed/changed session counts, changed phases, relationship count, signal-group IDs and temporal roles. These are evidence summaries only; no physical function, direct switch identity, ECU source or causation is inferred.
+- The Discoveries page includes a collapsed-by-default event attribution table. Existing vehicle-function cards remain separate and are not promoted to definitive labels by this analysis.
+- Tests cover repeatable positive and negative evidence, baseline activity confounding, incomplete evidence, multi-protocol responses and group/relationship context.
+- This layer is computed at API read time from the latest completed signal-context observations. It does not change stored candidate confidence, raw frames or the analysis-engine version, and does not start capture or training.
