@@ -1956,7 +1956,7 @@ function renderVehicleFunctionCards(observations) {
     const definition = definitions.find(([prefix]) => phaseKey === prefix || phaseKey.startsWith(prefix + '_'));
     if (!definition) continue;
     const key = definition[0];
-    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), sessions:new Set(), observations:0, items:[]});
+    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), controlCycles:new Set(), repeatableCycles:new Set(), sessions:new Set(), observations:0, items:[]});
     const group = groups.get(key);
     group.items.push(item);
     group.candidates.add(String(item.candidate_id));
@@ -1987,7 +1987,9 @@ function renderVehicleFunctionCards(observations) {
     note.textContent = group.definition[2] + '. ' + group.sessions.size.toLocaleString() +
       ' supporting training session(s); ' + group.observations.toLocaleString() + ' contextual observations; ' +
       group.binary.size.toLocaleString() + ' binary state-change candidate(s), including ' +
-      group.repeatableBinary.size.toLocaleString() + ' repeated across sessions.';
+      group.repeatableBinary.size.toLocaleString() + ' repeated across sessions; ' +
+      group.controlCycles.size.toLocaleString() + ' show a complete two-cycle press/hold/return pattern, including ' +
+      group.repeatableCycles.size.toLocaleString() + ' reproduced across independent sessions.';
     const status = document.createElement('span');
     status.className = 'function-status';
     status.textContent = group.sessions.size > 1 ? 'Repeated candidate evidence' : 'Candidate evidence';
@@ -2035,7 +2037,7 @@ function showFunctionEvidence(group) {
   const table = document.createElement('table');
   table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left;white-space:nowrap';
   const header = document.createElement('tr');
-  ['CAN ID','Signal location','Classification','Observed values','Training phase','Samples','Transitions','First → last','Stable start','Stable end','Supporting sessions','Changed sessions','Evidence score','Reason'].forEach(label => {
+  ['CAN ID','Signal location','Classification','Control sequence','Observed values','Training phase','Samples','Transitions','First → last','Stable start','Stable end','Supporting sessions','Sequence sessions','Sequence confirmed','Changed sessions','Evidence score','Reason'].forEach(label => {
     const th = document.createElement('th');
     th.textContent = label;
     th.style.cssText = 'padding:9px 7px;border-bottom:1px solid var(--line)';
@@ -2062,6 +2064,7 @@ function showFunctionEvidence(group) {
         item.can_id + ' · ' + item.format,
         location,
         item.signal_classification || 'Unclassified',
+        item.control_sequence_classification || '—',
         values,
         item.phase_key,
         Number(item.sample_count || 0).toLocaleString(),
@@ -2070,6 +2073,8 @@ function showFunctionEvidence(group) {
         Math.round(Number(item.leading_run_fraction || 0) * 100) + '%',
         Math.round(Number(item.trailing_run_fraction || 0) * 100) + '%',
         Number(item.supporting_sessions || 0).toLocaleString(),
+        Number(item.control_sequence_supporting_sessions || 0).toLocaleString(),
+        Number(item.control_sequence_confirmed_sessions || 0).toLocaleString(),
         Number(item.changed_sessions || 0).toLocaleString(),
         Number(item.evidence_score || 0).toFixed(0) + '/100',
         item.classification_reason || 'Further evidence required'
