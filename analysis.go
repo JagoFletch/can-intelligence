@@ -9,7 +9,7 @@ import (
 	"time"
 )
 
-const currentSignalAnalysisEngineVersion = 6
+const currentSignalAnalysisEngineVersion = 7
 
 type SignalAnalysisManager struct {
 	db     *sql.DB
