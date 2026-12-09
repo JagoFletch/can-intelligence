@@ -1956,10 +1956,12 @@ function renderVehicleFunctionCards(observations) {
     const definition = definitions.find(([prefix]) => phaseKey === prefix || phaseKey.startsWith(prefix + '_'));
     if (!definition) continue;
     const key = definition[0];
-    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), sessions:new Set(), observations:0, items:[]});
+    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), sessions:new Set(), observations:0, items:[]});
     const group = groups.get(key);
     group.items.push(item);
     group.candidates.add(String(item.candidate_id));
+    if (item.signal_classification === 'binary_behaviour_candidate' || item.signal_classification === 'repeatable_binary_behaviour') group.binary.add(String(item.candidate_id));
+    if (item.signal_classification === 'repeatable_binary_behaviour') group.repeatableBinary.add(String(item.candidate_id));
     if (item.training_session_id) group.sessions.add(String(item.training_session_id));
     group.observations++;
   }
@@ -1983,7 +1985,9 @@ function renderVehicleFunctionCards(observations) {
     const note = document.createElement('div');
     note.className = 'function-note';
     note.textContent = group.definition[2] + '. ' + group.sessions.size.toLocaleString() +
-      ' supporting training session(s); ' + group.observations.toLocaleString() + ' contextual observations.';
+      ' supporting training session(s); ' + group.observations.toLocaleString() + ' contextual observations; ' +
+      group.binary.size.toLocaleString() + ' binary-behaviour candidate(s), including ' +
+      group.repeatableBinary.size.toLocaleString() + ' repeated across sessions.';
     const status = document.createElement('span');
     status.className = 'function-status';
     status.textContent = group.sessions.size > 1 ? 'Repeated candidate evidence' : 'Candidate evidence';
@@ -2031,7 +2035,7 @@ function showFunctionEvidence(group) {
   const table = document.createElement('table');
   table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left;white-space:nowrap';
   const header = document.createElement('tr');
-  ['CAN ID','Signal location','Classification','Observed values','Training phase','Samples'].forEach(label => {
+  ['CAN ID','Signal location','Classification','Observed values','Training phase','Samples','Reason'].forEach(label => {
     const th = document.createElement('th');
     th.textContent = label;
     th.style.cssText = 'padding:9px 7px;border-bottom:1px solid var(--line)';
@@ -2060,7 +2064,8 @@ function showFunctionEvidence(group) {
         item.signal_classification || 'Unclassified',
         values,
         item.phase_key,
-        Number(item.sample_count || 0).toLocaleString()
+        Number(item.sample_count || 0).toLocaleString(),
+        item.classification_reason || 'Further evidence required'
       ];
       cells.forEach(value => {
         const td = document.createElement('td');
