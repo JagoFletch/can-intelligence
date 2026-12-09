@@ -396,8 +396,8 @@ type signalContextObservation struct {
 	MinimumTransitionIntervalSeconds float64 `json:"minimum_transition_interval_seconds"`
 	MaximumTransitionIntervalSeconds float64 `json:"maximum_transition_interval_seconds"`
 	TimingValid bool `json:"timing_valid"`
-	TransitionEvents []signalTransitionEvent `json:"transition_events"`
-	TransitionEventsTruncated bool `json:"transition_events_truncated"`
+	TransitionEvents []signalTransitionEvent `json:"-"`
+	TransitionEventsTruncated bool `json:"-"`
 	PeriodicClassification string `json:"periodic_classification"`
 	PeriodicReason string `json:"periodic_reason"`
 	EstimatedCycleSeconds float64 `json:"estimated_cycle_seconds"`
@@ -608,9 +608,11 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			item.StateEncodingStateMap = assessment.StateMap
 		}
 	}
+	relationships := assessSignalRelationships(result)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"observations": result,
-		"note": "Context observations are descriptive evidence, not vehicle-function identification. Baseline traffic is retained and never filtered. Supporting sessions count distinct completed training sessions.",
+		"relationships": relationships,
+		"note": "Context observations and signal relationships are descriptive evidence, not vehicle-function identification or proof of causation. Baseline traffic is retained and never filtered. Supporting sessions count distinct completed training sessions.",
 	})
 }
 
