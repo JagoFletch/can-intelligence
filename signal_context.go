@@ -335,8 +335,9 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 	type candidateBehaviour struct {
 		baseline map[string]struct{}
 		training map[string]struct{}
-		sessions map[int64]struct{}
+			sessions map[int64]struct{}
 		phases map[string]struct{}
+		phaseSessions map[string]map[int64]struct{}
 	}
 	type behaviourKey struct { candidateID int64; state string }
 	behaviours := make(map[behaviourKey]*candidateBehaviour)
@@ -344,7 +345,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		key := behaviourKey{candidateID: item.CandidateID, state: item.ReferenceState}
 		b := behaviours[key]
 		if b == nil {
-			b = &candidateBehaviour{baseline: make(map[string]struct{}), training: make(map[string]struct{}), sessions: make(map[int64]struct{}), phases: make(map[string]struct{})}
+			b = &candidateBehaviour{baseline: make(map[string]struct{}), training: make(map[string]struct{}), sessions: make(map[int64]struct{}), phases: make(map[string]struct{}), phaseSessions: make(map[string]map[int64]struct{})}
 			behaviours[key] = b
 		}
 		target := b.training
@@ -353,6 +354,8 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		if item.ContextType == "training" {
 			b.sessions[item.TrainingSessionID] = struct{}{}
 			b.phases[item.PhaseKey] = struct{}{}
+			if b.phaseSessions[item.PhaseKey] == nil { b.phaseSessions[item.PhaseKey] = make(map[int64]struct{}) }
+			b.phaseSessions[item.PhaseKey][item.TrainingSessionID] = struct{}{}
 		}
 	}
 	for i := range result {
@@ -368,7 +371,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		}
 		b := behaviours[behaviourKey{candidateID: item.CandidateID, state: item.ReferenceState}]
 		item.SignalClassification, item.ClassificationReason = classifySignalBehaviour(
-			item.BitLength, len(b.baseline), len(b.training), len(b.sessions), len(b.phases),
+			item.BitLength, len(b.baseline), len(b.training), len(b.sessions), len(b.phases), hasRepeatedPhaseAcrossSessions(b.phaseSessions),
 		)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
@@ -377,13 +380,20 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func classifySignalBehaviour(bitLength, baselineValues, trainingValues, sessions, phases int) (string, string) {
+func hasRepeatedPhaseAcrossSessions(phaseSessions map[string]map[int64]struct{}) bool {
+	for _, sessions := range phaseSessions {
+		if len(sessions) >= 2 { return true }
+	}
+	return false
+}
+
+func classifySignalBehaviour(bitLength, baselineValues, trainingValues, sessions, phases int, repeatedPhase bool) (string, string) {
 	if bitLength != 1 {
 		return "variable_field", "The field varies; its encoding and physical meaning require further comparison."
 	}
 	if baselineValues == 1 && trainingValues == 2 {
-		if sessions >= 2 && phases >= 2 {
-			return "repeatable_binary_behaviour", "Both binary states recur across multiple completed training sessions and phases, with a single stable matching-baseline state."
+		if sessions >= 2 && phases >= 2 && repeatedPhase {
+			return "repeatable_binary_behaviour", "Both binary states recur across multiple completed sessions of the same phase and across phases, with a single stable matching-baseline state."
 		}
 		return "binary_behaviour_candidate", "This individual bit is stable in the matching baseline state and both binary states occur during controlled training."
 	}
