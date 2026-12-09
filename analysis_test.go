@@ -216,3 +216,24 @@ func TestAnalysisCandidateLimitIsBounded(t *testing.T) {
 		t.Fatalf("unexpected candidate details: %+v", candidates[0])
 	}
 }
+
+
+func TestAnalysisStartRecordsCurrentEngineVersion(t *testing.T) {
+	db, reader := newAnalysisTestDatabases(t)
+	manager := NewSignalAnalysisManager(db, reader)
+	runID, err := manager.Start()
+	if err != nil { t.Fatalf("start analysis: %v", err) }
+	deadline := time.Now().Add(3 * time.Second)
+	for time.Now().Before(deadline) {
+		var status string
+		if err := db.QueryRow(`SELECT status FROM signal_analysis_runs WHERE id = ?`, runID).Scan(&status); err != nil { t.Fatal(err) }
+		if status == "completed" { break }
+		time.Sleep(10 * time.Millisecond)
+	}
+	var status string
+	var engineVersion int
+	if err := db.QueryRow(`SELECT status,engine_version FROM signal_analysis_runs WHERE id = ?`, runID).Scan(&status,&engineVersion); err != nil { t.Fatal(err) }
+	if status != "completed" || engineVersion != currentSignalAnalysisEngineVersion {
+		t.Fatalf("unexpected analysis run: status=%s engine_version=%d",status,engineVersion)
+	}
+}
