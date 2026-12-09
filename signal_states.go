@@ -147,7 +147,7 @@ func assessMultiStateEncodings(observations []signalContextObservation) map[int6
 			current.targets[evidence.target]++
 			current.totalSessions++
 		}
-		protocolAggregates[key] = current
+		protocolAggregates[key.signalStateProtocolKey] = current
 	}
 
 	type candidateAggregate struct {
