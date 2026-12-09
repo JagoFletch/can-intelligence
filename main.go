@@ -572,6 +572,39 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 .discovery-details[open] > summary { border-bottom:1px solid var(--line); }
 .discovery-details[open] > summary::after { content:"−"; }
 .discovery-details > .panel { margin:0; border:0; border-radius:0; }
+
+.validation-controls {
+  display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin:14px 0;
+}
+.validation-controls label { display:flex; flex-direction:column; gap:6px; color:var(--muted); font-size:12px; }
+.validation-controls input,.validation-controls select {
+  width:100%; min-width:0; border:1px solid var(--line); border-radius:8px;
+  padding:10px; background:var(--panel2); color:var(--text); font:inherit;
+}
+.validation-display {
+  margin-top:14px; padding:16px; border:1px solid var(--line); border-radius:12px;
+  background:#14222b; min-height:150px;
+}
+.validation-display-head { display:flex; justify-content:space-between; align-items:center; gap:12px; flex-wrap:wrap; }
+.validation-current-value { font-size:22px; font-weight:800; font-variant-numeric:tabular-nums; }
+.validation-binary-view { display:flex; align-items:center; gap:14px; margin:20px 0 10px; }
+.validation-binary-square {
+  width:58px; height:58px; border-radius:9px; border:2px solid #61727b;
+  background:#293943; transition:background .12s,border-color .12s;
+}
+.validation-binary-square.active { background:#55c5ad; border-color:#8ce8d5; box-shadow:0 0 18px #55c5ad55; }
+.validation-bar-track { height:30px; border-radius:7px; background:#293943; overflow:hidden; margin:24px 0 9px; }
+.validation-bar-fill { height:100%; width:0%; background:linear-gradient(90deg,#377d76,#65d6bd); transition:width .12s; }
+.validation-bar-scale { display:flex; justify-content:space-between; color:var(--muted); font-size:12px; font-variant-numeric:tabular-nums; }
+.validation-state-current {
+  display:inline-flex; margin:18px 0 10px; padding:9px 14px; border-radius:8px;
+  background:#244b4b; color:#8ce8d5; font-size:20px; font-weight:800;
+}
+.validation-state-history { display:flex; flex-wrap:wrap; gap:6px; }
+.validation-state-chip { padding:4px 8px; border:1px solid var(--line); border-radius:20px; color:var(--muted); font-size:11px; }
+.validation-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
+@media(max-width:700px) { .validation-controls { grid-template-columns:repeat(2,minmax(0,1fr)); } }
+@media(max-width:420px) { .validation-controls { grid-template-columns:1fr; } .validation-actions button { width:100%; } }
 .function-grid { margin:12px 0 22px; }
 .function-card { display:flex; flex-direction:column; gap:8px; min-height:145px; }
 .function-card h3 { margin:0; font-size:15px; }
@@ -1023,6 +1056,54 @@ body.training-open { overflow:hidden; }
               </tbody>
             </table>
           </div>
+        </div>
+      </div>
+    </details>
+
+    <details class="discovery-details" open><summary>Live signal validation and confirmation</summary>
+      <div class="panel">
+        <div class="panel-head">
+          <strong>Watch a candidate respond to real vehicle activity</strong>
+          <span class="metric-note" id="validation-live-status">Waiting for CAN data</span>
+        </div>
+        <div class="panel-body">
+          <p class="metric-note">Select a candidate, perform the relevant vehicle action while the system is passively receiving CAN data, and watch its decoded value. The indicator is driven by the actual received frames, not by the button press or a simulated animation. Confirm only when the observed behaviour matches the interpretation.</p>
+          <div class="validation-controls">
+            <label>Signal candidate<select id="validation-candidate-select"><option value="">Waiting for signal analysis…</option></select></label>
+            <label>Interpretation label<input id="validation-label" type="text" maxlength="80" placeholder="e.g. Accelerator pedal position"></label>
+            <label>Display type<select id="validation-display-type">
+              <option value="binary">Binary action / switch</option>
+              <option value="position">Continuous position · 0–100%</option>
+              <option value="multistate">Multiple distinct states</option>
+            </select></label>
+            <label>Minimum value<input id="validation-minimum" type="number" min="0" step="1"></label>
+            <label>Maximum value<input id="validation-maximum" type="number" min="1" step="1"></label>
+            <label>Unit (optional)<input id="validation-unit" type="text" maxlength="16" placeholder="e.g. % or degrees"></label>
+          </div>
+          <div class="validation-display" aria-live="polite">
+            <div class="validation-display-head">
+              <strong id="validation-signal-title">Select a candidate</strong>
+              <span id="validation-current-value" class="validation-current-value">—</span>
+            </div>
+            <div id="validation-binary-view" class="validation-binary-view" hidden>
+              <div id="validation-binary-square" class="validation-binary-square"></div>
+              <span id="validation-binary-label">Waiting for a decoded value</span>
+            </div>
+            <div id="validation-position-view" hidden>
+              <div class="validation-bar-track"><div id="validation-position-fill" class="validation-bar-fill"></div></div>
+              <div class="validation-bar-scale"><span id="validation-position-min">0</span><span id="validation-position-percent">—</span><span id="validation-position-max">100%</span></div>
+            </div>
+            <div id="validation-multistate-view" hidden>
+              <div id="validation-state-current" class="validation-state-current">Waiting for a decoded value</div>
+              <div id="validation-state-history" class="validation-state-history"></div>
+            </div>
+            <p id="validation-live-detail" class="metric-note">No live value received yet.</p>
+          </div>
+          <div class="validation-actions">
+            <button type="button" class="action-button primary" id="validation-lock-button" disabled>Confirm and lock interpretation</button>
+            <button type="button" class="action-button" id="validation-unlock-button" disabled>Unlock interpretation</button>
+          </div>
+          <p id="validation-confirmation-message" class="control-message">The system never locks a candidate automatically. Confirmation is saved as a versioned user decision and can be unlocked or superseded later.</p>
         </div>
       </div>
     </details>
@@ -1516,6 +1597,13 @@ let selectedCaptureInterface = "";
 let bitrateSweepRunning = false;
 let selectedCaptureAvailable = false;
 let captureIsRunning = false;
+let validationCandidates = [];
+let validationCursor = 0;
+let validationValues = new Map();
+let validationSeenStates = new Map();
+let validationPollInFlight = false;
+let validationInitialised = false;
+
 
 
 function setText(id, value) {
@@ -3113,6 +3201,176 @@ setInterval(() => {
   if (!$("discoveries").hidden) refreshDiscoveries();
   if (!$("training").hidden) refreshTraining();
 }, 10000);
+
+function selectedValidationCandidate() {
+  const id = Number($('validation-candidate-select')?.value || 0);
+  return validationCandidates.find(item => Number(item.candidate_id) === id) || null;
+}
+
+function loadValidationCandidateSettings(candidate) {
+  if (!candidate) return;
+  $('validation-label').value = candidate.locked_label || '';
+  $('validation-display-type').value = candidate.display_type ||
+    (candidate.bit_length === 1 ? 'binary' : candidate.unique_values > 2 ? 'position' : 'multistate');
+  $('validation-minimum').value = candidate.display_minimum ?? candidate.minimum_value ?? 0;
+  $('validation-maximum').value = candidate.display_maximum ?? candidate.maximum_value ?? 1;
+  $('validation-unit').value = candidate.unit || '';
+  $('validation-unlock-button').disabled = !candidate.locked_label;
+  $('validation-lock-button').disabled = false;
+  $('validation-lock-button').textContent = candidate.locked_label ? 'Update confirmation lock' : 'Confirm and lock interpretation';
+  renderValidationIndicator();
+}
+
+function renderValidationIndicator() {
+  const candidate = selectedValidationCandidate();
+  if (!candidate) {
+    setText('validation-signal-title','Select a candidate');
+    setText('validation-current-value','—');
+    $('validation-binary-view').hidden = true;
+    $('validation-position-view').hidden = true;
+    $('validation-multistate-view').hidden = true;
+    $('validation-lock-button').disabled = true;
+    $('validation-unlock-button').disabled = true;
+    return;
+  }
+  const id = Number(candidate.candidate_id);
+  const live = validationValues.get(id);
+  const displayType = $('validation-display-type').value;
+  const value = live ? Number(live.value) : null;
+  setText('validation-signal-title',candidate.can_id + ' · bit ' + candidate.start_bit + ' · ' + candidate.bit_length + '-bit');
+  setText('validation-current-value',value === null ? 'No live value' : String(value) + (candidate.unit || ''));
+  $('validation-binary-view').hidden = displayType !== 'binary';
+  $('validation-position-view').hidden = displayType !== 'position';
+  $('validation-multistate-view').hidden = displayType !== 'multistate';
+  if (displayType === 'binary') {
+    const active = value !== null && value !== 0;
+    $('validation-binary-square').classList.toggle('active',active);
+    setText('validation-binary-label',value === null ? 'Waiting for a decoded value' : active ? 'ACTIVE · 1' : 'INACTIVE · 0');
+  } else if (displayType === 'position') {
+    const minimum = Number($('validation-minimum').value);
+    const maximum = Number($('validation-maximum').value);
+    const validRange = Number.isFinite(minimum) && Number.isFinite(maximum) && maximum > minimum;
+    const percent = value === null || !validRange ? null : Math.max(0,Math.min(100,(value-minimum)/(maximum-minimum)*100));
+    $('validation-position-fill').style.width = percent === null ? '0%' : percent.toFixed(1) + '%';
+    setText('validation-position-min',String(Number.isFinite(minimum)?minimum:0));
+    setText('validation-position-max',String(Number.isFinite(maximum)?maximum:100));
+    setText('validation-position-percent',percent === null ? 'Set a valid range' : percent.toFixed(1) + '%');
+  } else {
+    setText('validation-state-current',value === null ? 'Waiting for a decoded value' : 'STATE ' + value);
+    const history = validationSeenStates.get(id) || new Set();
+    const target = $('validation-state-history');
+    target.replaceChildren();
+    [...history].sort((a,b)=>a-b).forEach(state => {
+      const chip=document.createElement('span'); chip.className='validation-state-chip'; chip.textContent='Observed '+state; target.appendChild(chip);
+    });
+  }
+  setText('validation-live-detail',live
+    ? 'Frame ' + live.frame_id + ' · ' + live.timestamp + (candidate.locked_label ? ' · User-confirmed interpretation is locked' : '')
+    : 'No matching frame has been received in this browser session. Start passive capture to see live values.');
+  $('validation-lock-button').disabled = false;
+  $('validation-unlock-button').disabled = !candidate.locked_label;
+}
+
+async function refreshLiveValidation(reset = false) {
+  if (validationPollInFlight) return;
+  validationPollInFlight = true;
+  try {
+    if (reset) {
+      validationCursor = 0;
+      validationValues.clear();
+      validationSeenStates.clear();
+      validationInitialised = false;
+    }
+    const response = await fetch('/api/validation/live?after_id=' + validationCursor,{cache:'no-store'});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Live validation endpoint failed');
+    if (Array.isArray(data.candidates)) {
+      validationCandidates = data.candidates;
+      const select = $('validation-candidate-select');
+      const previous = select.value;
+      select.replaceChildren();
+      validationCandidates.forEach(candidate => {
+        const option=document.createElement('option');
+        option.value=String(candidate.candidate_id);
+        option.textContent=candidate.can_id+' · bit '+candidate.start_bit+' · '+candidate.bit_length+'-bit · '+candidate.unique_values+' value(s)';
+        select.appendChild(option);
+      });
+      if (previous && validationCandidates.some(item=>String(item.candidate_id)===previous)) select.value=previous;
+      else if (validationCandidates.length) select.value=String(validationCandidates[0].candidate_id);
+      validationInitialised = true;
+      loadValidationCandidateSettings(selectedValidationCandidate());
+      setText('validation-live-status',validationCandidates.length.toLocaleString()+' candidates · passive monitor');
+    }
+    for (const update of (data.updates || [])) {
+      const id=Number(update.candidate_id);
+      validationValues.set(id,update);
+      if (!validationSeenStates.has(id)) validationSeenStates.set(id,new Set());
+      validationSeenStates.get(id).add(Number(update.value));
+    }
+    validationCursor=Number(data.next_frame_id || validationCursor);
+    if (!validationInitialised && data.note) setText('validation-live-status',data.note);
+    renderValidationIndicator();
+  } catch(error) {
+    setText('validation-live-status','Live validation unavailable');
+    setText('validation-confirmation-message','Unable to load live candidate values: '+error.message);
+  } finally {
+    validationPollInFlight=false;
+  }
+}
+
+async function saveValidationLock() {
+  const candidate=selectedValidationCandidate();
+  if(!candidate) return;
+  const request={
+    candidate_id:Number(candidate.candidate_id),
+    label:$('validation-label').value.trim(),
+    display_type:$('validation-display-type').value,
+    minimum_value:Number($('validation-minimum').value||0),
+    maximum_value:Number($('validation-maximum').value||0),
+    unit:$('validation-unit').value.trim()
+  };
+  if(!request.label) { setText('validation-confirmation-message','Enter the interpretation label before confirming.'); return; }
+  if(request.display_type==='binary' && candidate.bit_length!==1) { setText('validation-confirmation-message','Binary display is only valid for one-bit candidates.'); return; }
+  if(request.display_type==='position' && request.maximum_value<=request.minimum_value) { setText('validation-confirmation-message','Set a maximum greater than the minimum.'); return; }
+  if(request.display_type==='multistate' && candidate.bit_length<2) { setText('validation-confirmation-message','Multi-state display requires a multi-bit candidate.'); return; }
+  try {
+    const response=await fetch('/api/validation/lock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(request)});
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'Confirmation failed');
+    candidate.locked_label=data.label;
+    candidate.display_type=data.display_type;
+    candidate.display_minimum=request.minimum_value;
+    candidate.display_maximum=request.maximum_value;
+    candidate.unit=request.unit;
+    setText('validation-confirmation-message','Locked: '+data.label+'. This is a saved user confirmation; new contradictory evidence will remain visible.');
+    loadValidationCandidateSettings(candidate);
+  } catch(error) { setText('validation-confirmation-message','Could not save confirmation: '+error.message); }
+}
+
+async function unlockValidationCandidate() {
+  const candidate=selectedValidationCandidate();
+  if(!candidate || !candidate.locked_label) return;
+  try {
+    const response=await fetch('/api/validation/unlock',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({candidate_id:Number(candidate.candidate_id)})});
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'Unlock failed');
+    candidate.locked_label='';
+    candidate.display_type='';
+    candidate.unit='';
+    setText('validation-confirmation-message','Confirmation unlocked. The previous decision remains in the interpretation history.');
+    loadValidationCandidateSettings(candidate);
+  } catch(error) { setText('validation-confirmation-message','Could not unlock interpretation: '+error.message); }
+}
+
+$('validation-candidate-select').addEventListener('change',()=>loadValidationCandidateSettings(selectedValidationCandidate()));
+$('validation-display-type').addEventListener('change',renderValidationIndicator);
+$('validation-minimum').addEventListener('input',renderValidationIndicator);
+$('validation-maximum').addEventListener('input',renderValidationIndicator);
+$('validation-lock-button').addEventListener('click',saveValidationLock);
+$('validation-unlock-button').addEventListener('click',unlockValidationCandidate);
+
+refreshLiveValidation(true);
+setInterval(() => refreshLiveValidation(false),1000);
 </script>
 </body>
 </html>`
