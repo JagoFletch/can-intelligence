@@ -154,7 +154,7 @@ func assessVehicleBehaviourHypotheses(
 		_, laterRole := evidence.temporalRoles["Later-changing signal"]
 		_, synchronousRole := evidence.temporalRoles["Near-synchronous participant"]
 		switch {
-		case attribution.Classification == "background_confounded":
+		case attribution.BaselineActive || attribution.Classification == "background_confounded":
 			item.Classification = "background_confounded"
 			item.EvidenceTier = "confounded"
 			item.Reason = "This candidate also changes during the saved ignition baseline. Its controlled-test activity cannot be cleanly separated from background vehicle activity."

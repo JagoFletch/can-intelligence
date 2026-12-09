@@ -997,6 +997,33 @@ body.training-open { overflow:hidden; }
       <div class="panel-body" id="vehicle-function-evidence-body"></div>
     </div>
 
+    <details class="discovery-details" open><summary>Unified vehicle behaviour hypotheses</summary>
+      <div class="panel">
+        <div class="panel-head">
+          <strong>Evidence-fused behavioural roles</strong>
+          <span class="metric-note" id="vehicle-behaviour-count">Awaiting analysis</span>
+        </div>
+        <div class="panel-body">
+          <p class="metric-note">These hypotheses combine baseline specificity, repeatable state changes, pulse and periodic behaviour, multi-state encodings and cross-signal timing. Strong means strong association with a controlled action, not proof of a direct switch input or causal source.</p>
+          <div style="overflow-x:auto">
+            <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
+              <thead><tr>
+                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Signal</th>
+                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Hypothesis</th>
+                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Evidence tier</th>
+                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Controlled exercises</th>
+                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Evidence flags</th>
+                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Reasoning</th>
+              </tr></thead>
+              <tbody id="vehicle-behaviour-rows">
+                <tr><td colspan="6" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build combined behaviour hypotheses.</td></tr>
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </div>
+    </details>
+
     <details class="discovery-details"><summary>Historical signal analysis</summary>
     <div class="panel">
       <div class="panel-head">
@@ -2402,6 +2429,43 @@ function renderSignalEventAttributions(attributions) {
     attributions.length.toLocaleString() + ' candidate signal(s) assessed');
 }
 
+function renderVehicleBehaviour(hypotheses) {
+  const body = $('vehicle-behaviour-rows');
+  if (!body) return;
+  body.replaceChildren();
+  if (!hypotheses || hypotheses.length === 0) {
+    showDatabaseTableMessage('vehicle-behaviour-rows', 6,
+      'No combined behaviour hypotheses are available yet. Complete the baseline and controlled observations, then run signal analysis.');
+    setText('vehicle-behaviour-count', 'No hypotheses available');
+    return;
+  }
+  const labels = {
+    strong_action_associated_signal: 'Strong action-associated signal',
+    event_specific_signal_candidate: 'Event-specific signal candidate',
+    possible_downstream_or_status_response: 'Possible downstream / status response',
+    shared_event_participant: 'Shared event participant',
+    multi_event_or_shared_system_signal: 'Multi-event / shared-system signal',
+    repeatable_event_associated_signal: 'Repeatable event-associated signal',
+    single_session_state_candidate: 'Single-session state candidate',
+    inconsistent_state_mapping: 'Conflicting state mappings',
+    background_confounded: 'Background-confounded signal',
+    insufficient_evidence: 'Insufficient evidence',
+    unresolved_signal_candidate: 'Unresolved signal candidate'
+  };
+  for (const item of hypotheses) {
+    const row = document.createElement('tr');
+    addDatabaseCell(row, item.can_id + ' · bit ' + item.start_bit + ' · ' + item.bit_length + '-bit');
+    addDatabaseCell(row, labels[item.classification] || item.classification);
+    addDatabaseCell(row, (item.evidence_tier || 'insufficient').toUpperCase() +
+      ' · ' + Number(item.supporting_sessions || 0) + ' session(s)');
+    addDatabaseCell(row, (item.protocols || []).join(' · ') || '—');
+    addDatabaseCell(row, (item.evidence_flags || []).join(' · ') || '—');
+    addDatabaseCell(row, item.reason || 'No explanation available');
+    body.appendChild(row);
+  }
+  setText('vehicle-behaviour-count', hypotheses.length.toLocaleString() + ' candidate(s) assessed');
+}
+
 async function refreshSignalContext() {
   const body = $('signal-context-rows');
   try {
@@ -2413,6 +2477,7 @@ async function refreshSignalContext() {
     const groups = data.groups || [];
     const attributions = data.event_attributions || [];
     const stateInterpretations = data.state_interpretations || [];
+    renderVehicleBehaviour(data.vehicle_behaviour || []);
     renderSignalStateInterpretations(stateInterpretations);
     renderSignalEventAttributions(attributions);
     renderVehicleFunctionCards(observations, attributions, stateInterpretations);
