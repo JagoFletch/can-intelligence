@@ -451,6 +451,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 	cacheHit := latestRunStatus == "completed" && a.relationshipCacheValid && a.relationshipCacheRunID == latestRunID
 	cachedRelationships := append([]signalRelationship(nil), a.relationshipCache...)
 	a.relationshipMu.Unlock()
+	skipEventLoad := cacheHit || latestRunStatus != "completed"
 
 	rows, err := a.db.Query(`
 		SELECT o.candidate_id, o.message_id, m.can_id, m.is_extended,
@@ -477,7 +478,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		JOIN training_sessions ts ON ts.id = o.training_session_id
 		WHERE o.run_id = ?
 		ORDER BY o.message_id, o.candidate_id, o.context_type, o.training_session_id, o.source_phase_id
-	`, boolToInt(cacheHit), boolToInt(cacheHit), latestRunID)
+	`, boolToInt(skipEventLoad), boolToInt(skipEventLoad), latestRunID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read signal context: " + err.Error()})
 		return
@@ -626,15 +627,13 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	relationships := cachedRelationships
-	if !cacheHit {
+	if !cacheHit && latestRunStatus == "completed" {
 		relationships = assessSignalRelationships(result)
-		if latestRunStatus == "completed" {
-			a.relationshipMu.Lock()
-			a.relationshipCacheRunID = latestRunID
-			a.relationshipCacheValid = true
-			a.relationshipCache = append([]signalRelationship(nil), relationships...)
-			a.relationshipMu.Unlock()
-		}
+		a.relationshipMu.Lock()
+		a.relationshipCacheRunID = latestRunID
+		a.relationshipCacheValid = true
+		a.relationshipCache = append([]signalRelationship(nil), relationships...)
+		a.relationshipMu.Unlock()
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"observations": result,
