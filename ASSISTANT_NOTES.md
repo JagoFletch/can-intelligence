@@ -234,3 +234,5 @@ This file records operational rules and project-specific reminders for future as
 
 - The browser validation panel renders one-bit candidates as a live square, continuous-position candidates as a 0–100% bar, and multi-bit low-cardinality candidates as numeric state chips. Position endpoints can be calibrated from the current live value using separate 0% and 100% controls; the raw CAN value remains visible.
 - The validation panel polls incrementally by frame ID once per second. It does not poll or replay the full stored frame history after initial seeding. A candidate is confirmed only through the explicit user action; changing or unlocking a confirmation appends a new interpretation-history row.
+
+- Candidate confirmations are keyed to the stable CAN message/network plus field signature (CAN ID, extended flag, start bit, bit length and byte order), not the transient analysis-run candidate row ID. Re-running signal analysis therefore retains the user's confirmation for the same signal field. The API re-seeds its latest-frame display when it detects a newly completed analysis run.

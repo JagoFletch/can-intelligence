@@ -1603,6 +1603,7 @@ let selectedCaptureAvailable = false;
 let captureIsRunning = false;
 let validationCandidates = [];
 let validationCursor = 0;
+let validationRunID = 0;
 let validationValues = new Map();
 let validationSeenStates = new Map();
 let validationPollInFlight = false;
@@ -3281,11 +3282,12 @@ async function refreshLiveValidation(reset = false) {
   try {
     if (reset) {
       validationCursor = 0;
+      validationRunID = 0;
       validationValues.clear();
       validationSeenStates.clear();
       validationInitialised = false;
     }
-    const response = await fetch('/api/validation/live?after_id=' + validationCursor,{cache:'no-store'});
+    const response = await fetch('/api/validation/live?after_id=' + validationCursor + '&run_id=' + validationRunID,{cache:'no-store'});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Live validation endpoint failed');
     if (Array.isArray(data.candidates)) {
@@ -3301,6 +3303,7 @@ async function refreshLiveValidation(reset = false) {
       });
       if (previous && validationCandidates.some(item=>String(item.candidate_id)===previous)) select.value=previous;
       else if (validationCandidates.length) select.value=String(validationCandidates[0].candidate_id);
+      validationRunID = Number(data.analysis_run_id || 0);
       validationInitialised = true;
       loadValidationCandidateSettings(selectedValidationCandidate());
       setText('validation-live-status',validationCandidates.length.toLocaleString()+' candidates · passive monitor');

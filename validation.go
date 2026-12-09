@@ -130,17 +130,24 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 		}
 		afterID = parsed
 	}
+	clientRunID:=int64(0)
+	if raw:=r.URL.Query().Get("run_id");raw!="" {
+		parsed,err:=strconv.ParseInt(raw,10,64)
+		if err!=nil || parsed<0 { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"run_id must be a non-negative analysis ID"}); return }
+		clientRunID=parsed
+	}
 
 	var runID int64
 	if err := a.db.QueryRow(`SELECT id FROM signal_analysis_runs WHERE status='completed' ORDER BY id DESC LIMIT 1`).Scan(&runID); err != nil {
 		if err == sql.ErrNoRows {
-			writeJSON(w, http.StatusOK, map[string]any{"candidates":[]validationCandidate{}, "updates":[]validationUpdate{}, "next_frame_id":afterID, "note":"Complete signal analysis before validating candidates."})
+			writeJSON(w, http.StatusOK, map[string]any{"candidates":[]validationCandidate{}, "updates":[]validationUpdate{}, "next_frame_id":afterID, "analysis_run_id":0, "note":"Complete signal analysis before validating candidates."})
 			return
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"Cannot identify completed signal analysis: "+err.Error()})
 		return
 	}
 
+	seedFrames:=afterID==0 || clientRunID!=runID
 	candidates := make([]validationCandidate, 0)
 	candidateByMessage := make(map[validationCandidateKey][]validationCandidate)
 	rows, err := a.db.Query(`
@@ -224,7 +231,7 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 		f.is_remote,f.is_error,f.data
 		FROM can_frames f LEFT JOIN captures c ON c.id=f.capture_id `
 	var frameRows *sql.Rows
-	if afterID==0 {
+	if seedFrames {
 		frameRows,err=a.db.Query(query+`ORDER BY f.id DESC LIMIT 200`)
 	} else {
 		frameRows,err=a.db.Query(query+`WHERE f.id>? ORDER BY f.id ASC LIMIT 1000`,afterID)
@@ -259,8 +266,8 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 	}
-	response:=map[string]any{"updates":updates,"next_frame_id":nextID,"server_time":time.Now().UTC().Format(time.RFC3339Nano)}
-	if afterID==0 { response["candidates"]=candidates }
+	response:=map[string]any{"updates":updates,"next_frame_id":nextID,"analysis_run_id":runID,"server_time":time.Now().UTC().Format(time.RFC3339Nano)}
+	if seedFrames { response["candidates"]=candidates }
 	writeJSON(w,http.StatusOK,response)
 }
 
