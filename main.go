@@ -1080,6 +1080,34 @@ body.training-open { overflow:hidden; }
 
     </details>
 
+<details class="discovery-details"><summary>Cross-signal relationships</summary>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Signals that change together or in sequence</strong>
+        <span class="metric-note" id="signal-relationship-count">Awaiting analysis</span>
+      </div>
+      <div class="panel-body">
+        <p class="metric-note">Relationships are calculated from timestamped transitions within the same controlled test phase. Repeated timing associations are useful evidence, but do not prove causation or identify which ECU or module generated a signal.</p>
+        <div style="overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
+            <thead><tr>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Signal A</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Signal B</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Observed relationship</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Independent sessions</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Matched transitions</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Average delay</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Interpretation</th>
+            </tr></thead>
+            <tbody id="signal-relationship-rows">
+              <tr><td colspan="7" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build cross-signal relationships.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+</details>
+
 <details class="discovery-details"><summary>Discovered message catalogue</summary>
     <div class="panel">
       <div class="panel-head">
@@ -2128,6 +2156,38 @@ function showFunctionEvidence(group) {
 
 $('vehicle-function-evidence-close')?.addEventListener('click', () => { $('vehicle-function-evidence').hidden = true; });
 
+function renderSignalRelationships(relationships) {
+  const body = $('signal-relationship-rows');
+  if (!body) return;
+  body.replaceChildren();
+  if (!relationships.length) {
+    showDatabaseTableMessage('signal-relationship-rows', 7,
+      'No repeatable cross-message transition relationships have met the current evidence thresholds yet.');
+    setText('signal-relationship-count', 'No relationships established');
+    return;
+  }
+  for (const item of relationships) {
+    const row = document.createElement('tr');
+    const fieldA = '0x' + item.can_id_a.replace(/^0x/i, '') + ' · bit ' + item.start_bit_a;
+    const fieldB = '0x' + item.can_id_b.replace(/^0x/i, '') + ' · bit ' + item.start_bit_b;
+    addDatabaseCell(row, fieldA + ' · ' + item.bit_length_a + '-bit');
+    addDatabaseCell(row, fieldB + ' · ' + item.bit_length_b + '-bit');
+    const relation = item.relationship === 'a_precedes_b' ? 'A changes before B'
+      : item.relationship === 'b_precedes_a' ? 'B changes before A'
+      : 'Near-simultaneous changes';
+    addDatabaseCell(row, relation);
+    addDatabaseCell(row, Number(item.supporting_sessions || 0).toLocaleString());
+    addDatabaseCell(row, Number(item.matched_transitions || 0).toLocaleString());
+    addDatabaseCell(row, Number(item.mean_lag_seconds || 0) > 0
+      ? Number(item.mean_lag_seconds).toFixed(3) + ' s'
+      : '≤ 25 ms');
+    addDatabaseCell(row, item.reason || 'Temporal association only');
+    body.appendChild(row);
+  }
+  setText('signal-relationship-count',
+    relationships.length.toLocaleString() + ' candidate relationship(s)');
+}
+
 async function refreshSignalContext() {
   const body = $('signal-context-rows');
   try {
@@ -2135,7 +2195,9 @@ async function refreshSignalContext() {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Signal context API failed');
     const observations = data.observations || [];
+    const relationships = data.relationships || [];
     renderVehicleFunctionCards(observations);
+    renderSignalRelationships(relationships);
     body.replaceChildren();
     if (observations.length === 0) {
       showDatabaseTableMessage('signal-context-rows', 13,
