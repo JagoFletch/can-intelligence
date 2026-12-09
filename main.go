@@ -1962,6 +1962,8 @@ function renderVehicleFunctionCards(observations) {
     group.candidates.add(String(item.candidate_id));
     if (item.signal_classification === 'binary_state_change_candidate' || item.signal_classification === 'repeatable_binary_behaviour') group.binary.add(String(item.candidate_id));
     if (item.signal_classification === 'repeatable_binary_behaviour') group.repeatableBinary.add(String(item.candidate_id));
+    if (item.control_sequence_classification === 'control_cycle_candidate' || item.control_sequence_classification === 'repeatable_control_cycle') group.controlCycles.add(String(item.candidate_id));
+    if (item.control_sequence_classification === 'repeatable_control_cycle') group.repeatableCycles.add(String(item.candidate_id));
     if (item.training_session_id) group.sessions.add(String(item.training_session_id));
     group.observations++;
   }
