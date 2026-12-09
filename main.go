@@ -13,6 +13,7 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -29,6 +30,11 @@ type App struct {
 	capture  *CaptureManager
 	analysis *SignalAnalysisManager
 	training *TrainingManager
+
+	relationshipMu sync.Mutex
+	relationshipCacheRunID int64
+	relationshipCacheValid bool
+	relationshipCache []signalRelationship
 }
 
 type Status struct {
