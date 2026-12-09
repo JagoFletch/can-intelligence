@@ -3215,6 +3215,10 @@ function selectedValidationCandidate() {
 function loadValidationCandidateSettings(candidate) {
   if (!candidate) return;
   $('validation-label').value = candidate.locked_label || '';
+  const binaryOption = $('validation-display-type').querySelector('option[value="binary"]');
+  const multistateOption = $('validation-display-type').querySelector('option[value="multistate"]');
+  binaryOption.disabled = candidate.bit_length !== 1;
+  multistateOption.disabled = candidate.bit_length < 2;
   $('validation-display-type').value = candidate.display_type ||
     (candidate.bit_length === 1 ? 'binary' : candidate.unique_values > 8 ? 'position' : 'multistate');
   $('validation-minimum').value = candidate.display_minimum ?? candidate.minimum_value ?? 0;
