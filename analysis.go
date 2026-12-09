@@ -58,13 +58,25 @@ func (m *SignalAnalysisManager) Resume() error {
 		WHERE status = 'running'
 		ORDER BY id DESC LIMIT 1
 	`).Scan(&runID)
-	if err == sql.ErrNoRows {
-		return nil
-	}
-	if err != nil {
+	if err == nil { return m.launch(runID) }
+	if err != sql.ErrNoRows {
 		return fmt.Errorf("cannot find interrupted analysis: %w", err)
 	}
-	return m.launch(runID)
+
+	// Rebuild older derived results once when a baseline is available.
+	baseline, err := latestVehicleBaseline(m.db)
+	if err != nil { return fmt.Errorf("cannot check baseline for analysis refresh: %w", err) }
+	if baseline == nil { return nil }
+	var engineVersion int
+	err = m.db.QueryRow(`SELECT engine_version FROM signal_analysis_runs ORDER BY id DESC LIMIT 1`).Scan(&engineVersion)
+	if err == sql.ErrNoRows { return nil }
+	if err != nil { return fmt.Errorf("cannot read previous analysis engine version: %w", err) }
+	if engineVersion < currentSignalAnalysisEngineVersion {
+		if _, err := m.Start(); err != nil {
+			return fmt.Errorf("cannot rebuild stale signal analysis: %w", err)
+		}
+	}
+	return nil
 }
 
 func (m *SignalAnalysisManager) Start() (int64, error) {
@@ -101,9 +113,9 @@ func (m *SignalAnalysisManager) Start() (int64, error) {
 	}
 	result, err := tx.Exec(`
 		INSERT INTO signal_analysis_runs
-			(status, started_at, max_frame_id, total_messages)
-		VALUES ('running', ?, ?, ?)
-	`, now, maxFrameID, total)
+			(status, started_at, max_frame_id, total_messages, engine_version)
+		VALUES ('running', ?, ?, ?, ?)
+	`, now, maxFrameID, total, currentSignalAnalysisEngineVersion)
 	if err != nil {
 		_ = tx.Rollback()
 		return 0, fmt.Errorf("cannot create analysis run: %w", err)
