@@ -100,3 +100,14 @@ This file records operational rules and project-specific reminders for future as
 - `GET /api/analysis/signal-context` returns the latest run's context observations, including distinct supporting training-session count. It is a data API; do not claim the browser UI presents these results until a UI view is implemented.
 - Context observations are generated only when a signal-analysis run processes messages. Existing runs are not retroactively populated; rerun signal analysis after deployment to create them.
 - Context is separate from general candidate confidence. No automatic vehicle-function labels or confidence inflation.
+
+
+## Ordered signal evidence (schema version 9)
+
+- Schema v9 adds ordered per-phase measurements to `signal_context_observations`: transition count, first and last observed value, leading stable-run fraction and trailing stable-run fraction. The migration adds columns with neutral defaults and does not alter raw CAN frames or existing context rows.
+- Signal-context generation computes these measurements in CAN frame ID order for every candidate and phase. They describe when a value changed within a phase and whether the signal was stable at the beginning or end.
+- Binary assessment compares the matching ignition-state baseline with the same controlled phase across independent completed sessions. A repeatable binary-behaviour classification requires matching value distributions, matching ordered edge states, matching transition/no-transition behaviour, broadly consistent stable-run fractions, and an opposite-baseline ending stable for at least 80% of the final phase samples in every supporting session.
+- The classification establishes repeatable binary behaviour only. It does not identify a physical switch or function. A correlated signal may be a status flag or a dependent ECU response.
+- The function evidence detail table exposes transition count, first-to-last value, leading/trailing stability, supporting sessions, changed sessions and evidence score.
+- Context rows from earlier analysis runs receive neutral temporal defaults during migration. Rerun signal analysis after deployment to populate ordered measurements from retained frames.
+- Analysis remains automatic after completed guided training and manually stopped managed capture sessions. No CAN capture, training or transmission is initiated by analysis.
