@@ -986,6 +986,10 @@ body.training-open { overflow:hidden; }
     <div id="vehicle-function-cards" class="grid function-grid">
       <div class="placeholder" style="grid-column:1/-1">Loading function evidence…</div>
     </div>
+    <div id="vehicle-function-evidence" class="panel" hidden style="margin-top:14px">
+      <div class="panel-head"><strong id="vehicle-function-evidence-title">Signal evidence</strong><button type="button" class="action-button" id="vehicle-function-evidence-close">Close</button></div>
+      <div class="panel-body" id="vehicle-function-evidence-body"></div>
+    </div>
 
     <details class="discovery-details"><summary>Historical signal analysis</summary>
     <div class="panel">
@@ -994,7 +998,7 @@ body.training-open { overflow:hidden; }
         <span class="metric-note" id="analysis-status-label">Not yet run</span>
       </div>
       <div class="panel-body">
-        <p class="metric-note">Analysis works through the stored history one message at a time. It uses a fixed frame snapshot, leaves live capture running, and resumes an interrupted run after an application restart. Initial candidates cover changing bytes and adjacent 16-bit values; they are not confirmed vehicle functions or physical units.</p>
+        <p class="metric-note">Analysis works through the stored history one message at a time. It uses a fixed frame snapshot, leaves live capture running, and resumes an interrupted run after an application restart. Analysis examines every payload bit independently, alongside byte and adjacent 16-bit fields. Behaviour classifications are evidence-based and do not automatically identify physical functions.</p>
         <div class="status-row">
           <span id="analysis-progress-text">No analysis has been run.</span>
           <span id="analysis-candidate-count">0 candidates</span>
@@ -1952,8 +1956,9 @@ function renderVehicleFunctionCards(observations) {
     const definition = definitions.find(([prefix]) => phaseKey === prefix || phaseKey.startsWith(prefix + '_'));
     if (!definition) continue;
     const key = definition[0];
-    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), sessions:new Set(), observations:0});
+    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), sessions:new Set(), observations:0, items:[]});
     const group = groups.get(key);
+    group.items.push(item);
     group.candidates.add(String(item.candidate_id));
     if (item.training_session_id) group.sessions.add(String(item.training_session_id));
     group.observations++;
@@ -1965,6 +1970,11 @@ function renderVehicleFunctionCards(observations) {
   for (const group of groups.values()) {
     const card = document.createElement('article');
     card.className = 'card function-card';
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
+    card.style.cursor = 'pointer';
+    card.addEventListener('click', () => showFunctionEvidence(group));
+    card.addEventListener('keydown', event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); showFunctionEvidence(group); } });
     const heading = document.createElement('h3');
     heading.textContent = group.definition[1];
     const count = document.createElement('div');
@@ -2002,6 +2012,77 @@ function renderVehicleFunctionCards(observations) {
     target.innerHTML = '<div class="placeholder" style="grid-column:1/-1">No vehicle-function candidates yet. Run signal analysis and complete controlled exercises to build evidence.</div>';
   }
 }
+
+function showFunctionEvidence(group) {
+  const panel = $('vehicle-function-evidence');
+  const body = $('vehicle-function-evidence-body');
+  if (!panel || !body) return;
+  setText('vehicle-function-evidence-title', group.definition[1] + ' · signal evidence');
+  body.replaceChildren();
+
+  const intro = document.createElement('p');
+  intro.className = 'metric-note';
+  intro.textContent = 'These candidates are associated with the controlled ' + group.definition[1].toLowerCase() +
+    ' exercise. Association is not, by itself, proof of the physical function.';
+  body.appendChild(intro);
+
+  const tableWrap = document.createElement('div');
+  tableWrap.style.overflowX = 'auto';
+  const table = document.createElement('table');
+  table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left;white-space:nowrap';
+  const header = document.createElement('tr');
+  ['CAN ID','Signal location','Classification','Observed values','Training phase','Samples'].forEach(label => {
+    const th = document.createElement('th');
+    th.textContent = label;
+    th.style.cssText = 'padding:9px 7px;border-bottom:1px solid var(--line)';
+    header.appendChild(th);
+  });
+  const thead = document.createElement('thead');
+  thead.appendChild(header);
+  const tbody = document.createElement('tbody');
+  const candidates = new Map();
+  for (const item of group.items) {
+    const key = String(item.candidate_id);
+    if (!candidates.has(key)) candidates.set(key, []);
+    candidates.get(key).push(item);
+  }
+  for (const items of candidates.values()) {
+    for (const item of items) {
+      const row = document.createElement('tr');
+      const location = item.bit_length === 1
+        ? 'Bit ' + item.start_bit
+        : 'Bit ' + item.start_bit + ' · ' + item.bit_length + '-bit · ' + item.byte_order;
+      let values = '—';
+      try { values = Object.keys(item.value_counts || {}).sort().join(', '); } catch (_) {}
+      const cells = [
+        item.can_id + ' · ' + item.format,
+        location,
+        item.signal_classification || 'Unclassified',
+        values,
+        item.phase_key,
+        Number(item.sample_count || 0).toLocaleString()
+      ];
+      cells.forEach(value => {
+        const td = document.createElement('td');
+        td.textContent = String(value);
+        td.style.cssText = 'padding:9px 7px;border-bottom:1px solid var(--line);vertical-align:top';
+        row.appendChild(td);
+      });
+      tbody.appendChild(row);
+    }
+  }
+  table.append(thead, tbody);
+  tableWrap.appendChild(table);
+  body.appendChild(tableWrap);
+  const reason = document.createElement('p');
+  reason.className = 'metric-note';
+  reason.textContent = group.items.find(item => item.classification_reason)?.classification_reason || '';
+  body.appendChild(reason);
+  panel.hidden = false;
+  panel.scrollIntoView({behavior:'smooth', block:'start'});
+}
+
+$('vehicle-function-evidence-close')?.addEventListener('click', () => { $('vehicle-function-evidence').hidden = true; });
 
 async function refreshSignalContext() {
   const body = $('signal-context-rows');
