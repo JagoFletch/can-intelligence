@@ -1086,6 +1086,33 @@ body.training-open { overflow:hidden; }
 
     </details>
 
+<details class="discovery-details"><summary>Event attribution and specificity</summary>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>How selectively each signal responds to controlled events</strong>
+        <span class="metric-note" id="signal-attribution-count">Awaiting analysis</span>
+      </div>
+      <div class="panel-body">
+        <p class="metric-note">A signal is only called event-specific when it repeats in at least two independent sessions, remains stable in the ignition baseline, and remains stable in at least two other controlled protocols with repeated observations. Other classifications deliberately remain cautious.</p>
+        <div style="overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
+            <thead><tr>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Signal</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Assessment</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Controlled protocols</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Baseline activity</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Relationship/group context</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Reason</th>
+            </tr></thead>
+            <tbody id="signal-event-attribution-rows">
+              <tr><td colspan="6" style="padding:18px 8px;color:var(--muted)">Run signal analysis to assess event specificity.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+</details>
+
 <details class="discovery-details"><summary>Discovered signal groups</summary>
     <div class="panel">
       <div class="panel-head">
@@ -2254,6 +2281,47 @@ function renderSignalRelationships(relationships) {
     relationships.length.toLocaleString() + ' candidate relationship(s)');
 }
 
+function renderSignalEventAttributions(attributions) {
+  const body = $('signal-event-attribution-rows');
+  if (!body) return;
+  body.replaceChildren();
+  if (!attributions.length) {
+    showDatabaseTableMessage('signal-event-attribution-rows', 6,
+      'No event-attribution evidence yet. Complete repeated controlled exercises and rerun signal analysis.');
+    setText('signal-attribution-count', 'No attribution evidence');
+    return;
+  }
+  const labels = {
+    event_specific_repeatable: 'Event-specific · repeatable',
+    event_associated_repeatable: 'Event-associated · repeatable',
+    multi_event_associated: 'Shared across multiple events',
+    background_confounded: 'Background activity detected',
+    candidate_or_inconclusive: 'Candidate · inconclusive',
+    insufficient_evidence: 'Insufficient evidence'
+  };
+  for (const item of attributions) {
+    const row = document.createElement('tr');
+    addDatabaseCell(row, item.can_id + ' · ' +
+      (Number(item.bit_length) === 1 ? 'bit ' + item.start_bit : 'bit ' + item.start_bit + ' · ' + item.bit_length + '-bit'));
+    addDatabaseCell(row, labels[item.classification] || item.classification);
+    const protocols = (item.protocols || []).map(protocol =>
+      protocol.protocol + ' (' + protocol.changed_sessions + '/' + protocol.observed_sessions +
+      ' sessions changed' + (protocol.repeatable ? ', repeatable' : '') + ')');
+    addDatabaseCell(row, protocols.join(' · ') || 'No compatible controlled tests');
+    addDatabaseCell(row, item.baseline_active
+      ? 'Changing in ' + (item.baseline_active_states || []).join(', ')
+      : 'Stable in settled baseline');
+    const groupContext = (item.temporal_roles || []).join(', ');
+    addDatabaseCell(row, Number(item.relationship_count || 0) + ' relationship(s)' +
+      ((item.group_ids || []).length ? ' · ' + item.group_ids.length + ' group(s)' : '') +
+      (groupContext ? ' · ' + groupContext : ''));
+    addDatabaseCell(row, item.reason || 'Evidence summary unavailable');
+    body.appendChild(row);
+  }
+  setText('signal-attribution-count',
+    attributions.length.toLocaleString() + ' candidate signal(s) assessed');
+}
+
 async function refreshSignalContext() {
   const body = $('signal-context-rows');
   try {
@@ -2263,6 +2331,8 @@ async function refreshSignalContext() {
     const observations = data.observations || [];
     const relationships = data.relationships || [];
     const groups = data.groups || [];
+    const attributions = data.event_attributions || [];
+    renderSignalEventAttributions(attributions);
     renderVehicleFunctionCards(observations);
     renderSignalGroups(groups);
     renderSignalRelationships(relationships);
