@@ -10,6 +10,7 @@ import (
 
 type signalContextPhase struct {
 	contextType string
+	protocol string
 	sourcePhaseID int64
 	sessionID int64
 	captureID int64
@@ -146,7 +147,7 @@ func loadSignalContextPhases(db *sql.DB, baseline *vehicleBaselineRecord) ([]sig
 		}
 		state, ok := baselineStateForPhaseKey(key)
 		if !ok { continue }
-		item.contextType, item.sessionID, item.captureID = "baseline", baseline.TrainingSessionID, baseline.CaptureID
+		item.contextType, item.protocol, item.sessionID, item.captureID = "baseline", vehicleBaselineProtocolKey, baseline.TrainingSessionID, baseline.CaptureID
 		item.phaseKey, item.referenceState = key, state
 		result = append(result, item)
 	}
@@ -188,7 +189,7 @@ func loadSignalContextPhases(db *sql.DB, baseline *vehicleBaselineRecord) ([]sig
 			}
 			state, ok := baselineReferenceState(session.protocol, item.phaseKey)
 			if !ok { continue }
-			item.contextType, item.sessionID, item.captureID = "training", session.id, session.captureID
+			item.contextType, item.protocol, item.sessionID, item.captureID = "training", session.protocol, session.id, session.captureID
 			item.referenceState = state
 			result = append(result, item)
 		}
@@ -270,6 +271,7 @@ type signalContextObservation struct {
 	BitLength int `json:"bit_length"`
 	ByteOrder string `json:"byte_order"`
 	ContextType string `json:"context_type"`
+	Protocol string `json:"protocol"`
 	TrainingSessionID int64 `json:"training_session_id"`
 	PhaseKey string `json:"phase_key"`
 	ReferenceState string `json:"reference_state"`
@@ -303,7 +305,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 	}
 	rows, err := a.db.Query(`
 		SELECT o.candidate_id, o.message_id, m.can_id, m.is_extended,
-		       sc.start_bit, sc.bit_length, sc.byte_order,
+		       ts.protocol, sc.start_bit, sc.bit_length, sc.byte_order,
 		       o.context_type, o.training_session_id, o.phase_key, o.reference_state,
 		       o.sample_count, o.unique_values, o.minimum_value, o.maximum_value,
 	       o.change_rate, o.value_counts_json,
@@ -317,6 +319,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		FROM signal_context_observations o
 		JOIN signal_candidates sc ON sc.id = o.candidate_id
 		JOIN can_messages m ON m.id = o.message_id
+		JOIN training_sessions ts ON ts.id = o.training_session_id
 		WHERE o.run_id = (SELECT MAX(id) FROM signal_analysis_runs)
 		ORDER BY o.message_id, o.candidate_id, o.context_type, o.training_session_id, o.source_phase_id
 	`)
@@ -332,7 +335,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		var extended int
 		var valueCountsJSON string
 		if err := rows.Scan(&item.CandidateID, &item.MessageID, &canID, &extended,
-			&item.StartBit, &item.BitLength, &item.ByteOrder, &item.ContextType,
+			&item.Protocol, &item.StartBit, &item.BitLength, &item.ByteOrder, &item.ContextType,
 			&item.TrainingSessionID, &item.PhaseKey, &item.ReferenceState,
 			&item.SampleCount, &item.UniqueValues, &item.Minimum, &item.Maximum,
 			&item.ChangeRate, &valueCountsJSON, &item.TransitionCount,
