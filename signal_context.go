@@ -636,10 +636,12 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		a.relationshipMu.Unlock()
 	}
 	groups := discoverSignalGroups(relationships)
+	attributions := assessSignalEventAttribution(result, relationships, groups)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"observations": result,
 		"relationships": relationships,
 		"groups": groups,
+		"event_attributions": attributions,
 		"note": "Context observations and signal relationships are descriptive evidence, not vehicle-function identification or proof of causation. Baseline traffic is retained and never filtered. Supporting sessions count distinct completed training sessions.",
 	})
 }
