@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"testing"
 )
 
@@ -19,7 +20,7 @@ func stateTestObservation(candidate, session int64, protocol, phase string, coun
 func completeStateTestSession(candidate, session int64, protocol string, target uint64) []signalContextObservation {
 	return []signalContextObservation{
 		stateTestObservation(candidate, session, protocol, protocol+"_baseline", map[string]int{"0":20}, 0, 0, 0),
-		stateTestObservation(candidate, session, protocol, protocol+"_action_repeat_1", map[string]int{"0":10,"1":10}, 0, target, 1),
+		stateTestObservation(candidate, session, protocol, protocol+"_action_repeat_1", map[string]int{"0":10,stringValue(target):10}, 0, target, 1),
 		stateTestObservation(candidate, session, protocol, protocol+"_observed_repeat_1", map[string]int{stringValue(target):20}, target, target, 0),
 		stateTestObservation(candidate, session, protocol, protocol+"_return_repeat_1", map[string]int{stringValue(target):10,"0":10}, target, 0, 1),
 		stateTestObservation(candidate, session, protocol, protocol+"_returned_repeat_1", map[string]int{"0":20}, 0, 0, 0),
