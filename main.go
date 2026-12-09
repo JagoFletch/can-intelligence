@@ -2201,7 +2201,8 @@ function renderSignalGroups(groups) {
     article.appendChild(phase);
     const members = document.createElement('p');
     members.textContent = group.members.map(member =>
-      member.can_id + ' · bit ' + member.start_bit + ' (' + member.bit_length + '-bit)'
+      member.can_id + ' · bit ' + member.start_bit + ' (' + member.bit_length + '-bit) · ' +
+      (member.temporal_role || 'Unclear timing')
     ).join('  |  ');
     article.appendChild(members);
     const evidence = document.createElement('p');
