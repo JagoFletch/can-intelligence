@@ -2028,6 +2028,7 @@ async function refreshSignalAnalysis() {
 function renderVehicleFunctionCards(observations, attributions, stateInterpretations) {
   const attributionByCandidate = new Map((attributions || []).map(item => [String(item.candidate_id), item]));
   const stateInterpretationKeys = new Set((stateInterpretations || []).map(item => String(item.candidate_id) + '|' + item.protocol));
+  const repeatableStateInterpretationKeys = new Set((stateInterpretations || []).filter(item => item.classification === 'repeatable_state_mapping').map(item => String(item.candidate_id) + '|' + item.protocol));
   const target = $('vehicle-function-cards');
   if (!target) return;
   target.replaceChildren();
@@ -2069,7 +2070,7 @@ function renderVehicleFunctionCards(observations, attributions, stateInterpretat
     group.items.push(item);
     group.candidates.add(String(item.candidate_id));
     if (stateInterpretationKeys.has(String(item.candidate_id) + '|' + key)) group.stateMappings.add(String(item.candidate_id));
-    if ((stateInterpretations || []).some(state => String(state.candidate_id) === String(item.candidate_id) && state.protocol === key && state.classification === 'repeatable_state_mapping')) group.repeatableStateMappings.add(String(item.candidate_id));
+    if (repeatableStateInterpretationKeys.has(String(item.candidate_id) + '|' + key)) group.repeatableStateMappings.add(String(item.candidate_id));
     const attribution = attributionByCandidate.get(String(item.candidate_id));
     if (attribution?.classification === 'event_specific_repeatable') group.eventSpecific.add(String(item.candidate_id));
     if (attribution?.classification === 'event_associated_repeatable') group.eventAssociated.add(String(item.candidate_id));
