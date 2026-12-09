@@ -2345,10 +2345,10 @@ function renderSignalStateInterpretations(interpretations) {
     addDatabaseCell(row, item.can_id + ' · ' +
       (Number(item.bit_length) === 1 ? 'bit ' + item.start_bit :
         'bit ' + item.start_bit + ' · ' + item.bit_length + '-bit'));
-    addDatabaseCell(row, item.protocol);
+    addDatabaseCell(row, item.protocol_title || item.protocol);
     addDatabaseCell(row, labels[item.classification] || item.classification);
-    addDatabaseCell(row, String(item.baseline_value));
-    addDatabaseCell(row, String(item.action_value));
+    addDatabaseCell(row, String(item.baseline_value) + (item.baseline_label ? ' · ' + item.baseline_label : ''));
+    addDatabaseCell(row, String(item.action_value) + (item.action_label ? ' · ' + item.action_label : ''));
     addDatabaseCell(row, Number(item.supporting_sessions || 0) + '/' +
       Number(item.observed_complete_sessions || 0) +
       (Number(item.conflicting_sessions || 0) ? ' · ' + item.conflicting_sessions + ' conflicting' : ''));
