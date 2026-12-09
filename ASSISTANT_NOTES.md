@@ -166,3 +166,15 @@ This file records operational rules and project-specific reminders for future as
 - The discoveries page now has a collapsed-by-default “Cross-signal relationships” section with CAN ID/bit pairs, direction, supporting/observed sessions, matched transitions, average delay and evidence status.
 - Analysis engine version is now 7. Deployment with the saved baseline and prior analysis version will trigger one automatic derived-data rebuild. Migration v12 preserves existing observations with empty transition histories; the rebuild reconstructs timestamped transitions from retained local CAN frames. No raw frames are deleted or modified.
 - Latest code commit: `eb0608b707f77e3b6af27235bc0f780a0c156122`. GitHub Actions push workflow completed successfully; pull-request test and build steps also passed. The Raspberry Pi remains on `4b25929...` with schema v8. This work is not deployed. No CAN capture, guided training or transmission has been initiated.
+
+
+## Automatic event-related signal groups (9 December 2026)
+
+- Cross-signal relationships are now scoped to individual controlled training phases rather than merged across all phases within a session. This prevents a pair that is related during one control test from being blended with a different test's evidence.
+- Every relationship now carries its phase key and the IDs of the independent sessions that support its dominant direction. A direction tie or a lack of a clear majority is explicitly marked inconsistent rather than depending on map iteration order.
+- New `signal_groups.go` builds event-related clusters from repeatable relationships only. A group must contain at least three distinct signal candidates, all connected links must be repeatable, and every link in the component must share at least two of the same independent supporting sessions. Relationships from different controlled phases cannot be combined.
+- The signal-context API now returns a separate `groups` collection. The discoveries page has a collapsed-by-default “Discovered signal groups” section showing test phase, CAN IDs/bit positions, number of relationships, and common independent-session support.
+- Group labels deliberately describe event-related signal clusters, not vehicle functions. Physical-function identification still requires additional evidence and should not be inferred from temporal association alone.
+- No new database migration or analysis-engine version is needed for this layer: it operates on the phase-specific relationships derived from the timestamp histories introduced in schema v12.
+- Tests cover three-signal group formation, the common-session requirement, phase separation, exclusion of non-repeatable relationships, and phase-specific relationship assessment.
+- Latest source commit: `4467d4eb5b97fe2756eded044cba8f0c3671ecba`. GitHub Actions push tests and build passed; pull-request validation was running at the time of this note. Raspberry Pi remains on the prior deployed revision; this work is not deployed. No CAN capture, guided training or transmission has been initiated.
