@@ -2297,6 +2297,7 @@ function renderSignalEventAttributions(attributions) {
     multi_event_associated: 'Shared across multiple events',
     background_confounded: 'Background activity detected',
     candidate_or_inconclusive: 'Candidate · inconclusive',
+    insufficient_baseline_coverage: 'Incomplete ignition baseline',
     insufficient_evidence: 'Insufficient evidence'
   };
   for (const item of attributions) {
@@ -2310,7 +2311,7 @@ function renderSignalEventAttributions(attributions) {
     addDatabaseCell(row, protocols.join(' · ') || 'No compatible controlled tests');
     addDatabaseCell(row, item.baseline_active
       ? 'Changing in ' + (item.baseline_active_states || []).join(', ')
-      : 'Stable in settled baseline');
+      : item.baseline_complete ? 'Stable in all settled states' : 'Incomplete baseline coverage');
     const groupContext = (item.temporal_roles || []).join(', ');
     addDatabaseCell(row, Number(item.relationship_count || 0) + ' relationship(s)' +
       ((item.group_ids || []).length ? ' · ' + item.group_ids.length + ' group(s)' : '') +
