@@ -92,3 +92,20 @@ func TestEventAttributionIdentifiesMultiProtocolResponseAndGroupContext(t *testi
 		t.Fatalf("relationship/group context missing: %+v", got)
 	}
 }
+
+func TestEventAttributionWithholdsSpecificityWithoutAllBaselineStates(t *testing.T) {
+	observations := []signalContextObservation{
+		attributionObservation(5, "baseline", "", "baseline_position_0_initial", "position_0", 1, 0),
+		attributionObservation(5, "baseline", "", "baseline_position_1_settled", "position_1", 1, 0),
+		attributionObservation(5, "training", "hazards", "hazards_observed_repeat_1", "position_2", 10, 2),
+		attributionObservation(5, "training", "hazards", "hazards_observed_repeat_1", "position_2", 11, 2),
+		attributionObservation(5, "training", "brake", "brake_observed", "position_2", 20, 0),
+		attributionObservation(5, "training", "brake", "brake_observed", "position_2", 21, 0),
+		attributionObservation(5, "training", "clutch", "clutch_observed", "position_2", 30, 0),
+		attributionObservation(5, "training", "clutch", "clutch_observed", "position_2", 31, 0),
+	}
+	got := assessSignalEventAttribution(observations, nil, nil)[0]
+	if got.Classification != "insufficient_baseline_coverage" || got.BaselineComplete {
+		t.Fatalf("incomplete baseline must prevent event-specific attribution: %+v", got)
+	}
+}
