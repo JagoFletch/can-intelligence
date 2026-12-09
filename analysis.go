@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const currentSignalAnalysisEngineVersion = 2
+
 type SignalAnalysisManager struct {
 	db     *sql.DB
 	reader *sql.DB
