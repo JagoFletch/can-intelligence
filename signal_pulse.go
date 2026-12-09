@@ -6,7 +6,7 @@ import (
 	"math"
 )
 
-const minimumMomentaryPulseSamples = 20
+const minimumMomentaryPulseSamples = 3
 
 type momentaryPulseKey struct {
 	CandidateID int64
