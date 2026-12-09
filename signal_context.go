@@ -229,6 +229,19 @@ func saveSignalContextObservations(tx *sql.Tx, reader *sql.DB, runID, messageID 
 	return nil
 }
 
+func trainingValueSetsForObservation(items []signalContextObservation, candidateID int64) map[string]struct{} {
+	values := make(map[string]struct{})
+	for i, item := range items {
+		if item.CandidateID != candidateID { continue }
+		var counts map[string]int
+		if json.Unmarshal(item.ValueCounts, &counts) == nil {
+			for value := range counts { values[value] = struct{}{} }
+		}
+		_ = i
+	}
+	return values
+}
+
 func rawJSONFromSQLiteText(value string) json.RawMessage {
 	return json.RawMessage(value)
 }
@@ -252,6 +265,8 @@ type signalContextObservation struct {
 	ChangeRate float64 `json:"change_rate"`
 	ValueCounts json.RawMessage `json:"value_counts"`
 	SupportingSessions int64 `json:"supporting_sessions"`
+	SignalClassification string `json:"signal_classification"`
+	ClassificationReason string `json:"classification_reason"`
 	BaselineUniqueValues int `json:"baseline_unique_values"`
 	TestUniqueValues int `json:"test_unique_values"`
 	NewValues int `json:"new_values"`
@@ -330,15 +345,52 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			for value := range values { baselineValues[key][value] = struct{}{} }
 		}
 	}
+	type candidateBehaviour struct {
+		baseline map[string]struct{}
+		training map[string]struct{}
+		sessions map[int64]struct{}
+		phases map[string]struct{}
+	}
+	behaviours := make(map[int64]*candidateBehaviour)
+	for _, item := range result {
+		b := behaviours[item.CandidateID]
+		if b == nil {
+			b = &candidateBehaviour{baseline: make(map[string]struct{}), training: make(map[string]struct{}), sessions: make(map[int64]struct{}), phases: make(map[string]struct{})}
+			behaviours[item.CandidateID] = b
+		}
+		for value := range trainingValueSetsForObservation(result, item.CandidateID) {
+			if item.ContextType == "baseline" { b.baseline[value] = struct{}{} } else { b.training[value] = struct{}{} }
+		}
+		if item.ContextType == "training" {
+			b.sessions[item.TrainingSessionID] = struct{}{}
+			b.phases[item.PhaseKey] = struct{}{}
+		}
+	}
 	for i := range result {
 		item := &result[i]
 		key := baselineKey{candidateID: item.CandidateID, state: item.ReferenceState}
 		reference := baselineValues[key]
 		item.BaselineUniqueValues = len(reference)
-		if item.ContextType != "training" { continue }
-		item.TestUniqueValues = len(trainingValueSets[i])
-		for value := range trainingValueSets[i] {
-			if _, exists := reference[value]; exists { item.SharedValues++ } else { item.NewValues++ }
+		if item.ContextType == "training" {
+			item.TestUniqueValues = len(trainingValueSets[i])
+			for value := range trainingValueSets[i] {
+				if _, exists := reference[value]; exists { item.SharedValues++ } else { item.NewValues++ }
+			}
+		}
+		b := behaviours[item.CandidateID]
+		if item.BitLength == 1 && len(b.baseline) == 1 && len(b.training) == 2 {
+			item.SignalClassification = "binary_behaviour_candidate"
+			item.ClassificationReason = "This individual bit is stable in the recorded baseline and both binary states occur during controlled training."
+			if len(b.sessions) >= 2 && len(b.phases) >= 2 {
+				item.SignalClassification = "repeatable_binary_behaviour"
+				item.ClassificationReason = "Both binary states recur across multiple completed training sessions and phases, with a single stable baseline state."
+			}
+		} else if item.BitLength == 1 {
+			item.SignalClassification = "unclassified_bit"
+			item.ClassificationReason = "An individual bit was analysed, but the baseline and training evidence does not yet establish a repeatable binary pattern."
+		} else {
+			item.SignalClassification = "variable_field"
+			item.ClassificationReason = "The field varies; its encoding and physical meaning require further comparison."
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
