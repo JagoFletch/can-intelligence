@@ -24,7 +24,7 @@ func completeStateTestSession(candidate, session int64, protocol string, target 
 		stateTestObservation(candidate, session, protocol, protocol+"_observed_repeat_1", map[string]int{stringValue(target):20}, target, target, 0),
 		stateTestObservation(candidate, session, protocol, protocol+"_return_repeat_1", map[string]int{stringValue(target):10,"0":10}, target, 0, 1),
 		stateTestObservation(candidate, session, protocol, protocol+"_returned_repeat_1", map[string]int{"0":20}, 0, 0, 0),
-		stateTestObservation(candidate, session, protocol, protocol+"_action_repeat_2", map[string]int{"0":10,"1":10}, 0, target, 1),
+		stateTestObservation(candidate, session, protocol, protocol+"_action_repeat_2", map[string]int{"0":10,stringValue(target):10}, 0, target, 1),
 		stateTestObservation(candidate, session, protocol, protocol+"_observed_repeat_2", map[string]int{stringValue(target):20}, target, target, 0),
 		stateTestObservation(candidate, session, protocol, protocol+"_return_repeat_2", map[string]int{stringValue(target):10,"0":10}, target, 0, 1),
 		stateTestObservation(candidate, session, protocol, protocol+"_returned_repeat_2", map[string]int{"0":20}, 0, 0, 0),
