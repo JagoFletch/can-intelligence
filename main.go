@@ -2175,8 +2175,11 @@ function renderSignalRelationships(relationships) {
     const relation = item.relationship === 'a_precedes_b' ? 'A changes before B'
       : item.relationship === 'b_precedes_a' ? 'B changes before A'
       : 'Near-simultaneous changes';
-    addDatabaseCell(row, relation);
-    addDatabaseCell(row, Number(item.supporting_sessions || 0).toLocaleString());
+    const status = item.evidence_status === 'repeatable' ? 'Repeatable'
+      : item.evidence_status === 'inconsistent' ? 'Inconsistent' : 'Candidate';
+    addDatabaseCell(row, relation + ' · ' + status);
+    addDatabaseCell(row, Number(item.supporting_sessions || 0).toLocaleString() +
+      ' / ' + Number(item.observed_sessions || 0).toLocaleString());
     addDatabaseCell(row, Number(item.matched_transitions || 0).toLocaleString());
     addDatabaseCell(row, Number(item.mean_lag_seconds || 0) > 0
       ? Number(item.mean_lag_seconds).toFixed(3) + ' s'
