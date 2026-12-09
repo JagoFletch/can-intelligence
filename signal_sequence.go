@@ -16,8 +16,9 @@ type controlCycleAssessment struct {
 
 func stableBinaryPhaseAt(phase binaryPhaseEvidence, value uint64) bool {
 	values := valueSet(phase.Counts)
+	_, containsValue := values[value]
 	return phase.SampleCount >= minimumSignalSamples &&
-		len(values) == 1 && values[value] &&
+		len(values) == 1 && containsValue &&
 		phase.FirstValue == value && phase.LastValue == value &&
 		phase.TransitionCount == 0 &&
 		phase.LeadingRunFraction >= 0.8 && phase.TrailingRunFraction >= 0.8
