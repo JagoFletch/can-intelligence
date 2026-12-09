@@ -65,7 +65,7 @@ func assessBinaryPhaseEvidence(bitLength int, baseline map[uint64]struct{}, obse
 
 	bySession := make(map[int64]map[uint64]struct{})
 	for _, observation := range observations {
-		if observation.SampleCount < minimumSignalSamples || observation.SessionID <= 0 { continue }
+		if observation.SampleCount < minimumSignalSamples || observation.SessionID <= 0 || strings.HasSuffix(observation.PhaseKey, "_baseline") { continue }
 		values := valueSet(observation.Counts)
 		if len(values) == 0 || len(values) > 2 { continue }
 		bySession[observation.SessionID] = values
