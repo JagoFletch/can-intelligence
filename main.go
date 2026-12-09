@@ -2037,7 +2037,7 @@ function showFunctionEvidence(group) {
   const table = document.createElement('table');
   table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left;white-space:nowrap';
   const header = document.createElement('tr');
-  ['CAN ID','Signal location','Classification','Control sequence','Observed values','Training phase','Samples','Transitions','First → last','Stable start','Stable end','Supporting sessions','Sequence sessions','Sequence confirmed','Changed sessions','Evidence score','Reason'].forEach(label => {
+  ['CAN ID','Signal location','Classification','Control sequence','Sequence score','Sequence reason','Observed values','Training phase','Samples','Transitions','First → last','Stable start','Stable end','Supporting sessions','Sequence sessions','Sequence confirmed','Changed sessions','Evidence score','Reason'].forEach(label => {
     const th = document.createElement('th');
     th.textContent = label;
     th.style.cssText = 'padding:9px 7px;border-bottom:1px solid var(--line)';
@@ -2065,6 +2065,8 @@ function showFunctionEvidence(group) {
         location,
         item.signal_classification || 'Unclassified',
         item.control_sequence_classification || '—',
+        Number(item.control_sequence_score || 0).toFixed(0) + '/100',
+        item.control_sequence_reason || '—',
         values,
         item.phase_key,
         Number(item.sample_count || 0).toLocaleString(),
