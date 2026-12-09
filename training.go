@@ -839,13 +839,7 @@ func (a *App) handleTrainingAdvance(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"success": true,
-		"session": result,
-		"analysis_started": analysisStarted,
-		"analysis_run_id": analysisRunID,
-		"analysis_message": analysisMessage,
-	})
+	writeJSON(w, http.StatusOK, map[string]any{"success": true, "session": result})
 }
 
 func (a *App) handleTrainingFinish(w http.ResponseWriter, r *http.Request) {
@@ -936,5 +930,11 @@ func (a *App) handleTrainingFinish(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "session": result})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"session": result,
+		"analysis_started": analysisStarted,
+		"analysis_run_id": analysisRunID,
+		"analysis_message": analysisMessage,
+	})
 }
