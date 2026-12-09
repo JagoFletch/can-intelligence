@@ -233,8 +233,8 @@ func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
 	).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 10 {
-		t.Fatalf("expected schema version 10, found %d", version)
+	if version != 11 {
+		t.Fatalf("expected schema version 11, found %d", version)
 	}
 
 	afterFirstRun := readFrameSnapshots(t, db)
@@ -677,4 +677,36 @@ func TestMigrationV10VersionsExistingAnalysisRuns(t *testing.T) {
 	if version != 10 || engineVersion != 1 {
 		t.Fatalf("unexpected migration result: schema=%d engine=%d", version, engineVersion)
 	}
+}
+
+
+func TestMigrationV11AddsTimestampIntervalMetrics(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration-v11.db")
+	db, err := sql.Open("sqlite3", path+"?_foreign_keys=on&_busy_timeout=5000")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`
+		CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
+		CREATE TABLE signal_context_observations (
+			id INTEGER PRIMARY KEY,
+			transition_count INTEGER NOT NULL DEFAULT 0
+		);
+		INSERT INTO signal_context_observations (id, transition_count) VALUES (1, 7);
+	`)
+	if err != nil { t.Fatal(err) }
+	if err := migrateToV11(db); err != nil { t.Fatalf("v11 migration failed: %v", err) }
+	var transitionCount, intervalCount, timingValid int
+	var meanInterval float64
+	if err := db.QueryRow(`
+		SELECT transition_count, transition_interval_count,
+		       mean_transition_interval_seconds, timing_valid
+		FROM signal_context_observations WHERE id=1
+	`).Scan(&transitionCount, &intervalCount, &meanInterval, &timingValid); err != nil { t.Fatal(err) }
+	if transitionCount != 7 || intervalCount != 0 || meanInterval != 0 || timingValid != 0 {
+		t.Fatalf("existing observation was not preserved with neutral timing defaults: transitions=%d intervals=%d mean=%v valid=%d", transitionCount, intervalCount, meanInterval, timingValid)
+	}
+	var version int
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil { t.Fatal(err) }
+	if version != 11 { t.Fatalf("expected schema version 11, got %d", version) }
 }
