@@ -55,14 +55,28 @@ func NewSignalAnalysisManager(db, reader *sql.DB) *SignalAnalysisManager {
 // progress is safely repeated from its beginning; completed messages are kept.
 func (m *SignalAnalysisManager) Resume() error {
 	var runID int64
+	var runningEngine int
 	err := m.db.QueryRow(`
-		SELECT id FROM signal_analysis_runs
+		SELECT id, engine_version FROM signal_analysis_runs
 		WHERE status = 'running'
 		ORDER BY id DESC LIMIT 1
-	`).Scan(&runID)
-	if err == nil { return m.launch(runID) }
-	if err != sql.ErrNoRows {
+	`).Scan(&runID, &runningEngine)
+	if err == nil && runningEngine >= currentSignalAnalysisEngineVersion {
+		return m.launch(runID)
+	}
+	if err != nil && err != sql.ErrNoRows {
 		return fmt.Errorf("cannot find interrupted analysis: %w", err)
+	}
+	if err == nil {
+		// Do not resume a partially completed run produced by older analysis
+		// logic: its completed messages would retain stale derived results.
+		_, updateErr := m.db.Exec(`
+			UPDATE signal_analysis_runs
+			SET status = 'failed', completed_at = ?,
+			    error = 'Superseded by a newer signal analysis engine'
+			WHERE id = ? AND status = 'running'
+		`, time.Now().UTC().Format(time.RFC3339Nano), runID)
+		if updateErr != nil { return fmt.Errorf("cannot supersede stale analysis run: %w", updateErr) }
 	}
 
 	// Rebuild older derived results once when a baseline is available.
