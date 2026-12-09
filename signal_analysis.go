@@ -102,7 +102,7 @@ func (a *signalAccumulator) candidate() (signalCandidate, bool) {
 }
 
 // analyseSignalSamples examines one CAN message's payload samples.
-// It deliberately tests byte fields and adjacent 16-bit fields only.
+// It tests every individual payload bit, every byte and adjacent 16-bit fields.
 // It does not infer physical units or assign vehicle-function names.
 func analyseSignalSamples(samples []signalSample) []signalCandidate {
 	if len(samples) == 0 {
@@ -150,7 +150,7 @@ func analyseSignalSamples(samples []signalSample) []signalCandidate {
 		}
 	}
 
-	candidates := make([]signalCandidate, 0)
+	candidates := analyseBitSamples(samples)
 	for _, accumulator := range accumulators {
 		if candidate, ok := accumulator.candidate(); ok {
 			candidates = append(candidates, candidate)
