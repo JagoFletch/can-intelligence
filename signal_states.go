@@ -129,31 +129,50 @@ func assessMultiStateEncodings(observations []signalContextObservation) map[int6
 		perProtocol[key][key.SessionID] = signalStateSessionEvidence{baseline:baselineValue,target:targetValue,complete:complete}
 	}
 
+	type protocolAggregate struct {
+		baseline *uint64
+		targets map[uint64]int
+		totalSessions int
+	}
+	protocolAggregates := make(map[signalStateProtocolKey]*protocolAggregate)
+	for key, sessions := range perProtocol {
+		current := &protocolAggregate{targets:make(map[uint64]int)}
+		for _, evidence := range sessions {
+			if !evidence.complete { continue }
+			if current.baseline == nil {
+				value := evidence.baseline
+				current.baseline = &value
+			}
+			if *current.baseline != evidence.baseline { continue }
+			current.targets[evidence.target]++
+			current.totalSessions++
+		}
+		protocolAggregates[key] = current
+	}
+
 	type candidateAggregate struct {
 		baseline *uint64
 		states map[uint64]map[string]int
-		protocols map[string]bool
-		sessions int
 	}
 	aggregates := make(map[int64]*candidateAggregate)
-	for key, sessions := range perProtocol {
-		for _, evidence := range sessions {
-			if !evidence.complete { continue }
-			aggregate := aggregates[key.CandidateID]
-			if aggregate == nil {
-				aggregate = &candidateAggregate{states:make(map[uint64]map[string]int),protocols:make(map[string]bool)}
-				aggregates[key.CandidateID] = aggregate
-			}
-			if aggregate.baseline == nil {
-				value := evidence.baseline
-				aggregate.baseline = &value
-			}
-			if *aggregate.baseline != evidence.baseline { continue }
-			if aggregate.states[evidence.target] == nil { aggregate.states[evidence.target] = make(map[string]int) }
-			aggregate.states[evidence.target][key.Protocol]++
-			aggregate.protocols[key.Protocol] = true
-			aggregate.sessions++
+	for key, protocol := range protocolAggregates {
+		if protocol.baseline == nil || protocol.totalSessions < 2 || len(protocol.targets) != 1 {
+			continue
 		}
+		var target uint64
+		for value := range protocol.targets { target = value }
+		aggregate := aggregates[key.CandidateID]
+		if aggregate == nil {
+			aggregate = &candidateAggregate{states:make(map[uint64]map[string]int)}
+			aggregates[key.CandidateID] = aggregate
+		}
+		if aggregate.baseline == nil {
+			value := *protocol.baseline
+			aggregate.baseline = &value
+		}
+		if *aggregate.baseline != *protocol.baseline { continue }
+		if aggregate.states[target] == nil { aggregate.states[target] = make(map[string]int) }
+		aggregate.states[target][key.Protocol] = protocol.totalSessions
 	}
 
 	result := make(map[int64]signalStateEncodingAssessment)
