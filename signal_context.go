@@ -4,8 +4,11 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"math"
 	"net/http"
 	"strconv"
+	"strings"
+	"time"
 )
 
 type signalContextPhase struct {
@@ -39,10 +42,16 @@ type signalContextStats struct {
 	trailingRun int64
 	leadingRunOpen bool
 	counts map[uint64]int
+	transitionIntervals []float64
+	lastTransitionAt time.Time
+	hasTransitionAt bool
+	lastTimestamp time.Time
+	hasTimestamp bool
+	timingValid bool
 }
 
 func newSignalContextStats() *signalContextStats {
-	return &signalContextStats{counts: make(map[uint64]int), leadingRunOpen: true}
+	return &signalContextStats{counts: make(map[uint64]int), leadingRunOpen: true, timingValid: true}
 }
 
 func signalValue(data []byte, candidate signalCandidate) (uint64, bool) {
@@ -75,6 +84,21 @@ func signalValue(data []byte, candidate signalCandidate) (uint64, bool) {
 }
 
 func (s *signalContextStats) add(value uint64) {
+	s.addTimed(value, time.Time{})
+}
+
+func (s *signalContextStats) addTimed(value uint64, timestamp time.Time) {
+	if timestamp.IsZero() {
+		s.timingValid = false
+	} else if s.hasTimestamp && !timestamp.After(s.lastTimestamp) {
+		s.timingValid = false
+		s.transitionIntervals = nil
+		s.hasTransitionAt = false
+	} else {
+		s.lastTimestamp = timestamp
+		s.hasTimestamp = true
+	}
+
 	s.samples++
 	if !s.hasValue {
 		s.minimum, s.maximum = value, value
@@ -90,7 +114,25 @@ func (s *signalContextStats) add(value uint64) {
 		}
 		if s.hasPrevious && s.previous == value { s.trailingRun++ } else { s.trailingRun = 1 }
 	}
-	if s.hasPrevious && s.previous != value { s.changes++ }
+	if s.hasPrevious && s.previous != value {
+		s.changes++
+		if s.timingValid && !timestamp.IsZero() {
+			if s.hasTransitionAt {
+				interval := timestamp.Sub(s.lastTransitionAt).Seconds()
+				if interval <= 0 || interval > 30 {
+					s.timingValid = false
+					s.transitionIntervals = nil
+					s.hasTransitionAt = false
+				} else {
+					s.transitionIntervals = append(s.transitionIntervals, interval)
+				}
+			}
+			if s.timingValid {
+				s.lastTransitionAt = timestamp
+				s.hasTransitionAt = true
+			}
+		}
+	}
 	s.previous, s.lastValue, s.hasPrevious = value, value, true
 	if _, exists := s.counts[value]; exists || len(s.counts) < maximumUniqueValues {
 		s.counts[value]++
@@ -110,6 +152,30 @@ func (s *signalContextStats) trailingRunFraction() float64 {
 func (s *signalContextStats) changeRate() float64 {
 	if s.samples < 2 { return 0 }
 	return float64(s.changes) / float64(s.samples-1)
+}
+
+func (s *signalContextStats) transitionIntervalSummary() (int, float64, float64, float64, float64, float64, bool) {
+	if !s.timingValid || !s.hasTimestamp || len(s.transitionIntervals) == 0 {
+		return 0, 0, 0, 0, 0, 0, false
+	}
+	intervals := s.transitionIntervals
+	var total float64
+	minimum, maximum := intervals[0], intervals[0]
+	for _, interval := range intervals {
+		total += interval
+		if interval < minimum { minimum = interval }
+		if interval > maximum { maximum = interval }
+	}
+	mean := total / float64(len(intervals))
+	var squared float64
+	for _, interval := range intervals {
+		delta := interval - mean
+		squared += delta * delta
+	}
+	stddev := math.Sqrt(squared / float64(len(intervals)))
+	cv := 0.0
+	if mean > 0 { cv = stddev / mean }
+	return len(intervals), mean, stddev, cv, minimum, maximum, true
 }
 
 func baselineStateForPhaseKey(key string) (string, bool) {
@@ -206,7 +272,7 @@ func saveSignalContextObservations(tx *sql.Tx, reader *sql.DB, runID, messageID 
 	if err != nil { return fmt.Errorf("load signal context phases: %w", err) }
 	for _, phase := range phases {
 		rows, err := reader.Query(`
-			SELECT f.data
+			SELECT f.timestamp, f.data
 			FROM can_frames f
 			JOIN captures c ON c.id = f.capture_id
 			JOIN can_messages m ON m.network_id = c.network_id
@@ -220,11 +286,14 @@ func saveSignalContextObservations(tx *sql.Tx, reader *sql.DB, runID, messageID 
 		stats := make([]*signalContextStats, len(candidates))
 		for i := range stats { stats[i] = newSignalContextStats() }
 		for rows.Next() {
+			var timestampText string
 			var data []byte
-			if err := rows.Scan(&data); err != nil { _ = rows.Close(); return err }
+			if err := rows.Scan(&timestampText, &data); err != nil { _ = rows.Close(); return err }
+			timestamp, timestampErr := time.Parse(time.RFC3339Nano, timestampText)
+			if timestampErr != nil { timestamp = time.Time{} }
 			for i, candidate := range candidates {
 				if value, ok := signalValue(data, candidate.signalCandidate); ok {
-					stats[i].add(value)
+					stats[i].addTimed(value, timestamp)
 				}
 			}
 		}
@@ -239,19 +308,26 @@ func saveSignalContextObservations(tx *sql.Tx, reader *sql.DB, runID, messageID 
 			for value, count := range stat.counts { counts[strconv.FormatUint(value, 10)] = count }
 			encoded, err := json.Marshal(counts)
 			if err != nil { return err }
+			intervalCount, meanInterval, stddevInterval, intervalCV, minimumInterval, maximumInterval, timingValid := stat.transitionIntervalSummary()
 			_, err = tx.Exec(`
 				INSERT OR REPLACE INTO signal_context_observations (
 					run_id, candidate_id, message_id, context_type,
 					source_phase_id, training_session_id, phase_key, reference_state,
 					sample_count, unique_values, minimum_value, maximum_value,
 					change_rate, value_counts_json, transition_count, first_value,
-				last_value, leading_run_fraction, trailing_run_fraction, created_at
-			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+				last_value, leading_run_fraction, trailing_run_fraction,
+				transition_interval_count, mean_transition_interval_seconds,
+				stddev_transition_interval_seconds, transition_interval_cv,
+				minimum_transition_interval_seconds, maximum_transition_interval_seconds,
+				timing_valid, created_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			`, runID, candidates[i].id, messageID, phase.contextType,
 				phase.sourcePhaseID, phase.sessionID, phase.phaseKey, phase.referenceState,
 				stat.samples, len(stat.counts), stat.minimum, stat.maximum,
 				stat.changeRate(), string(encoded), stat.changes, stat.firstValue,
-				stat.lastValue, stat.leadingRunFraction(), stat.trailingRunFraction(), createdAt)
+				stat.lastValue, stat.leadingRunFraction(), stat.trailingRunFraction(),
+			intervalCount, meanInterval, stddevInterval, intervalCV, minimumInterval, maximumInterval,
+			boolToInt(timingValid), createdAt)
 			if err != nil { return fmt.Errorf("save signal context observation: %w", err) }
 		}
 	}
@@ -285,6 +361,17 @@ type signalContextObservation struct {
 	LastValue uint64 `json:"last_value"`
 	LeadingRunFraction float64 `json:"leading_run_fraction"`
 	TrailingRunFraction float64 `json:"trailing_run_fraction"`
+	TransitionIntervalCount int `json:"transition_interval_count"`
+	MeanTransitionIntervalSeconds float64 `json:"mean_transition_interval_seconds"`
+	StdDevTransitionIntervalSeconds float64 `json:"stddev_transition_interval_seconds"`
+	TransitionIntervalCV float64 `json:"transition_interval_cv"`
+	MinimumTransitionIntervalSeconds float64 `json:"minimum_transition_interval_seconds"`
+	MaximumTransitionIntervalSeconds float64 `json:"maximum_transition_interval_seconds"`
+	TimingValid bool `json:"timing_valid"`
+	PeriodicClassification string `json:"periodic_classification"`
+	PeriodicReason string `json:"periodic_reason"`
+	EstimatedCycleSeconds float64 `json:"estimated_cycle_seconds"`
+	PeriodicSupportingSessions int `json:"periodic_supporting_sessions"`
 	ValueCounts json.RawMessage `json:"value_counts"`
 	SupportingSessions int64 `json:"supporting_sessions"`
 	SignalClassification string `json:"signal_classification"`
@@ -317,6 +404,10 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 	       o.change_rate, o.value_counts_json,
 		       o.transition_count, o.first_value, o.last_value,
 		       o.leading_run_fraction, o.trailing_run_fraction,
+		       o.transition_interval_count, o.mean_transition_interval_seconds,
+		       o.stddev_transition_interval_seconds, o.transition_interval_cv,
+		       o.minimum_transition_interval_seconds, o.maximum_transition_interval_seconds,
+		       o.timing_valid,
 		       (SELECT COUNT(DISTINCT other.training_session_id)
 		        FROM signal_context_observations other
 		        WHERE other.run_id = o.run_id AND other.candidate_id = o.candidate_id
@@ -340,16 +431,21 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		var canID int64
 		var extended int
 		var valueCountsJSON string
+		var timingValid int
 		if err := rows.Scan(&item.CandidateID, &item.MessageID, &canID, &extended,
 			&item.Protocol, &item.StartBit, &item.BitLength, &item.ByteOrder, &item.ContextType,
 			&item.TrainingSessionID, &item.PhaseKey, &item.ReferenceState,
 			&item.SampleCount, &item.UniqueValues, &item.Minimum, &item.Maximum,
 			&item.ChangeRate, &valueCountsJSON, &item.TransitionCount,
 			&item.FirstValue, &item.LastValue, &item.LeadingRunFraction,
-			&item.TrailingRunFraction, &item.SupportingSessions); err != nil {
+			&item.TrailingRunFraction, &item.TransitionIntervalCount,
+			&item.MeanTransitionIntervalSeconds, &item.StdDevTransitionIntervalSeconds,
+			&item.TransitionIntervalCV, &item.MinimumTransitionIntervalSeconds,
+			&item.MaximumTransitionIntervalSeconds, &timingValid, &item.SupportingSessions); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read signal context row: " + err.Error()})
 			return
 		}
+		item.TimingValid = timingValid != 0
 		item.ValueCounts = rawJSONFromSQLiteText(valueCountsJSON)
 		item.CANID = fmt.Sprintf("0x%X", canID)
 		item.Format = "Standard"
@@ -433,6 +529,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	sequenceAssessments := assessSignalControlSequences(result)
+	assessPeriodicTogglePatterns(result)
 	for i := range result {
 		item := &result[i]
 		if item.ContextType != "training" { continue }
@@ -449,6 +546,72 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		"observations": result,
 		"note": "Context observations are descriptive evidence, not vehicle-function identification. Baseline traffic is retained and never filtered. Supporting sessions count distinct completed training sessions.",
 	})
+}
+
+func boolToInt(value bool) int {
+	if value { return 1 }
+	return 0
+}
+
+func assessPeriodicTogglePatterns(observations []signalContextObservation) {
+	type sessionKey struct { candidateID int64; protocol string; sessionID int64 }
+	type sessionPattern struct { periods map[string]float64 }
+	patterns := make(map[sessionKey]*sessionPattern)
+	for i := range observations {
+		item := &observations[i]
+		if item.ContextType != "training" || item.BitLength != 1 ||
+			(!strings.HasSuffix(item.PhaseKey, "_observed_repeat_1") && !strings.HasSuffix(item.PhaseKey, "_observed_repeat_2")) {
+			continue
+		}
+		if item.TimingValid && item.TransitionIntervalCount >= 4 &&
+			item.MeanTransitionIntervalSeconds >= 0.1 && item.MeanTransitionIntervalSeconds <= 5 &&
+			item.TransitionIntervalCV <= 0.20 &&
+			item.MaximumTransitionIntervalSeconds <= item.MinimumTransitionIntervalSeconds*1.5 {
+			item.PeriodicClassification = "periodic_toggle_candidate"
+			item.PeriodicReason = "Repeated binary transitions have consistent real-time intervals in this observation phase. This identifies periodic behaviour, not the physical function."
+			item.EstimatedCycleSeconds = item.MeanTransitionIntervalSeconds * 2
+		}
+		key := sessionKey{candidateID:item.CandidateID, protocol:item.Protocol, sessionID:item.TrainingSessionID}
+		if patterns[key] == nil { patterns[key] = &sessionPattern{periods:make(map[string]float64)} }
+		if item.PeriodicClassification == "periodic_toggle_candidate" {
+			if strings.HasSuffix(item.PhaseKey, "_observed_repeat_1") { patterns[key].periods["repeat_1"] = item.EstimatedCycleSeconds }
+			if strings.HasSuffix(item.PhaseKey, "_observed_repeat_2") { patterns[key].periods["repeat_2"] = item.EstimatedCycleSeconds }
+		}
+	}
+	type aggregate struct { sessions []float64 }
+	aggregates := make(map[string]*aggregate)
+	for key, pattern := range patterns {
+		first, firstOK := pattern.periods["repeat_1"]
+		second, secondOK := pattern.periods["repeat_2"]
+		if !firstOK || !secondOK { continue }
+		mean := (first + second) / 2
+		if math.Abs(first-second)/mean > 0.25 { continue }
+		groupKey := fmt.Sprintf("%d|%s", key.candidateID, key.protocol)
+		if aggregates[groupKey] == nil { aggregates[groupKey] = &aggregate{} }
+		aggregates[groupKey].sessions = append(aggregates[groupKey].sessions, mean)
+	}
+	for i := range observations {
+		item := &observations[i]
+		if item.PeriodicClassification != "periodic_toggle_candidate" { continue }
+		groupKey := fmt.Sprintf("%d|%s", item.CandidateID, item.Protocol)
+		aggregate := aggregates[groupKey]
+		if aggregate == nil { continue }
+		item.PeriodicSupportingSessions = len(aggregate.sessions)
+		if len(aggregate.sessions) >= 2 {
+			var total float64
+			for _, period := range aggregate.sessions { total += period }
+			mean := total / float64(len(aggregate.sessions))
+			consistent := true
+			for _, period := range aggregate.sessions {
+				if math.Abs(period-mean)/mean > 0.20 { consistent = false; break }
+			}
+			if consistent {
+				item.PeriodicClassification = "repeatable_periodic_toggle"
+				item.PeriodicReason = fmt.Sprintf("Both observed repetitions show a consistent toggle cycle, reproduced in %d independent training sessions. This is strong timing evidence, not a physical-function identification.", len(aggregate.sessions))
+				item.EstimatedCycleSeconds = mean
+			}
+		}
+	}
 }
 
 func parseStringValueSet(values map[string]struct{}) map[uint64]struct{} {
