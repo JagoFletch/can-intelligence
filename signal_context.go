@@ -338,12 +338,14 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		sessions map[int64]struct{}
 		phases map[string]struct{}
 	}
-	behaviours := make(map[int64]*candidateBehaviour)
+	type behaviourKey struct { candidateID int64; state string }
+	behaviours := make(map[behaviourKey]*candidateBehaviour)
 	for i, item := range result {
-		b := behaviours[item.CandidateID]
+		key := behaviourKey{candidateID: item.CandidateID, state: item.ReferenceState}
+		b := behaviours[key]
 		if b == nil {
 			b = &candidateBehaviour{baseline: make(map[string]struct{}), training: make(map[string]struct{}), sessions: make(map[int64]struct{}), phases: make(map[string]struct{})}
-			behaviours[item.CandidateID] = b
+			behaviours[key] = b
 		}
 		target := b.training
 		if item.ContextType == "baseline" { target = b.baseline }
@@ -364,7 +366,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 				if _, exists := reference[value]; exists { item.SharedValues++ } else { item.NewValues++ }
 			}
 		}
-		b := behaviours[item.CandidateID]
+		b := behaviours[behaviourKey{candidateID: item.CandidateID, state: item.ReferenceState}]
 		if item.BitLength == 1 && len(b.baseline) == 1 && len(b.training) == 2 {
 			item.SignalClassification = "binary_behaviour_candidate"
 			item.ClassificationReason = "This individual bit is stable in the recorded baseline and both binary states occur during controlled training."
