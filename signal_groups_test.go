@@ -7,7 +7,7 @@ func repeatableGroupEdge(a,b int64,canA,canB,phase string,sessions ...int64) sig
 		CandidateAID:a,CandidateBID:b,CANIDA:canA,CANIDB:canB,
 		FormatA:"Standard",FormatB:"Standard",StartBitA:0,StartBitB:1,
 		BitLengthA:1,BitLengthB:1,PhaseKey:phase,
-		EvidenceStatus:"repeatable",SupportingSessions:len(sessions),
+		EvidenceStatus:"repeatable",Relationship:"a_precedes_b",SupportingSessions:len(sessions),
 		SupportingSessionIDs:sessions,
 	}
 }
@@ -22,6 +22,11 @@ func TestDiscoverSignalGroupsRequiresThreeSignalsAndRepeatedLinks(t *testing.T) 
 	if len(got[0].Members)!=3 || got[0].SupportingSessions!=2 || got[0].RelationshipCount!=2 {
 		t.Fatalf("unexpected group: %+v",got[0])
 	}
+    if got[0].Members[0].TemporalRole!="Earlier-changing signal" ||
+        got[0].Members[1].TemporalRole!="Mixed timing" ||
+        got[0].Members[2].TemporalRole!="Later-changing signal" {
+        t.Fatalf("unexpected temporal roles: %+v",got[0].Members)
+    }
 }
 
 func TestDiscoverSignalGroupsRejectsLinksWithoutCommonSessions(t *testing.T) {
