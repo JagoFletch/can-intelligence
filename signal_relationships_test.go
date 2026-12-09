@@ -76,3 +76,24 @@ func TestAssessSignalRelationshipsRejectsTruncatedOrInvalidTiming(t *testing.T) 
 		t.Fatalf("invalid timing was used: %+v",got)
 	}
 }
+
+
+func TestAssessSignalRelationshipsFlagsConflictingIndependentSessions(t *testing.T) {
+	var observations []signalContextObservation
+	for _,session:=range []int64{11,12} {
+		a:=relationshipTestEvents(0)
+		b:=shiftedRelationshipEvents(a,0.12)
+		observations=append(observations,
+			relationshipTestObservation(1,100,session,"0x100",a),
+			relationshipTestObservation(2,200,session,"0x200",b))
+	}
+	a:=relationshipTestEvents(0)
+	b:=shiftedRelationshipEvents(a,-0.12)
+	observations=append(observations,
+		relationshipTestObservation(1,100,13,"0x100",a),
+		relationshipTestObservation(2,200,13,"0x200",b))
+	got:=assessSignalRelationships(observations)
+	if len(got)!=1 || got[0].EvidenceStatus!="inconsistent" || got[0].ObservedSessions!=3 {
+		t.Fatalf("conflicting session evidence was not flagged: %+v",got)
+	}
+}
