@@ -2,6 +2,7 @@ package main
 
 import (
 	"testing"
+	"time"
 )
 
 func relationshipTestObservation(candidate, message, session int64, canID string, events []signalTransitionEvent) signalContextObservation {
