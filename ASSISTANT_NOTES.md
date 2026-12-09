@@ -198,3 +198,15 @@ This file records operational rules and project-specific reminders for future as
 - The Discoveries page includes a collapsed-by-default event attribution table. Vehicle-function cards also summarise how many candidates meet event-specific, event-associated, multi-event or baseline-confounded criteria. These are evidence grades, not definitive physical-function labels.
 - Tests cover repeatable positive and negative evidence, baseline activity confounding, incomplete evidence, multi-protocol responses and group/relationship context.
 - This layer is computed at API read time from the latest completed signal-context observations. It does not change stored candidate confidence, raw frames or the analysis-engine version, and does not start capture or training.
+
+
+## Repeatable guided signal-state interpretation
+
+- New `signal_state_interpretation.go` derives generic numeric state mappings from every guided protocol that uses the repeated baseline/action/observe/return/returned phase pattern. It is not limited to gear or single-bit candidates.
+- For each candidate, protocol and independent session, the classifier requires a stable single-value exercise baseline; two complete repetitions; an observed stable action-associated state in each repetition; a measured transition from baseline to that state during each action phase; a measured return transition; and a stable returned baseline after each repetition.
+- A state mapping is a candidate after one complete independent session. It is repeatable only when the exact same baseline/action numeric pair is reproduced in at least two independent sessions. Conflicting complete mappings are explicitly marked inconsistent and are never promoted to repeatable.
+- The classifier uses the existing strict minimum of 20 samples per phase and stable-run/transition checks. It supports individual bits and multi-bit numeric candidates. Low-rate signals without enough samples remain unclassified rather than being guessed.
+- The API returns a separate `state_interpretations` collection. The Discoveries page adds a collapsed-by-default “Interpreted signal states” table with CAN ID/bit location, controlled protocol, numeric baseline and action-associated values, independent-session support and reason. Existing vehicle-function cards also summarise complete and repeatable mappings for their matching exercise.
+- Numeric values are not assigned physical meanings. Protocol labels provide the controlled exercise context only; the classifier does not claim the CAN signal is a direct switch input or identify the transmitting module.
+- Momentary button protocols retain their dedicated pulse classifier because they use press/after-press phases rather than the maintained-state cycle. Gear multi-state mapping remains an additional cross-protocol layer.
+- This is derived at API read time from stored signal-context observations. No schema migration, analysis-engine version change, raw-frame modification, capture, guided training or transmission is required.
