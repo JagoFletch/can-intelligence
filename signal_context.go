@@ -379,6 +379,12 @@ type signalContextObservation struct {
 	MomentaryPulseSupportingSessions int `json:"momentary_pulse_supporting_sessions"`
 	MomentaryPulseConfirmedSessions int `json:"momentary_pulse_confirmed_sessions"`
 	MomentaryPulseDurationSeconds float64 `json:"momentary_pulse_duration_seconds"`
+	StateEncodingClassification string `json:"state_encoding_classification"`
+	StateEncodingReason string `json:"state_encoding_reason"`
+	StateEncodingStateCount int `json:"state_encoding_state_count"`
+	StateEncodingSupportingProtocols int `json:"state_encoding_supporting_protocols"`
+	StateEncodingSupportingSessions int `json:"state_encoding_supporting_sessions"`
+	StateEncodingStateMap string `json:"state_encoding_state_map"`
 	ValueCounts json.RawMessage `json:"value_counts"`
 	SupportingSessions int64 `json:"supporting_sessions"`
 	SignalClassification string `json:"signal_classification"`
@@ -538,6 +544,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 	sequenceAssessments := assessSignalControlSequences(result)
 	assessPeriodicTogglePatterns(result)
 	pulseAssessments := assessMomentaryPulsePatterns(result)
+	stateAssessments := assessMultiStateEncodings(result)
 	for i := range result {
 		item := &result[i]
 		if item.ContextType != "training" { continue }
@@ -555,6 +562,14 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			item.MomentaryPulseSupportingSessions = assessment.SupportingSessions
 			item.MomentaryPulseConfirmedSessions = assessment.ConfirmedSessions
 			item.MomentaryPulseDurationSeconds = assessment.PulseDurationSeconds
+		}
+		if assessment, ok := stateAssessments[item.CandidateID]; ok {
+			item.StateEncodingClassification = assessment.Classification
+			item.StateEncodingReason = assessment.Reason
+			item.StateEncodingStateCount = assessment.StateCount
+			item.StateEncodingSupportingProtocols = assessment.SupportingProtocols
+			item.StateEncodingSupportingSessions = assessment.SupportingSessions
+			item.StateEncodingStateMap = assessment.StateMap
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
