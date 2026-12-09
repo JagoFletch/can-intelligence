@@ -258,6 +258,9 @@ type signalContextObservation struct {
 	TestUniqueValues int `json:"test_unique_values"`
 	NewValues int `json:"new_values"`
 	SharedValues int `json:"shared_values"`
+	ChangedSessions int `json:"changed_sessions"`
+	ConsistentSessions int `json:"consistent_sessions"`
+	EvidenceScore float64 `json:"evidence_score"`
 }
 
 func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
@@ -332,31 +335,28 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			for value := range values { baselineValues[key][value] = struct{}{} }
 		}
 	}
-	type candidateBehaviour struct {
-		baseline map[string]struct{}
-		training map[string]struct{}
-			sessions map[int64]struct{}
-		phases map[string]struct{}
-		phaseSessions map[string]map[int64]struct{}
+	type phaseEvidenceKey struct {
+		candidateID int64
+		state string
+		phaseKey string
 	}
-	type behaviourKey struct { candidateID int64; state string }
-	behaviours := make(map[behaviourKey]*candidateBehaviour)
+	phaseEvidence := make(map[phaseEvidenceKey][]binaryPhaseEvidence)
 	for i, item := range result {
-		key := behaviourKey{candidateID: item.CandidateID, state: item.ReferenceState}
-		b := behaviours[key]
-		if b == nil {
-			b = &candidateBehaviour{baseline: make(map[string]struct{}), training: make(map[string]struct{}), sessions: make(map[int64]struct{}), phases: make(map[string]struct{}), phaseSessions: make(map[string]map[int64]struct{})}
-			behaviours[key] = b
+		if item.ContextType != "training" { continue }
+		counts := make(map[string]int)
+		if err := json.Unmarshal(item.ValueCounts, &counts); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot decode stored signal value distribution"})
+			return
 		}
-		target := b.training
-		if item.ContextType == "baseline" { target = b.baseline }
-		for value := range trainingValueSets[i] { target[value] = struct{}{} }
-		if item.ContextType == "training" {
-			b.sessions[item.TrainingSessionID] = struct{}{}
-			b.phases[item.PhaseKey] = struct{}{}
-			if b.phaseSessions[item.PhaseKey] == nil { b.phaseSessions[item.PhaseKey] = make(map[int64]struct{}) }
-			b.phaseSessions[item.PhaseKey][item.TrainingSessionID] = struct{}{}
-		}
+		key := phaseEvidenceKey{candidateID: item.CandidateID, state: item.ReferenceState, phaseKey: item.PhaseKey}
+		phaseEvidence[key] = append(phaseEvidence[key], binaryPhaseEvidence{
+			SessionID: item.TrainingSessionID,
+			PhaseKey: item.PhaseKey,
+			SampleCount: item.SampleCount,
+			ChangeRate: item.ChangeRate,
+			Counts: parseValueCounts(counts),
+		})
+		_ = i
 	}
 	for i := range result {
 		item := &result[i]
@@ -368,11 +368,18 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			for value := range trainingValueSets[i] {
 				if _, exists := reference[value]; exists { item.SharedValues++ } else { item.NewValues++ }
 			}
+			phaseKey := phaseEvidenceKey{candidateID: item.CandidateID, state: item.ReferenceState, phaseKey: item.PhaseKey}
+			assessment := assessBinaryPhaseEvidence(item.BitLength, parseStringValueSet(reference), phaseEvidence[phaseKey])
+			item.SignalClassification = assessment.Classification
+			item.ClassificationReason = assessment.Reason
+			item.SupportingSessions = int64(assessment.SupportingSessions)
+			item.ChangedSessions = assessment.ChangedSessions
+			item.ConsistentSessions = assessment.ConsistentSessions
+			item.EvidenceScore = assessment.EvidenceScore
+		} else {
+			item.SignalClassification = "baseline_reference"
+			item.ClassificationReason = "Reference values from the saved vehicle baseline; not a vehicle-function finding."
 		}
-		b := behaviours[behaviourKey{candidateID: item.CandidateID, state: item.ReferenceState}]
-		item.SignalClassification, item.ClassificationReason = classifySignalBehaviour(
-			item.BitLength, len(b.baseline), len(b.training), len(b.sessions), len(b.phases), hasRepeatedPhaseAcrossSessions(b.phaseSessions),
-		)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"observations": result,
@@ -380,22 +387,11 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
-func hasRepeatedPhaseAcrossSessions(phaseSessions map[string]map[int64]struct{}) bool {
-	for _, sessions := range phaseSessions {
-		if len(sessions) >= 2 { return true }
+func parseStringValueSet(values map[string]struct{}) map[uint64]struct{} {
+	result := make(map[uint64]struct{}, len(values))
+	for value := range values {
+		parsed, err := strconv.ParseUint(value, 10, 64)
+		if err == nil { result[parsed] = struct{}{} }
 	}
-	return false
-}
-
-func classifySignalBehaviour(bitLength, baselineValues, trainingValues, sessions, phases int, repeatedPhase bool) (string, string) {
-	if bitLength != 1 {
-		return "variable_field", "The field varies; its encoding and physical meaning require further comparison."
-	}
-	if baselineValues == 1 && trainingValues == 2 {
-		if sessions >= 2 && phases >= 2 && repeatedPhase {
-			return "repeatable_binary_behaviour", "Both binary states recur across multiple completed sessions of the same phase and across phases, with a single stable matching-baseline state."
-		}
-		return "binary_behaviour_candidate", "This individual bit is stable in the matching baseline state and both binary states occur during controlled training."
-	}
-	return "unclassified_bit", "An individual bit was analysed, but the matching baseline and training evidence does not yet establish a repeatable binary pattern."
+	return result
 }
