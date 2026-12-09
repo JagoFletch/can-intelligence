@@ -2025,8 +2025,9 @@ async function refreshSignalAnalysis() {
   }
 }
 
-function renderVehicleFunctionCards(observations, attributions) {
+function renderVehicleFunctionCards(observations, attributions, stateInterpretations) {
   const attributionByCandidate = new Map((attributions || []).map(item => [String(item.candidate_id), item]));
+  const stateInterpretationKeys = new Set((stateInterpretations || []).map(item => String(item.candidate_id) + '|' + item.protocol));
   const target = $('vehicle-function-cards');
   if (!target) return;
   target.replaceChildren();
@@ -2063,10 +2064,12 @@ function renderVehicleFunctionCards(observations, attributions) {
     const definition = definitions.find(([prefix]) => phaseKey === prefix || phaseKey.startsWith(prefix + '_'));
     if (!definition) continue;
     const key = definition[0];
-    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), controlCycles:new Set(), repeatableCycles:new Set(), periodicToggles:new Set(), repeatablePeriodicToggles:new Set(), momentaryPulses:new Set(), repeatableMomentaryPulses:new Set(), multistateEncodings:new Set(), eventSpecific:new Set(), eventAssociated:new Set(), multiEvent:new Set(), backgroundConfounded:new Set(), sessions:new Set(), observations:0, items:[]});
+    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), controlCycles:new Set(), repeatableCycles:new Set(), periodicToggles:new Set(), repeatablePeriodicToggles:new Set(), momentaryPulses:new Set(), repeatableMomentaryPulses:new Set(), multistateEncodings:new Set(), stateMappings:new Set(), repeatableStateMappings:new Set(), eventSpecific:new Set(), eventAssociated:new Set(), multiEvent:new Set(), backgroundConfounded:new Set(), sessions:new Set(), observations:0, items:[]});
     const group = groups.get(key);
     group.items.push(item);
     group.candidates.add(String(item.candidate_id));
+    if (stateInterpretationKeys.has(String(item.candidate_id) + '|' + key)) group.stateMappings.add(String(item.candidate_id));
+    if ((stateInterpretations || []).some(state => String(state.candidate_id) === String(item.candidate_id) && state.protocol === key && state.classification === 'repeatable_state_mapping')) group.repeatableStateMappings.add(String(item.candidate_id));
     const attribution = attributionByCandidate.get(String(item.candidate_id));
     if (attribution?.classification === 'event_specific_repeatable') group.eventSpecific.add(String(item.candidate_id));
     if (attribution?.classification === 'event_associated_repeatable') group.eventAssociated.add(String(item.candidate_id));
@@ -2113,7 +2116,9 @@ function renderVehicleFunctionCards(observations, attributions) {
       group.repeatablePeriodicToggles.size.toLocaleString() + ' reproduced across independent sessions; ' +
       group.momentaryPulses.size.toLocaleString() + ' show a brief press-phase pulse, including ' +
       group.repeatableMomentaryPulses.size.toLocaleString() + ' reproduced across independent sessions; ' +
-      group.multistateEncodings.size.toLocaleString() + ' show repeatable multi-state numeric encoding. ' +
+      group.multistateEncodings.size.toLocaleString() + ' show repeatable multi-state numeric encoding; ' +
+      group.stateMappings.size.toLocaleString() + ' have a complete baseline/action state mapping, including ' +
+      group.repeatableStateMappings.size.toLocaleString() + ' reproduced across independent sessions. ' +
       group.eventSpecific.size.toLocaleString() + ' meet event-specific repeatability criteria; ' +
       group.eventAssociated.size.toLocaleString() + ' are repeatably event-associated; ' +
       group.multiEvent.size.toLocaleString() + ' respond across multiple protocols; ' +
@@ -2408,7 +2413,7 @@ async function refreshSignalContext() {
     const stateInterpretations = data.state_interpretations || [];
     renderSignalStateInterpretations(stateInterpretations);
     renderSignalEventAttributions(attributions);
-    renderVehicleFunctionCards(observations, attributions);
+    renderVehicleFunctionCards(observations, attributions, stateInterpretations);
     renderSignalGroups(groups);
     renderSignalRelationships(relationships);
     body.replaceChildren();
