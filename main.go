@@ -2352,7 +2352,8 @@ function renderSignalStateInterpretations(interpretations) {
     addDatabaseCell(row, Number(item.supporting_sessions || 0) + '/' +
       Number(item.observed_complete_sessions || 0) +
       (Number(item.conflicting_sessions || 0) ? ' · ' + item.conflicting_sessions + ' conflicting' : ''));
-    addDatabaseCell(row, item.reason || 'State transition evidence');
+    addDatabaseCell(row, (item.reason || 'State transition evidence') +
+      (item.return_label ? ' Return phase: ' + item.return_label + '.' : ''));
     body.appendChild(row);
   }
   setText('signal-state-interpretation-count',
