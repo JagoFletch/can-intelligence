@@ -372,6 +372,11 @@ type signalContextObservation struct {
 	PeriodicReason string `json:"periodic_reason"`
 	EstimatedCycleSeconds float64 `json:"estimated_cycle_seconds"`
 	PeriodicSupportingSessions int `json:"periodic_supporting_sessions"`
+	MomentaryPulseClassification string `json:"momentary_pulse_classification"`
+	MomentaryPulseReason string `json:"momentary_pulse_reason"`
+	MomentaryPulseSupportingSessions int `json:"momentary_pulse_supporting_sessions"`
+	MomentaryPulseConfirmedSessions int `json:"momentary_pulse_confirmed_sessions"`
+	MomentaryPulseDurationSeconds float64 `json:"momentary_pulse_duration_seconds"`
 	ValueCounts json.RawMessage `json:"value_counts"`
 	SupportingSessions int64 `json:"supporting_sessions"`
 	SignalClassification string `json:"signal_classification"`
@@ -530,6 +535,7 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 	}
 	sequenceAssessments := assessSignalControlSequences(result)
 	assessPeriodicTogglePatterns(result)
+	pulseAssessments := assessMomentaryPulsePatterns(result)
 	for i := range result {
 		item := &result[i]
 		if item.ContextType != "training" { continue }
@@ -540,6 +546,13 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			item.ControlSequenceConfirmedSessions = assessment.ConfirmedSessions
 			item.ControlSequenceRepetitions = assessment.Repetitions
 			item.ControlSequenceScore = assessment.EvidenceScore
+		}
+		if assessment, ok := pulseAssessments[momentaryPulseKey{CandidateID:item.CandidateID, Protocol:item.Protocol}]; ok {
+			item.MomentaryPulseClassification = assessment.Classification
+			item.MomentaryPulseReason = assessment.Reason
+			item.MomentaryPulseSupportingSessions = assessment.SupportingSessions
+			item.MomentaryPulseConfirmedSessions = assessment.ConfirmedSessions
+			item.MomentaryPulseDurationSeconds = assessment.PulseDurationSeconds
 		}
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
