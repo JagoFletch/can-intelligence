@@ -236,3 +236,14 @@ This file records operational rules and project-specific reminders for future as
 - The validation panel polls incrementally by frame ID once per second. It does not poll or replay the full stored frame history after initial seeding. A candidate is confirmed only through the explicit user action; changing or unlocking a confirmation appends a new interpretation-history row.
 
 - Candidate confirmations are keyed to the stable CAN message/network plus field signature (CAN ID, extended flag, start bit, bit length and byte order), not the transient analysis-run candidate row ID. Re-running signal analysis therefore retains the user's confirmation for the same signal field. The API re-seeds its latest-frame display when it detects a newly completed analysis run.
+
+
+## Live signal activity monitor
+
+- A separate Signal activity navigation page monitors all candidates from the latest completed analysis without requiring the user to select them individually.
+- Each candidate displays its current decoded value and a live visual selected by field shape: one-bit square, multi-state numeric display, or proportional bar for higher-cardinality values.
+- Candidates are ordered by the frame ID of their most recent observed value transition. The order remains stable between transitions; repeated unchanged frames do not promote a candidate.
+- The page includes text filtering and a default-on hide toggle for candidates classified as baseline/background-confounded. Revealing them changes only the display filter; no evidence or raw frames are deleted.
+- Each candidate has a Review / confirm action that selects it in the existing versioned interpretation workflow on the Discoveries page.
+- The page reuses the existing incremental receive-only validation endpoint and event-attribution API. It does not start capture, transmit CAN, or add a schema migration.
+- Implementation is on `feature/live-signal-activity-monitor`, based on deployed revision `789e0ce74f77236d8fc94bc7deb5fb708d1f4cae`. Requires Go tests/build and browser verification before deployment.

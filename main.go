@@ -605,6 +605,23 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 .validation-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
 @media(max-width:700px) { .validation-controls { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:420px) { .validation-controls { grid-template-columns:1fr; } .validation-actions button { width:100%; } }
+.signal-activity-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:14px 0; }
+.signal-activity-toolbar input[type="search"] { flex:1 1 220px; min-width:0; padding:11px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--text); font:inherit; }
+.signal-activity-toggle { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+.signal-activity-list { display:grid; gap:10px; }
+.signal-activity-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(140px,220px); gap:14px; align-items:center; padding:13px 15px; border:1px solid var(--line); border-radius:11px; background:var(--panel); }
+.signal-activity-card.recent { border-color:#477b70; }
+.signal-activity-title { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-weight:700; }
+.signal-activity-meta { color:var(--muted); font-size:11px; margin-top:5px; line-height:1.45; }
+.signal-activity-evidence { display:inline-block; border:1px solid var(--line); border-radius:20px; padding:3px 7px; color:var(--muted); font-size:10px; font-weight:600; }
+.signal-activity-visual { min-width:0; }
+.signal-activity-value { font-size:17px; font-weight:800; font-variant-numeric:tabular-nums; text-align:right; }
+.signal-activity-binary { width:30px; height:30px; margin-left:auto; border:2px solid #61727b; border-radius:6px; background:#293943; }
+.signal-activity-binary.active { background:var(--accent); border-color:#8ce8d5; box-shadow:0 0 12px #55c5ad55; }
+.signal-activity-track { height:15px; margin-top:7px; border-radius:5px; background:#293943; overflow:hidden; }
+.signal-activity-fill { height:100%; background:linear-gradient(90deg,#377d76,#65d6bd); transition:width .12s; }
+.signal-activity-review { margin-top:8px; padding:6px 9px; border:1px solid var(--line); border-radius:7px; background:var(--panel2); color:var(--text); font:inherit; font-size:11px; }
+@media(max-width:600px) { .signal-activity-card { grid-template-columns:minmax(0,1fr) 105px; gap:9px; padding:11px; } .signal-activity-value { font-size:15px; } }
 .function-grid { margin:12px 0 22px; }
 .function-card { display:flex; flex-direction:column; gap:8px; min-height:145px; }
 .function-card h3 { margin:0; font-size:15px; }
@@ -778,6 +795,7 @@ body.training-open { overflow:hidden; }
 <nav>
   <button class="active" data-view="dashboard">Overview</button>
   <button data-view="monitor">Live monitor</button>
+  <button data-view="signal-activity">Signal activity</button>
   <button data-view="database">Database</button>
   <button data-view="discoveries">Discoveries</button>
   <button data-view="training">Guided training</button>
@@ -1345,6 +1363,26 @@ body.training-open { overflow:hidden; }
 
 </section>
 
+  <section id="signal-activity" hidden>
+    <div class="eyebrow">LIVE DISCOVERY</div>
+    <h2>Signal activity monitor</h2>
+    <p class="intro">All analysed signal candidates are monitored automatically. When a decoded value changes, that candidate moves to the top and stays ordered by its most recent activity. No candidate selection is needed to watch the list.</p>
+    <div class="grid">
+      <div class="card"><div class="metric-label">Monitored candidates</div><div class="metric-value" id="activity-candidate-count">0</div></div>
+      <div class="card"><div class="metric-label">Changed in this session</div><div class="metric-value" id="activity-changed-count">0</div></div>
+      <div class="card"><div class="metric-label">Latest activity</div><div class="metric-value" id="activity-last-time" style="font-size:16px">—</div></div>
+      <div class="card"><div class="metric-label">Monitor status</div><div class="metric-value" id="activity-monitor-state" style="font-size:16px">Waiting</div></div>
+    </div>
+    <div class="signal-activity-toolbar">
+      <input id="signal-activity-filter" type="search" placeholder="Filter by CAN ID, field or interpretation…" autocomplete="off">
+      <label class="signal-activity-toggle"><input id="signal-activity-hide-background" type="checkbox" checked> Hide baseline / background candidates</label>
+    </div>
+    <div class="metric-note" id="signal-activity-summary">Waiting for the latest completed signal analysis.</div>
+    <div id="signal-activity-list" class="signal-activity-list" style="margin-top:12px">
+      <div class="placeholder"><strong>Waiting for signal candidates</strong>Complete signal analysis to populate the live activity monitor.</div>
+    </div>
+  </section>
+
   <section id="training" hidden>
     <div class="eyebrow">CONTROLLED OBSERVATIONS</div>
     <h2>Guided vehicle training</h2>
@@ -1606,6 +1644,8 @@ let validationCursor = 0;
 let validationRunID = 0;
 let validationValues = new Map();
 let validationSeenStates = new Map();
+let validationActivity = new Map();
+let validationAttributions = new Map();
 let validationPollInFlight = false;
 let validationInitialised = false;
 
@@ -2572,7 +2612,9 @@ async function refreshSignalContext() {
     const relationships = data.relationships || [];
     const groups = data.groups || [];
     const attributions = data.event_attributions || [];
+    validationAttributions = new Map(attributions.map(item => [Number(item.candidate_id), item]));
     const stateInterpretations = data.state_interpretations || [];
+    renderSignalActivityList();
     renderVehicleBehaviour(data.vehicle_behaviour || []);
     renderSignalStateInterpretations(stateInterpretations);
     renderSignalEventAttributions(attributions);
@@ -3184,6 +3226,10 @@ document.querySelectorAll('nav button').forEach(button => {
     if (button.dataset.view === "discoveries") {
       refreshDiscoveries();
     }
+    if (button.dataset.view === "signal-activity") {
+      refreshSignalContext().then(()=>renderSignalActivityList());
+      refreshLiveValidation(true);
+    }
     if (button.dataset.view === "training") {
       refreshTraining();
     }
@@ -3289,6 +3335,7 @@ async function refreshLiveValidation(reset = false) {
       validationRunID = 0;
       validationValues.clear();
       validationSeenStates.clear();
+      validationActivity.clear();
       validationInitialised = false;
     }
     const response = await fetch('/api/validation/live?after_id=' + validationCursor + '&run_id=' + validationRunID,{cache:'no-store'});
@@ -3299,6 +3346,7 @@ async function refreshLiveValidation(reset = false) {
       if (validationRunID && nextRunID !== validationRunID) {
         validationValues.clear();
         validationSeenStates.clear();
+        validationActivity.clear();
       }
       validationCandidates = data.candidates;
       const select = $('validation-candidate-select');
@@ -3316,14 +3364,20 @@ async function refreshLiveValidation(reset = false) {
       validationInitialised = true;
       loadValidationCandidateSettings(selectedValidationCandidate());
       setText('validation-live-status',validationCandidates.length.toLocaleString()+' candidates · passive monitor');
+      renderSignalActivityList();
     }
     for (const update of (data.updates || [])) {
       const id=Number(update.candidate_id);
+      const previous=validationValues.get(id);
+      if (previous && Number(previous.value)!==Number(update.value)) {
+        validationActivity.set(id,{frame_id:Number(update.frame_id),timestamp:update.timestamp});
+      }
       validationValues.set(id,update);
       if (!validationSeenStates.has(id)) validationSeenStates.set(id,new Set());
       validationSeenStates.get(id).add(Number(update.value));
     }
     validationCursor=Number(data.next_frame_id || validationCursor);
+    if ((data.updates || []).length) renderSignalActivityList();
     if (!validationInitialised && data.note) setText('validation-live-status',data.note);
     renderValidationIndicator();
   } catch(error) {
@@ -3377,6 +3431,89 @@ async function unlockValidationCandidate() {
     loadValidationCandidateSettings(candidate);
   } catch(error) { setText('validation-confirmation-message','Could not unlock interpretation: '+error.message); }
 }
+
+function renderSignalActivityList() {
+  const list=$('signal-activity-list');
+  if (!list) return;
+  const hideBackground=$('signal-activity-hide-background')?.checked===true;
+  const filter=($('signal-activity-filter')?.value||'').trim().toLowerCase();
+  const candidates=[...validationCandidates].filter(candidate=>{
+    const attribution=validationAttributions.get(Number(candidate.candidate_id));
+    const classification=attribution?.classification||'insufficient_evidence';
+    if(hideBackground && (classification==='background_confounded'||attribution?.baseline_active===true)) return false;
+    const searchable=[candidate.can_id,'byte '+Math.floor(candidate.start_bit/8),
+      'bit '+candidate.start_bit,candidate.locked_label,classification].join(' ').toLowerCase();
+    return searchable.includes(filter);
+  }).sort((a,b)=>{
+    const aa=validationActivity.get(Number(a.candidate_id));
+    const bb=validationActivity.get(Number(b.candidate_id));
+    const af=aa?aa.frame_id:0, bf=bb?bb.frame_id:0;
+    if(af!==bf) return bf-af;
+    return Number(b.confidence||0)-Number(a.confidence||0);
+  });
+  const changedCount=validationActivity.size;
+  setText('activity-candidate-count',candidates.length.toLocaleString());
+  setText('activity-changed-count',changedCount.toLocaleString());
+  const latest=[...validationActivity.values()].sort((a,b)=>b.frame_id-a.frame_id)[0];
+  setText('activity-last-time',latest?new Date(latest.timestamp).toLocaleTimeString():'—');
+  setText('activity-monitor-state',validationInitialised?'Listening for changes':'Waiting');
+  setText('signal-activity-summary',candidates.length.toLocaleString()+' candidates shown · '+changedCount.toLocaleString()+' have changed since this monitor opened. Most recently changed candidates remain at the top.');
+  list.replaceChildren();
+  if(!candidates.length){
+    const empty=document.createElement('div'); empty.className='placeholder';
+    empty.innerHTML='<strong>No candidates to display</strong>Try revealing background candidates or clearing the filter.';
+    list.appendChild(empty); return;
+  }
+  for(const candidate of candidates){
+    const id=Number(candidate.candidate_id), live=validationValues.get(id);
+    const value=live?Number(live.value):null, activity=validationActivity.get(id);
+    const attribution=validationAttributions.get(id);
+    const classification=attribution?.classification||'insufficient_evidence';
+    const card=document.createElement('article');
+    card.className='signal-activity-card'+(activity?' recent':'');
+    const details=document.createElement('div'), title=document.createElement('div');
+    title.className='signal-activity-title';
+    const name=document.createElement('span');
+    name.textContent=(candidate.locked_label||candidate.can_id)+' · bit '+candidate.start_bit+' · '+candidate.bit_length+'-bit';
+    title.appendChild(name);
+    const evidence=document.createElement('span'); evidence.className='signal-activity-evidence';
+    evidence.textContent=classification.replaceAll('_',' '); title.appendChild(evidence);
+    const meta=document.createElement('div'); meta.className='signal-activity-meta';
+    meta.textContent='Byte '+Math.floor(candidate.start_bit/8)+' · '+candidate.unique_values+' observed value(s) · '+(activity?'Last changed '+new Date(activity.timestamp).toLocaleTimeString():'No value transition observed in this monitor session');
+    details.append(title,meta);
+    const visual=document.createElement('div'); visual.className='signal-activity-visual';
+    const current=document.createElement('div'); current.className='signal-activity-value';
+    current.textContent=value===null?'Waiting':String(value)+(candidate.unit||''); visual.appendChild(current);
+    const displayType=candidate.display_type||'';
+    if(displayType==='binary'||(!displayType&&candidate.bit_length===1)){
+      const square=document.createElement('div'); square.className='signal-activity-binary'+(value!==null&&value!==0?' active':'');
+      visual.appendChild(square);
+    } else if(displayType==='position'||(!displayType&&candidate.unique_values>8)){
+      const track=document.createElement('div'); track.className='signal-activity-track';
+      const fill=document.createElement('div'); fill.className='signal-activity-fill';
+      const minimum=Number(displayType==='position'?candidate.display_minimum:candidate.minimum_value);
+      const maximum=Number(displayType==='position'?candidate.display_maximum:candidate.maximum_value);
+      const percent=value===null||maximum<=minimum?0:Math.max(0,Math.min(100,(value-minimum)/(maximum-minimum)*100));
+      fill.style.width=percent.toFixed(1)+'%'; track.appendChild(fill); visual.appendChild(track);
+      const range=document.createElement('div'); range.className='signal-activity-meta';
+      range.textContent=displayType==='position'?'Calibrated position · '+percent.toFixed(0)+'%':'Observed value range · '+minimum+' to '+maximum;
+      visual.appendChild(range);
+    } else {
+      const state=document.createElement('div'); state.className='metric-note';
+      state.textContent=value===null?'No state observed':'Multi-state value · '+value; visual.appendChild(state);
+    }
+    const review=document.createElement('button'); review.type='button'; review.className='signal-activity-review';
+    review.textContent=candidate.locked_label?'Review confirmation':'Review / confirm';
+    review.addEventListener('click',()=>{
+      $('validation-candidate-select').value=String(candidate.candidate_id);
+      loadValidationCandidateSettings(candidate);
+      document.querySelector('nav button[data-view="discoveries"]').click();
+    });
+    visual.appendChild(review); card.append(details,visual); list.appendChild(card);
+  }
+}
+$('signal-activity-filter').addEventListener('input',renderSignalActivityList);
+$('signal-activity-hide-background').addEventListener('change',renderSignalActivityList);
 
 $('validation-candidate-select').addEventListener('change',()=>loadValidationCandidateSettings(selectedValidationCandidate()));
 $('validation-display-type').addEventListener('change',renderValidationIndicator);
