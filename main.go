@@ -3484,16 +3484,20 @@ function renderSignalActivityList() {
     const visual=document.createElement('div'); visual.className='signal-activity-visual';
     const current=document.createElement('div'); current.className='signal-activity-value';
     current.textContent=value===null?'Waiting':String(value)+(candidate.unit||''); visual.appendChild(current);
-    if(candidate.bit_length===1){
+    const displayType=candidate.display_type||'';
+    if(displayType==='binary'||(!displayType&&candidate.bit_length===1)){
       const square=document.createElement('div'); square.className='signal-activity-binary'+(value!==null&&value!==0?' active':'');
       visual.appendChild(square);
-    } else if(candidate.unique_values>8){
+    } else if(displayType==='position'||(!displayType&&candidate.unique_values>8)){
       const track=document.createElement('div'); track.className='signal-activity-track';
       const fill=document.createElement('div'); fill.className='signal-activity-fill';
-      const minimum=Number(candidate.display_minimum??candidate.minimum_value??0);
-      const maximum=Number(candidate.display_maximum??candidate.maximum_value??0);
+      const minimum=Number(displayType==='position'?candidate.display_minimum:candidate.minimum_value);
+      const maximum=Number(displayType==='position'?candidate.display_maximum:candidate.maximum_value);
       const percent=value===null||maximum<=minimum?0:Math.max(0,Math.min(100,(value-minimum)/(maximum-minimum)*100));
       fill.style.width=percent.toFixed(1)+'%'; track.appendChild(fill); visual.appendChild(track);
+      const range=document.createElement('div'); range.className='signal-activity-meta';
+      range.textContent=displayType==='position'?'Calibrated position · '+percent.toFixed(0)+'%':'Observed value range · '+minimum+' to '+maximum;
+      visual.appendChild(range);
     } else {
       const state=document.createElement('div'); state.className='metric-note';
       state.textContent=value===null?'No state observed':'Multi-state value · '+value; visual.appendChild(state);
