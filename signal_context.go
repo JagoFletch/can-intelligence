@@ -50,7 +50,7 @@ type signalContextStats struct {
 	timingValid bool
 }
 
-const minimumSignalContextSamples = 20
+const minimumSignalContextSamples = 3
 
 func newSignalContextStats() *signalContextStats {
 	return &signalContextStats{counts: make(map[uint64]int), leadingRunOpen: true, timingValid: true}
