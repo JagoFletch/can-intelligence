@@ -249,7 +249,7 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 	}
 	if err:=frameRows.Err();err!=nil { _=frameRows.Close(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot finish reading validation frames: "+err.Error()}); return }
 	_ = frameRows.Close()
-	if afterID==0 { sort.Slice(frames,func(i,j int)bool{return frames[i].ID<frames[j].ID}) }
+	if seedFrames { sort.Slice(frames,func(i,j int)bool{return frames[i].ID<frames[j].ID}) }
 
 	updates:=make([]validationUpdate,0)
 	nextID:=afterID

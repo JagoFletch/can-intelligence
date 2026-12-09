@@ -3291,6 +3291,11 @@ async function refreshLiveValidation(reset = false) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Live validation endpoint failed');
     if (Array.isArray(data.candidates)) {
+      const nextRunID = Number(data.analysis_run_id || 0);
+      if (validationRunID && nextRunID !== validationRunID) {
+        validationValues.clear();
+        validationSeenStates.clear();
+      }
       validationCandidates = data.candidates;
       const select = $('validation-candidate-select');
       const previous = select.value;
