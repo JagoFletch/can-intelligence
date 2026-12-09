@@ -367,23 +367,25 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		b := behaviours[behaviourKey{candidateID: item.CandidateID, state: item.ReferenceState}]
-		if item.BitLength == 1 && len(b.baseline) == 1 && len(b.training) == 2 {
-			item.SignalClassification = "binary_behaviour_candidate"
-			item.ClassificationReason = "This individual bit is stable in the recorded baseline and both binary states occur during controlled training."
-			if len(b.sessions) >= 2 && len(b.phases) >= 2 {
-				item.SignalClassification = "repeatable_binary_behaviour"
-				item.ClassificationReason = "Both binary states recur across multiple completed training sessions and phases, with a single stable baseline state."
-			}
-		} else if item.BitLength == 1 {
-			item.SignalClassification = "unclassified_bit"
-			item.ClassificationReason = "An individual bit was analysed, but the baseline and training evidence does not yet establish a repeatable binary pattern."
-		} else {
-			item.SignalClassification = "variable_field"
-			item.ClassificationReason = "The field varies; its encoding and physical meaning require further comparison."
-		}
+		item.SignalClassification, item.ClassificationReason = classifySignalBehaviour(
+			item.BitLength, len(b.baseline), len(b.training), len(b.sessions), len(b.phases),
+		)
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"observations": result,
 		"note": "Context observations are descriptive evidence, not vehicle-function identification. Baseline traffic is retained and never filtered. Supporting sessions count distinct completed training sessions.",
 	})
+}
+
+func classifySignalBehaviour(bitLength, baselineValues, trainingValues, sessions, phases int) (string, string) {
+	if bitLength != 1 {
+		return "variable_field", "The field varies; its encoding and physical meaning require further comparison."
+	}
+	if baselineValues == 1 && trainingValues == 2 {
+		if sessions >= 2 && phases >= 2 {
+			return "repeatable_binary_behaviour", "Both binary states recur across multiple completed training sessions and phases, with a single stable matching-baseline state."
+		}
+		return "binary_behaviour_candidate", "This individual bit is stable in the matching baseline state and both binary states occur during controlled training."
+	}
+	return "unclassified_bit", "An individual bit was analysed, but the matching baseline and training evidence does not yet establish a repeatable binary pattern."
 }
