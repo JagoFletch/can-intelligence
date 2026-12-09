@@ -6,6 +6,8 @@ import (
 	"math"
 )
 
+const minimumMomentaryPulseSamples = 20
+
 type momentaryPulseKey struct {
 	CandidateID int64
 	Protocol string
@@ -28,7 +30,7 @@ func stableSignalAt(item signalContextObservation, value uint64) bool {
 	var counts map[string]int
 	if json.Unmarshal(item.ValueCounts, &counts) != nil { return false }
 	values := parseValueCounts(counts)
-	return item.SampleCount >= minimumSignalSamples &&
+	return item.SampleCount >= minimumMomentaryPulseSamples &&
 		len(values) == 1 && values[value] > 0 &&
 		item.FirstValue == value && item.LastValue == value &&
 		item.TransitionCount == 0 &&
