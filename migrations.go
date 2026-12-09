@@ -87,7 +87,14 @@ func applyMigrations(db *sql.DB) error {
 		version = 11
 	}
 
-	if version > 11 {
+	if version < 12 {
+		if err := migrateToV12(db); err != nil {
+			return fmt.Errorf("migration to version 12 failed: %w", err)
+		}
+		version = 12
+	}
+
+	if version > 12 {
 		return fmt.Errorf("database schema version %d is newer than this application supports", version)
 	}
 
