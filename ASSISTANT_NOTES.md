@@ -221,3 +221,13 @@ This file records operational rules and project-specific reminders for future as
 - Conflicting state mappings and baseline activity take precedence over positive test evidence. Non-repeatable relationships do not create group-derived behaviour roles.
 - The API returns the derived list as `vehicle_behaviour`. It is computed from existing observations and does not alter raw frames, stored confidence, schema version or analysis-engine version.
 - This is source-only work on `feature/unified-capture-controller`; it is not deployed to the Pi. No CAN capture, guided training or transmission has been started.
+
+
+## Live signal validation and user-confirmed interpretation locks
+
+- The validation API exposes candidates from the latest completed analysis and decodes new retained CAN frames using the existing signal decoder. It is receive-only and never starts capture or transmits CAN.
+- Live updates are incremental by stored frame ID. The first response seeds the display from the latest 200 frames; later requests return only newer frames, avoiding repeated full-history scans.
+- Candidate metadata includes the observed numeric range and field location. Binary indicators are restricted to one-bit candidates, position bars require an explicit increasing numeric range, and multi-state displays require multi-bit candidates.
+- User confirmation is stored as a new versioned row in the existing `interpretations` history, with the prior row referenced by `supersedes_id`. Unlocking creates a later history record rather than deleting the previous confirmation.
+- The API rejects confirmation unless the candidate belongs to the latest completed analysis. The explicit confirmation flag and display configuration are stored with the record. A lock represents a user-approved interpretation, not an immutable CAN signal or a guarantee against future contradictory evidence.
+- Source-only implementation on `feature/unified-capture-controller`; not deployed to the Pi. No physical capture, guided training or transmission has been started.
