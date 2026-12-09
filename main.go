@@ -1071,7 +1071,7 @@ body.training-open { overflow:hidden; }
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Estimated cycle</th>
             </tr></thead>
             <tbody id="signal-context-rows">
-              <tr><td colspan="11" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build baseline context.</td></tr>
+              <tr><td colspan="13" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build baseline context.</td></tr>
             </tbody>
           </table>
         </div>
