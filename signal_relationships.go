@@ -26,6 +26,8 @@ type signalRelationship struct {
 	BitLengthA int `json:"bit_length_a"`
 	BitLengthB int `json:"bit_length_b"`
 	Relationship string `json:"relationship"`
+	EvidenceStatus string `json:"evidence_status"`
+	ObservedSessions int `json:"observed_sessions"`
 	SupportingSessions int `json:"supporting_sessions"`
 	MatchedTransitions int `json:"matched_transitions"`
 	MeanLagSeconds float64 `json:"mean_lag_seconds"`
@@ -163,29 +165,25 @@ func assessSignalRelationships(observations []signalContextObservation) []signal
 
 	result:=make([]signalRelationship,0)
 	for _,sessions:=range byPairSession {
-		type sessionResult struct { kind string; matches []relationshipMatch }
-		consistent:=make(map[string][]relationshipMatch)
-		for _,evidence:=range sessions {
-			kind,matches,ok:=dominantRelationship(evidence.matches)
-			if ok { consistent[kind]=append(consistent[kind],matches...) }
-		}
-		winner,winnerCount:="",0
-		for kind,matches:=range consistent {
-			sessionCount:=0
-			for _,evidence:=range sessions {
-				if candidate,_,ok:=dominantRelationship(evidence.matches);ok&&candidate==kind {sessionCount++}
-			}
-			if sessionCount>winnerCount {winner,winnerCount=kind,sessionCount}
-			_ = matches
-		}
-		if winner=="" {continue}
-		var metadataA,metadataB signalContextObservation
-		var selected []relationshipMatch
-		for _,evidence:=range sessions {
-			metadataA,metadataB=evidence.metadataA,evidence.metadataB
-			kind,matches,ok:=dominantRelationship(evidence.matches)
-			if ok&&kind==winner {selected=append(selected,matches...)}
-		}
+        sessionKinds:=make(map[int64]string)
+        winner,winnerCount:="",0
+        for sessionID,evidence:=range sessions {
+            kind,_,ok:=dominantRelationship(evidence.matches)
+            if !ok {continue}
+            sessionKinds[sessionID]=kind
+            count:=0
+            for _,candidate:=range sessionKinds {if candidate==kind {count++}}
+            if count>winnerCount {winner,winnerCount=kind,count}
+        }
+        if winner=="" {continue}
+        var metadataA,metadataB signalContextObservation
+        var selected []relationshipMatch
+        for sessionID,evidence:=range sessions {
+            metadataA,metadataB=evidence.metadataA,evidence.metadataB
+            kind,matches,ok:=dominantRelationship(evidence.matches)
+            if ok&&kind==winner {selected=append(selected,matches...)}
+            _=sessionID
+        }
 		if winnerCount<1 {continue}
 		var total float64
 		for _,match:=range selected {total+=match.lag}
@@ -196,17 +194,24 @@ func assessSignalRelationships(observations []signalContextObservation) []signal
 		stddev:=0.0
 		if len(selected)>0 {stddev=math.Sqrt(squared/float64(len(selected)))}
 		relation:=winner
-		reason:="Transitions show the same temporal association in one independent completed session. This is a candidate relationship, not proof of causation."
-		if winnerCount>=2 {
-			reason="The same transition relationship recurred in independent completed sessions. Temporal association does not establish causation or identify the transmitting module."
-		}
+        observedSessions:=len(sessionKinds)
+        evidenceStatus:="candidate"
+        reason:="Transitions show the same temporal association in one independent completed session. This is a candidate relationship, not proof of causation."
+        if winnerCount>=2 && float64(winnerCount)/float64(observedSessions)>=0.8 {
+            evidenceStatus="repeatable"
+            reason="The same transition relationship recurred in independent completed sessions with no material contradictory pattern. Temporal association does not establish causation or identify the transmitting module."
+        } else if winnerCount<observedSessions {
+            evidenceStatus="inconsistent"
+            reason="Different independent sessions show conflicting transition directions or timing patterns. The relationship is not considered repeatable."
+        }
 		result=append(result,signalRelationship{
 			CandidateAID:metadataA.CandidateID,CandidateBID:metadataB.CandidateID,
 			CANIDA:metadataA.CANID,CANIDB:metadataB.CANID,FormatA:metadataA.Format,FormatB:metadataB.Format,
 			MessageAID:metadataA.MessageID,MessageBID:metadataB.MessageID,
 			StartBitA:metadataA.StartBit,StartBitB:metadataB.StartBit,
 			BitLengthA:metadataA.BitLength,BitLengthB:metadataB.BitLength,
-			Relationship:relation,SupportingSessions:winnerCount,MatchedTransitions:len(selected),
+			Relationship:relation,EvidenceStatus:evidenceStatus,ObservedSessions:observedSessions,
+            SupportingSessions:winnerCount,MatchedTransitions:len(selected),
 			MeanLagSeconds:mean,StdDevLagSeconds:stddev,Reason:reason,
 		})
 	}
