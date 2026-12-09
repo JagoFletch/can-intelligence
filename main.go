@@ -1735,7 +1735,6 @@ function toggleCapturePause() {
 /* Database and discovery screens */
 
 let discoveredMessages = [];
-let signalCandidateRecords = [];
 let signalCandidateTotal = 0;
 
 function formatDatabaseTime(value) {
@@ -1868,7 +1867,6 @@ async function refreshSignalAnalysis() {
       responses.map(response => response.json())
     );
     const candidates = candidateData.candidates || [];
-    signalCandidateRecords = candidates;
     signalCandidateTotal = Number(status.candidate_count || 0);
     const running = status.status === 'running';
     $('analysis-start-button').disabled = running;
