@@ -32,11 +32,16 @@ type signalContextStats struct {
 	previous uint64
 	hasPrevious bool
 	changes int64
+	firstValue uint64
+	lastValue uint64
+	leadingRun int64
+	trailingRun int64
+	leadingRunOpen bool
 	counts map[uint64]int
 }
 
 func newSignalContextStats() *signalContextStats {
-	return &signalContextStats{counts: make(map[uint64]int)}
+	return &signalContextStats{counts: make(map[uint64]int), leadingRunOpen: true}
 }
 
 func signalValue(data []byte, candidate signalCandidate) (uint64, bool) {
@@ -70,14 +75,35 @@ func signalValue(data []byte, candidate signalCandidate) (uint64, bool) {
 
 func (s *signalContextStats) add(value uint64) {
 	s.samples++
-	if !s.hasValue || value < s.minimum { s.minimum = value }
-	if !s.hasValue || value > s.maximum { s.maximum = value }
-	s.hasValue = true
+	if !s.hasValue {
+		s.minimum, s.maximum = value, value
+		s.firstValue = value
+		s.leadingRun = 1
+		s.trailingRun = 1
+		s.hasValue = true
+	} else {
+		if value < s.minimum { s.minimum = value }
+		if value > s.maximum { s.maximum = value }
+		if s.leadingRunOpen {
+			if value == s.firstValue { s.leadingRun++ } else { s.leadingRunOpen = false }
+		}
+		if s.hasPrevious && s.previous == value { s.trailingRun++ } else { s.trailingRun = 1 }
+	}
 	if s.hasPrevious && s.previous != value { s.changes++ }
-	s.previous, s.hasPrevious = value, true
+	s.previous, s.lastValue, s.hasPrevious = value, value, true
 	if _, exists := s.counts[value]; exists || len(s.counts) < maximumUniqueValues {
 		s.counts[value]++
 	}
+}
+
+func (s *signalContextStats) leadingRunFraction() float64 {
+	if s.samples == 0 { return 0 }
+	return float64(s.leadingRun) / float64(s.samples)
+}
+
+func (s *signalContextStats) trailingRunFraction() float64 {
+	if s.samples == 0 { return 0 }
+	return float64(s.trailingRun) / float64(s.samples)
 }
 
 func (s *signalContextStats) changeRate() float64 {
@@ -217,12 +243,14 @@ func saveSignalContextObservations(tx *sql.Tx, reader *sql.DB, runID, messageID 
 					run_id, candidate_id, message_id, context_type,
 					source_phase_id, training_session_id, phase_key, reference_state,
 					sample_count, unique_values, minimum_value, maximum_value,
-					change_rate, value_counts_json, created_at
-				) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+					change_rate, value_counts_json, transition_count, first_value,
+				last_value, leading_run_fraction, trailing_run_fraction, created_at
+			) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 			`, runID, candidates[i].id, messageID, phase.contextType,
 				phase.sourcePhaseID, phase.sessionID, phase.phaseKey, phase.referenceState,
 				stat.samples, len(stat.counts), stat.minimum, stat.maximum,
-				stat.changeRate(), string(encoded), createdAt)
+				stat.changeRate(), string(encoded), stat.changes, stat.firstValue,
+				stat.lastValue, stat.leadingRunFraction(), stat.trailingRunFraction(), createdAt)
 			if err != nil { return fmt.Errorf("save signal context observation: %w", err) }
 		}
 	}
@@ -250,6 +278,11 @@ type signalContextObservation struct {
 	Minimum uint64 `json:"minimum"`
 	Maximum uint64 `json:"maximum"`
 	ChangeRate float64 `json:"change_rate"`
+	TransitionCount int64 `json:"transition_count"`
+	FirstValue uint64 `json:"first_value"`
+	LastValue uint64 `json:"last_value"`
+	LeadingRunFraction float64 `json:"leading_run_fraction"`
+	TrailingRunFraction float64 `json:"trailing_run_fraction"`
 	ValueCounts json.RawMessage `json:"value_counts"`
 	SupportingSessions int64 `json:"supporting_sessions"`
 	SignalClassification string `json:"signal_classification"`
@@ -273,7 +306,9 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		       sc.start_bit, sc.bit_length, sc.byte_order,
 		       o.context_type, o.training_session_id, o.phase_key, o.reference_state,
 		       o.sample_count, o.unique_values, o.minimum_value, o.maximum_value,
-		       o.change_rate, o.value_counts_json,
+	       o.change_rate, o.value_counts_json,
+		       o.transition_count, o.first_value, o.last_value,
+		       o.leading_run_fraction, o.trailing_run_fraction,
 		       (SELECT COUNT(DISTINCT other.training_session_id)
 		        FROM signal_context_observations other
 		        WHERE other.run_id = o.run_id AND other.candidate_id = o.candidate_id
@@ -300,7 +335,9 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			&item.StartBit, &item.BitLength, &item.ByteOrder, &item.ContextType,
 			&item.TrainingSessionID, &item.PhaseKey, &item.ReferenceState,
 			&item.SampleCount, &item.UniqueValues, &item.Minimum, &item.Maximum,
-			&item.ChangeRate, &valueCountsJSON, &item.SupportingSessions); err != nil {
+			&item.ChangeRate, &valueCountsJSON, &item.TransitionCount,
+			&item.FirstValue, &item.LastValue, &item.LeadingRunFraction,
+			&item.TrailingRunFraction, &item.SupportingSessions); err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read signal context row: " + err.Error()})
 			return
 		}
