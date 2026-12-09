@@ -111,3 +111,11 @@ This file records operational rules and project-specific reminders for future as
 - The function evidence detail table exposes transition count, first-to-last value, leading/trailing stability, supporting sessions, changed sessions and evidence score.
 - Context rows from earlier analysis runs receive neutral temporal defaults during migration. Rerun signal analysis after deployment to populate ordered measurements from retained frames.
 - Analysis remains automatic after completed guided training and manually stopped managed capture sessions. No CAN capture, training or transmission is initiated by analysis.
+
+
+## Automatic analysis engine refresh (schema version 10)
+
+- Schema v10 adds `signal_analysis_runs.engine_version`. Historical runs default to engine version 1; new runs use `currentSignalAnalysisEngineVersion = 2`.
+- At startup, after resuming any interrupted run, the analysis manager checks whether a saved vehicle baseline exists and whether the latest derived run is older than the current engine. If so, it starts one automatic rebuild from retained CAN frames.
+- The rebuild is one-time: the new run records engine version 2, so subsequent restarts do not repeat it. No capture or training is started.
+- Future analytical upgrades should increment the engine version when a full reanalysis of retained evidence is required.
