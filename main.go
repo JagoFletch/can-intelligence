@@ -1086,6 +1086,21 @@ body.training-open { overflow:hidden; }
 
     </details>
 
+<details class="discovery-details"><summary>Discovered signal groups</summary>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Signals repeatedly involved in the same controlled event</strong>
+        <span class="metric-note" id="signal-group-count">Awaiting analysis</span>
+      </div>
+      <div class="panel-body">
+        <p class="metric-note">Groups require at least three signals connected by repeatable relationships, with every link supported by at least two of the same independent sessions in the same test phase. These are event-related clusters, not confirmed vehicle functions.</p>
+        <div id="signal-group-list">
+          <p class="metric-note">Run signal analysis to discover event-related signal groups.</p>
+        </div>
+      </div>
+    </div>
+</details>
+
 <details class="discovery-details"><summary>Cross-signal relationships</summary>
     <div class="panel">
       <div class="panel-head">
@@ -2162,6 +2177,47 @@ function showFunctionEvidence(group) {
 
 $('vehicle-function-evidence-close')?.addEventListener('click', () => { $('vehicle-function-evidence').hidden = true; });
 
+function renderSignalGroups(groups) {
+  const container = $('signal-group-list');
+  if (!container) return;
+  container.replaceChildren();
+  if (!groups.length) {
+    const empty = document.createElement('p');
+    empty.className = 'metric-note';
+    empty.textContent = 'No event-related signal groups have met the repeatability and shared-session requirements yet.';
+    container.appendChild(empty);
+    setText('signal-group-count', 'No groups established');
+    return;
+  }
+  for (const group of groups) {
+    const article = document.createElement('article');
+    article.style.cssText = 'border:1px solid var(--line);border-radius:10px;padding:12px;margin:10px 0';
+    const heading = document.createElement('strong');
+    heading.textContent = 'Event group · ' + group.members.length + ' signals';
+    article.appendChild(heading);
+    const phase = document.createElement('p');
+    phase.className = 'metric-note';
+    phase.textContent = 'Test phase: ' + String(group.phase_key || '').replace(/_observed_repeat_\d+$/, '').replace(/_/g, ' ');
+    article.appendChild(phase);
+    const members = document.createElement('p');
+    members.textContent = group.members.map(member =>
+      member.can_id + ' · bit ' + member.start_bit + ' (' + member.bit_length + '-bit)'
+    ).join('  |  ');
+    article.appendChild(members);
+    const evidence = document.createElement('p');
+    evidence.className = 'metric-note';
+    evidence.textContent = group.relationship_count + ' repeatable links · ' +
+      group.supporting_sessions + ' shared independent sessions';
+    article.appendChild(evidence);
+    const reason = document.createElement('p');
+    reason.className = 'metric-note';
+    reason.textContent = group.reason || 'Event-related association only.';
+    article.appendChild(reason);
+    container.appendChild(article);
+  }
+  setText('signal-group-count', groups.length.toLocaleString() + ' event group(s)');
+}
+
 function renderSignalRelationships(relationships) {
   const body = $('signal-relationship-rows');
   if (!body) return;
@@ -2205,7 +2261,9 @@ async function refreshSignalContext() {
     if (!response.ok) throw new Error(data.error || 'Signal context API failed');
     const observations = data.observations || [];
     const relationships = data.relationships || [];
+    const groups = data.groups || [];
     renderVehicleFunctionCards(observations);
+    renderSignalGroups(groups);
     renderSignalRelationships(relationships);
     body.replaceChildren();
     if (observations.length === 0) {
