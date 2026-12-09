@@ -3,6 +3,7 @@ package main
 import (
 	"encoding/json"
 	"testing"
+	"time"
 )
 
 func TestSignalValueExtractsSupportedFieldOrders(t *testing.T) {
@@ -86,5 +87,33 @@ func TestSignalContextStatsTracksOrderedTransitionsAndStableEdges(t *testing.T) 
 	}
 	if stats.leadingRunFraction() != 0.4 || stats.trailingRunFraction() != 0.6 {
 		t.Fatalf("unexpected stable edge fractions: leading=%v trailing=%v", stats.leadingRunFraction(), stats.trailingRunFraction())
+	}
+}
+
+
+func TestSignalContextStatsStoresTimestampedTransitions(t *testing.T) {
+	stats:=newSignalContextStats()
+	base:=time.Date(2026,12,9,10,0,0,0,time.UTC)
+	for index,value:=range []uint64{0,0,1,1,0} {
+		stats.addTimed(value,base.Add(time.Duration(index)*100*time.Millisecond))
+	}
+	if len(stats.transitionEvents)!=2 || stats.transitionEventsTruncated {
+		t.Fatalf("unexpected transition history: %+v truncated=%v",stats.transitionEvents,stats.transitionEventsTruncated)
+	}
+	if stats.transitionEvents[0].From!=0 || stats.transitionEvents[0].To!=1 ||
+		stats.transitionEvents[1].From!=1 || stats.transitionEvents[1].To!=0 {
+		t.Fatalf("unexpected transition sequence: %+v",stats.transitionEvents)
+	}
+	if !stats.timingValid {t.Fatal("monotonic timestamps should remain valid")}
+}
+
+func TestSignalContextStatsInvalidatesTransitionHistoryOnBadTimestamps(t *testing.T) {
+	stats:=newSignalContextStats()
+	base:=time.Date(2026,12,9,10,0,0,0,time.UTC)
+	stats.addTimed(0,base)
+	stats.addTimed(1,base.Add(time.Second))
+	stats.addTimed(0,base)
+	if stats.timingValid || !stats.transitionEventsTruncated || len(stats.transitionEvents)!=0 {
+		t.Fatalf("invalid timestamp sequence should discard timing history: %+v",stats)
 	}
 }
