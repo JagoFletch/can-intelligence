@@ -40,7 +40,16 @@ func newSignalContextStats() *signalContextStats {
 }
 
 func signalValue(data []byte, candidate signalCandidate) (uint64, bool) {
-	if candidate.StartBit < 0 || candidate.StartBit%8 != 0 {
+	if candidate.StartBit < 0 || candidate.BitLength < 1 || candidate.BitLength > 64 {
+		return 0, false
+	}
+	if candidate.BitLength == 1 && candidate.ByteOrder == "little_endian" {
+		if candidate.StartBit >= len(data)*8 {
+			return 0, false
+		}
+		return uint64((data[candidate.StartBit/8] >> uint(candidate.StartBit%8)) & 1), true
+	}
+	if candidate.StartBit%8 != 0 {
 		return 0, false
 	}
 	position := candidate.StartBit / 8
