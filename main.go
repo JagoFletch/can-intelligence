@@ -1067,6 +1067,8 @@ body.training-open { overflow:hidden; }
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Test values</th>
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">New / shared</th>
               <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Supporting sessions</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Periodic behaviour</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Estimated cycle</th>
             </tr></thead>
             <tbody id="signal-context-rows">
               <tr><td colspan="11" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build baseline context.</td></tr>
@@ -1956,7 +1958,7 @@ function renderVehicleFunctionCards(observations) {
     const definition = definitions.find(([prefix]) => phaseKey === prefix || phaseKey.startsWith(prefix + '_'));
     if (!definition) continue;
     const key = definition[0];
-    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), controlCycles:new Set(), repeatableCycles:new Set(), sessions:new Set(), observations:0, items:[]});
+    if (!groups.has(key)) groups.set(key, {definition, candidates:new Set(), binary:new Set(), repeatableBinary:new Set(), controlCycles:new Set(), repeatableCycles:new Set(), periodicToggles:new Set(), repeatablePeriodicToggles:new Set(), sessions:new Set(), observations:0, items:[]});
     const group = groups.get(key);
     group.items.push(item);
     group.candidates.add(String(item.candidate_id));
@@ -1964,6 +1966,8 @@ function renderVehicleFunctionCards(observations) {
     if (item.signal_classification === 'repeatable_binary_behaviour') group.repeatableBinary.add(String(item.candidate_id));
     if (item.control_sequence_classification === 'control_cycle_candidate' || item.control_sequence_classification === 'repeatable_control_cycle') group.controlCycles.add(String(item.candidate_id));
     if (item.control_sequence_classification === 'repeatable_control_cycle') group.repeatableCycles.add(String(item.candidate_id));
+    if (item.periodic_classification === 'periodic_toggle_candidate' || item.periodic_classification === 'repeatable_periodic_toggle') group.periodicToggles.add(String(item.candidate_id));
+    if (item.periodic_classification === 'repeatable_periodic_toggle') group.repeatablePeriodicToggles.add(String(item.candidate_id));
     if (item.training_session_id) group.sessions.add(String(item.training_session_id));
     group.observations++;
   }
@@ -1991,7 +1995,9 @@ function renderVehicleFunctionCards(observations) {
       group.binary.size.toLocaleString() + ' binary state-change candidate(s), including ' +
       group.repeatableBinary.size.toLocaleString() + ' repeated across sessions; ' +
       group.controlCycles.size.toLocaleString() + ' show a complete two-cycle press/hold/return pattern, including ' +
-      group.repeatableCycles.size.toLocaleString() + ' reproduced across independent sessions.';
+      group.repeatableCycles.size.toLocaleString() + ' reproduced across independent sessions; ' +
+      group.periodicToggles.size.toLocaleString() + ' show periodic binary toggling, including ' +
+      group.repeatablePeriodicToggles.size.toLocaleString() + ' reproduced across independent sessions.';
     const status = document.createElement('span');
     status.className = 'function-status';
     status.textContent = group.sessions.size > 1 ? 'Repeated candidate evidence' : 'Candidate evidence';
@@ -2039,7 +2045,7 @@ function showFunctionEvidence(group) {
   const table = document.createElement('table');
   table.style.cssText = 'width:100%;border-collapse:collapse;text-align:left;white-space:nowrap';
   const header = document.createElement('tr');
-  ['CAN ID','Signal location','Classification','Control sequence','Sequence score','Sequence reason','Observed values','Training phase','Samples','Transitions','First → last','Stable start','Stable end','Supporting sessions','Sequence sessions','Sequence confirmed','Changed sessions','Evidence score','Reason'].forEach(label => {
+  ['CAN ID','Signal location','Classification','Control sequence','Sequence score','Sequence reason','Periodicity','Estimated cycle','Toggle interval CV','Periodic sessions','Observed values','Training phase','Samples','Transitions','First → last','Stable start','Stable end','Supporting sessions','Sequence sessions','Sequence confirmed','Changed sessions','Evidence score','Reason'].forEach(label => {
     const th = document.createElement('th');
     th.textContent = label;
     th.style.cssText = 'padding:9px 7px;border-bottom:1px solid var(--line)';
@@ -2069,6 +2075,10 @@ function showFunctionEvidence(group) {
         item.control_sequence_classification || '—',
         Number(item.control_sequence_score || 0).toFixed(0) + '/100',
         item.control_sequence_reason || '—',
+        item.periodic_classification || '—',
+        Number(item.estimated_cycle_seconds || 0) > 0 ? Number(item.estimated_cycle_seconds).toFixed(2) + ' s' : '—',
+        item.timing_valid ? Number(item.transition_interval_cv || 0).toFixed(3) : '—',
+        Number(item.periodic_supporting_sessions || 0).toLocaleString(),
         values,
         item.phase_key,
         Number(item.sample_count || 0).toLocaleString(),
@@ -2115,7 +2125,7 @@ async function refreshSignalContext() {
     renderVehicleFunctionCards(observations);
     body.replaceChildren();
     if (observations.length === 0) {
-      showDatabaseTableMessage('signal-context-rows', 11,
+      showDatabaseTableMessage('signal-context-rows', 13,
         'No contextual observations yet. Run signal analysis after the baseline has been saved.');
       setText('signal-context-count', 'No context observations');
       return;
@@ -2139,12 +2149,16 @@ async function refreshSignalContext() {
       addDatabaseCell(row, item.context_type === 'training'
         ? Number(item.supporting_sessions || 0).toLocaleString()
         : '—');
+      addDatabaseCell(row, item.periodic_classification || '—');
+      addDatabaseCell(row, Number(item.estimated_cycle_seconds || 0) > 0
+        ? Number(item.estimated_cycle_seconds).toFixed(2) + ' s'
+        : '—');
       body.appendChild(row);
     }
     setText('signal-context-count',
       observations.length.toLocaleString() + ' contextual observations');
   } catch (error) {
-    showDatabaseTableMessage('signal-context-rows', 10,
+    showDatabaseTableMessage('signal-context-rows', 13,
       'Signal context unavailable: ' + error.message);
     setText('signal-context-count', 'Unavailable');
   }
