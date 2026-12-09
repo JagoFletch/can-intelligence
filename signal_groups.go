@@ -12,6 +12,10 @@ type signalGroupMember struct {
 	Format string `json:"format"`
 	StartBit int `json:"start_bit"`
 	BitLength int `json:"bit_length"`
+	TemporalRole string `json:"temporal_role"`
+	EarlierLinks int `json:"earlier_links"`
+	LaterLinks int `json:"later_links"`
+	SynchronousLinks int `json:"synchronous_links"`
 }
 
 type signalGroup struct {
@@ -105,12 +109,42 @@ func discoverSignalGroups(relationships []signalRelationship) []signalGroup {
 			groupMembers:=make([]signalGroupMember,0,len(memberIDs))
 			canSet:=make(map[string]struct{})
 			idParts:=make([]string,0,len(memberIDs))
-			for _,id:=range memberIDs {
-				member:=members[id]
-				groupMembers=append(groupMembers,member)
-				canSet[member.CANID]=struct{}{}
-				idParts=append(idParts,fmt.Sprint(id))
-			}
+            roles:=make(map[int64]*signalGroupMember)
+            for _,id:=range memberIDs {
+                member:=members[id]
+                copy:=member
+                roles[id]=&copy
+                canSet[member.CANID]=struct{}{}
+                idParts=append(idParts,fmt.Sprint(id))
+            }
+            for _,edge:=range componentEdges {
+                a,b:=roles[edge.CandidateAID],roles[edge.CandidateBID]
+                switch edge.Relationship {
+                case "a_precedes_b":
+                    a.EarlierLinks++
+                    b.LaterLinks++
+                case "b_precedes_a":
+                    b.EarlierLinks++
+                    a.LaterLinks++
+                case "synchronous":
+                    a.SynchronousLinks++
+                    b.SynchronousLinks++
+                }
+            }
+            for _,id:=range memberIDs {
+                member:=*roles[id]
+                switch {
+                case member.EarlierLinks>0 && member.LaterLinks==0 && member.SynchronousLinks==0:
+                    member.TemporalRole="Earlier-changing signal"
+                case member.LaterLinks>0 && member.EarlierLinks==0 && member.SynchronousLinks==0:
+                    member.TemporalRole="Later-changing signal"
+                case member.SynchronousLinks>0 && member.EarlierLinks==0 && member.LaterLinks==0:
+                    member.TemporalRole="Near-synchronous participant"
+                default:
+                    member.TemporalRole="Mixed timing"
+                }
+                groupMembers=append(groupMembers,member)
+            }
 			canIDs:=make([]string,0,len(canSet))
 			for id:=range canSet { canIDs=append(canIDs,id) }
 			sort.Strings(canIDs)
