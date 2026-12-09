@@ -1086,6 +1086,34 @@ body.training-open { overflow:hidden; }
 
     </details>
 
+<details class="discovery-details"><summary>Interpreted signal states</summary>
+    <div class="panel">
+      <div class="panel-head">
+        <strong>Repeatable numeric state transitions found during controlled exercises</strong>
+        <span class="metric-note" id="signal-state-interpretation-count">Awaiting analysis</span>
+      </div>
+      <div class="panel-body">
+        <p class="metric-note">A mapping is promoted only when both action/return repetitions show stable states and the same numeric transition is reproduced in at least two independent sessions. Values are associated with the guided exercise, not assigned an assumed physical meaning.</p>
+        <div style="overflow-x:auto">
+          <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
+            <thead><tr>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Signal</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Controlled exercise</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Assessment</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Baseline state</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Action-associated state</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Independent sessions</th>
+              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Interpretation</th>
+            </tr></thead>
+            <tbody id="signal-state-interpretation-rows">
+              <tr><td colspan="7" style="padding:18px 8px;color:var(--muted)">Run signal analysis to interpret repeated state transitions.</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+</details>
+
 <details class="discovery-details"><summary>Event attribution and specificity</summary>
     <div class="panel">
       <div class="panel-head">
@@ -2291,6 +2319,40 @@ function renderSignalRelationships(relationships) {
     relationships.length.toLocaleString() + ' candidate relationship(s)');
 }
 
+function renderSignalStateInterpretations(interpretations) {
+  const body = $('signal-state-interpretation-rows');
+  if (!body) return;
+  body.replaceChildren();
+  if (!interpretations.length) {
+    showDatabaseTableMessage('signal-state-interpretation-rows', 7,
+      'No complete repeated state transitions found yet. More completed controlled sessions may be needed.');
+    setText('signal-state-interpretation-count', 'No repeatable state mappings');
+    return;
+  }
+  const labels = {
+    repeatable_state_mapping: 'Repeatable state mapping',
+    state_mapping_candidate: 'Single-session candidate',
+    inconsistent_state_mapping: 'Conflicting mappings'
+  };
+  for (const item of interpretations) {
+    const row = document.createElement('tr');
+    addDatabaseCell(row, item.can_id + ' · ' +
+      (Number(item.bit_length) === 1 ? 'bit ' + item.start_bit :
+        'bit ' + item.start_bit + ' · ' + item.bit_length + '-bit'));
+    addDatabaseCell(row, item.protocol);
+    addDatabaseCell(row, labels[item.classification] || item.classification);
+    addDatabaseCell(row, String(item.baseline_value));
+    addDatabaseCell(row, String(item.action_value));
+    addDatabaseCell(row, Number(item.supporting_sessions || 0) + '/' +
+      Number(item.observed_complete_sessions || 0) +
+      (Number(item.conflicting_sessions || 0) ? ' · ' + item.conflicting_sessions + ' conflicting' : ''));
+    addDatabaseCell(row, item.reason || 'State transition evidence');
+    body.appendChild(row);
+  }
+  setText('signal-state-interpretation-count',
+    interpretations.length.toLocaleString() + ' state mapping(s)');
+}
+
 function renderSignalEventAttributions(attributions) {
   const body = $('signal-event-attribution-rows');
   if (!body) return;
@@ -2343,6 +2405,8 @@ async function refreshSignalContext() {
     const relationships = data.relationships || [];
     const groups = data.groups || [];
     const attributions = data.event_attributions || [];
+    const stateInterpretations = data.state_interpretations || [];
+    renderSignalStateInterpretations(stateInterpretations);
     renderSignalEventAttributions(attributions);
     renderVehicleFunctionCards(observations, attributions);
     renderSignalGroups(groups);
