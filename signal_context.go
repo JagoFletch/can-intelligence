@@ -437,6 +437,16 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
 		return
 	}
+	var latestRunID int64
+	if err := a.db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM signal_analysis_runs`).Scan(&latestRunID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot identify latest signal analysis: " + err.Error()})
+		return
+	}
+	a.relationshipMu.Lock()
+	cacheHit := a.relationshipCacheValid && a.relationshipCacheRunID == latestRunID
+	cachedRelationships := append([]signalRelationship(nil), a.relationshipCache...)
+	a.relationshipMu.Unlock()
+
 	rows, err := a.db.Query(`
 		SELECT o.candidate_id, o.message_id, m.can_id, m.is_extended,
 		       ts.protocol, sc.start_bit, sc.bit_length, sc.byte_order,
@@ -448,7 +458,9 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		       o.transition_interval_count, o.mean_transition_interval_seconds,
 		       o.stddev_transition_interval_seconds, o.transition_interval_cv,
 		       o.minimum_transition_interval_seconds, o.maximum_transition_interval_seconds,
-		       o.timing_valid, o.transition_events_json, o.transition_events_truncated,
+		       o.timing_valid,
+		       CASE WHEN ? = 1 THEN '[]' ELSE o.transition_events_json END,
+		       CASE WHEN ? = 1 THEN 1 ELSE o.transition_events_truncated END,
 		       (SELECT COUNT(DISTINCT other.training_session_id)
 		        FROM signal_context_observations other
 		        WHERE other.run_id = o.run_id AND other.candidate_id = o.candidate_id
@@ -458,9 +470,9 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 		JOIN signal_candidates sc ON sc.id = o.candidate_id
 		JOIN can_messages m ON m.id = o.message_id
 		JOIN training_sessions ts ON ts.id = o.training_session_id
-		WHERE o.run_id = (SELECT MAX(id) FROM signal_analysis_runs)
+		WHERE o.run_id = ?
 		ORDER BY o.message_id, o.candidate_id, o.context_type, o.training_session_id, o.source_phase_id
-	`)
+	`, boolToInt(cacheHit), boolToInt(cacheHit), latestRunID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read signal context: " + err.Error()})
 		return
@@ -608,7 +620,15 @@ func (a *App) handleSignalContext(w http.ResponseWriter, r *http.Request) {
 			item.StateEncodingStateMap = assessment.StateMap
 		}
 	}
-	relationships := assessSignalRelationships(result)
+	relationships := cachedRelationships
+	if !cacheHit {
+		relationships = assessSignalRelationships(result)
+		a.relationshipMu.Lock()
+		a.relationshipCacheRunID = latestRunID
+		a.relationshipCacheValid = true
+		a.relationshipCache = append([]signalRelationship(nil), relationships...)
+		a.relationshipMu.Unlock()
+	}
 	writeJSON(w, http.StatusOK, map[string]any{
 		"observations": result,
 		"relationships": relationships,
