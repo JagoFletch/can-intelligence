@@ -88,9 +88,9 @@ func (a *App) handleSignalActivityHidden(w http.ResponseWriter, r *http.Request)
 		r.Body = http.MaxBytesReader(w, r.Body, 4096)
 		var request struct {
 			CandidateID int64 `json:"candidate_id"`
-			Hidden      bool  `json:"hidden"`
+			Hidden      *bool `json:"hidden"`
 		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.CandidateID <= 0 {
+		if err := json.NewDecoder(r.Body).Decode(&request); err != nil || request.CandidateID <= 0 || request.Hidden == nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "A valid candidate_id and hidden value are required"})
 			return
 		}
@@ -117,7 +117,7 @@ func (a *App) handleSignalActivityHidden(w http.ResponseWriter, r *http.Request)
 			return
 		}
 		item.Extended = extended != 0
-		if request.Hidden {
+		if *request.Hidden {
 			_, err = a.db.Exec(`INSERT INTO signal_activity_hidden
 				(network_id, can_id, is_extended, start_bit, bit_length, byte_order, hidden_at)
 				VALUES (?, ?, ?, ?, ?, ?, ?)
@@ -135,7 +135,7 @@ func (a *App) handleSignalActivityHidden(w http.ResponseWriter, r *http.Request)
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot update signal activity exclusion: " + err.Error()})
 			return
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "hidden": request.Hidden})
+		writeJSON(w, http.StatusOK, map[string]any{"ok": true, "hidden": *request.Hidden})
 	default:
 		w.Header().Set("Allow", "GET, POST")
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET or POST required"})
