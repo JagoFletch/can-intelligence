@@ -30,6 +30,9 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 				status := a.capture.getStatus()
 				_ = a.interruptTrainingForCapture(status.CaptureID, "The selected network mode became unavailable.")
 				_ = a.capture.stopAndWait()
+				if status.Interface == "can0" {
+					_, _ = canCommand("link", "set", "can0", "down")
+				}
 			}
 		} else {
 			status := a.capture.getStatus()
@@ -49,7 +52,9 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 
 			status = a.capture.getStatus()
 			if status.Running && source.interfaceName == "can0" {
-				if !canAdapterPresent() || !canInterfacePresent() || !canInterfaceUp() {
+				details := canInterfaceDetails()
+				if !canAdapterPresent() || !canInterfacePresent() || !canInterfaceUp() ||
+					!canDetailsAreSafeAtBitrate(details, automaticHSCanBitrate) {
 					if err := a.interruptTrainingForCapture(status.CaptureID, "The CANable adapter or HS-CAN interface became unavailable."); err != nil {
 						log.Printf("Could not interrupt training after adapter loss: %v", err)
 					}
