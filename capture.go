@@ -502,17 +502,6 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			session.cancel()
 		}
 	}
-	if err := <-scanErrors; err != nil {
-		m.setCaptureError(err)
-		session.cancel()
-	}
-
-	if !storageFailed {
-		if !flush() {
-			storageFailed = true
-			session.cancel()
-		}
-	}
 	waitErr := cmd.Wait()
 
 	if session.ctx.Err() == nil {
