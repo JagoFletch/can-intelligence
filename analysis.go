@@ -143,7 +143,7 @@ func (m *SignalAnalysisManager) EnsureFresh() error {
 	}
 	if err := m.db.QueryRow(`
 		SELECT COUNT(*) FROM training_sessions
-		WHERE status = 'completed' AND completed_at > ?
+		WHERE status = 'completed' AND ended_at > ?
 	`, startedAt).Scan(&newerCompletedTraining); err != nil {
 		return fmt.Errorf("cannot check for new completed training evidence: %w", err)
 	}
