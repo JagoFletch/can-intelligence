@@ -3400,7 +3400,7 @@ function renderValidationIndicator() {
   const id = Number(candidate.candidate_id);
   const live = validationValues.get(id);
   const displayType = $('validation-display-type').value;
-  const value = live ? Number(live.value) : null;
+  const value = live && Number.isFinite(live.receivedAt) && performance.now()-live.receivedAt<=3000 ? Number(live.value) : null;
   setText('validation-signal-title',candidate.can_id + ' · bit ' + candidate.start_bit + ' · ' + candidate.bit_length + '-bit');
   setText('validation-current-value',value === null ? 'No live value' : String(value) + (candidate.unit || ''));
   $('validation-binary-view').hidden = displayType !== 'binary';
@@ -3496,7 +3496,7 @@ async function refreshLiveValidation(reset = false) {
           Date.parse(update.timestamp)>=validationActivityWindowStartedAt) {
         validationActivity.set(id,{frame_id:Number(update.frame_id),timestamp:update.timestamp});
       }
-      validationValues.set(id,update);
+      validationValues.set(id,{...update,receivedAt:performance.now()});
       if (!validationSeenStates.has(id)) validationSeenStates.set(id,new Set());
       validationSeenStates.get(id).add(Number(update.value));
     }
@@ -3619,7 +3619,7 @@ function renderSignalActivityList() {
   }
   for(const candidate of candidates){
     const id=Number(candidate.candidate_id), live=validationValues.get(id);
-    const value=live?Number(live.value):null, activity=validationActivity.get(id);
+    const value=live&&Number.isFinite(live.receivedAt)&&performance.now()-live.receivedAt<=3000?Number(live.value):null, activity=validationActivity.get(id);
     const row=document.createElement('div');
     row.className='signal-activity-row'+(activity?' recent':'');
     row.tabIndex=0; row.setAttribute('role','button');
@@ -3684,19 +3684,23 @@ $('validation-lock-button').addEventListener('click',saveValidationLock);
 $('validation-unlock-button').addEventListener('click',unlockValidationCandidate);
 $('validation-set-minimum').addEventListener('click',()=>{
   const live=validationValues.get(Number($('validation-candidate-select').value));
-  if(!live) { setText('validation-confirmation-message','No live value is available to calibrate the lower endpoint.'); return; }
+  if(!live || !Number.isFinite(live.receivedAt) || performance.now()-live.receivedAt>3000) { setText('validation-confirmation-message','No live value is available to calibrate the lower endpoint.'); return; }
   $('validation-minimum').value=String(live.value);
   renderValidationIndicator();
 });
 $('validation-set-maximum').addEventListener('click',()=>{
   const live=validationValues.get(Number($('validation-candidate-select').value));
-  if(!live) { setText('validation-confirmation-message','No live value is available to calibrate the upper endpoint.'); return; }
+  if(!live || !Number.isFinite(live.receivedAt) || performance.now()-live.receivedAt>3000) { setText('validation-confirmation-message','No live value is available to calibrate the upper endpoint.'); return; }
   $('validation-maximum').value=String(live.value);
   renderValidationIndicator();
 });
 
 refreshLiveValidation(true);
-setInterval(() => refreshLiveValidation(false),1000);
+setInterval(() => {
+  refreshLiveValidation(false);
+  if (!$('signal-activity').hidden) renderSignalActivityList();
+  if (!$('validation-popover')?.hidden) renderValidationIndicator();
+},1000);
 </script>
 </body>
 </html>`
