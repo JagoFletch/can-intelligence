@@ -131,7 +131,8 @@ func recoverInterruptedVehicleBaseline(db *sql.DB, sessionID int64) (*vehicleBas
 	if firstTime.Before(captureStartTime.Add(-5 * time.Second)) {
 		return rollback(fmt.Errorf("the first frame predates the original capture start"))
 	}
-	if math.Abs(lastTime.Sub(captureEndTime).Seconds()) > baselineRecoveryClockTolerance.Seconds() {
+	if lastTime.Sub(captureEndTime) > baselineRecoveryClockTolerance ||
+		captureEndTime.Sub(lastTime) > baselineRecoveryClockTolerance {
 		return rollback(fmt.Errorf("capture end differs from the final frame by more than the permitted clock-correction window"))
 	}
 	if maxFrameID <= minFrameID {
