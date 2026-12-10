@@ -1379,7 +1379,7 @@ body.training-open { overflow:hidden; }
     </div>
     <div class="signal-activity-toolbar">
       <input id="signal-activity-filter" type="search" placeholder="Filter by CAN ID, field or interpretation…" autocomplete="off">
-      <button id="signal-activity-test-window" class="signal-activity-filter-button" type="button" aria-pressed="false">Start testing</button>
+      <button id="signal-activity-test-window" class="signal-activity-filter-button" type="button" aria-pressed="false">Start test window</button>
       <button id="signal-activity-hide-inactive" class="signal-activity-filter-button" type="button" aria-pressed="false" disabled>Hide inactive</button>
       <button id="signal-activity-restore-hidden" class="signal-activity-filter-button" type="button" hidden>Restore hidden (0)</button>
       <label class="signal-activity-toggle"><input id="signal-activity-hide-background" type="checkbox" checked> Hide baseline / background candidates</label>
@@ -3494,15 +3494,15 @@ function renderSignalActivityList() {
   const testWindowButton=$('signal-activity-test-window');
   if(testWindowButton){
     testWindowButton.setAttribute('aria-pressed',String(validationActivityWindowActive));
-    testWindowButton.textContent=validationActivityWindowActive?'End testing':validationActivityWindowStarted?'Start new test':'Start testing';
+    testWindowButton.textContent=validationActivityWindowActive?'End test window':validationActivityWindowStarted?'Start new test window':'Start test window';
   }
   setText('activity-candidate-count',candidates.length.toLocaleString());
   setText('activity-changed-count',changedCount.toLocaleString());
   const latest=[...validationActivity.values()].sort((a,b)=>b.frame_id-a.frame_id)[0];
   setText('activity-last-time',latest?new Date(latest.timestamp).toLocaleTimeString():'—');
-  setText('activity-monitor-state',validationActivityWindowActive?'Testing · recording':validationActivityWindowStarted?'Testing · ended':validationInitialised?'Ready · not started':'Waiting');
+  setText('activity-monitor-state',validationActivityWindowActive?'Window active':validationActivityWindowStarted?'Window ended':validationInitialised?'Ready · not started':'Waiting');
   const windowDescription=validationActivityWindowActive?'since testing started':validationActivityWindowStarted?'during the completed test':'in the current test window';
-  setText('signal-activity-summary',candidates.length.toLocaleString()+' candidates shown · '+changedCount.toLocaleString()+' changed '+windowDescription+' · '+hiddenCount.toLocaleString()+' manually hidden. Start testing to begin a fresh activity window; End testing freezes its results.');
+  setText('signal-activity-summary',candidates.length.toLocaleString()+' candidates shown · '+changedCount.toLocaleString()+' changed '+windowDescription+' · '+hiddenCount.toLocaleString()+' manually hidden. Start test window to begin a fresh observation period; End test window freezes its results. This does not start or stop CAN capture.');
   list.replaceChildren();
   if(!candidates.length){
     const empty=document.createElement('div'); empty.className='placeholder';
