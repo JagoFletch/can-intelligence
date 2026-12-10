@@ -5,7 +5,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
-	"sort"
 	"strconv"
 	"strings"
 	"time"
@@ -230,29 +229,30 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 	query:=`SELECT f.id,f.timestamp,COALESCE(c.network_id,0),f.can_id,f.is_extended,
 		f.is_remote,f.is_error,f.data
 		FROM can_frames f LEFT JOIN captures c ON c.id=f.capture_id `
-	var frameRows *sql.Rows
-	if seedFrames {
-		frameRows,err=a.db.Query(query+`ORDER BY f.id DESC LIMIT 200`)
-	} else {
-		frameRows,err=a.db.Query(query+`WHERE f.id>? ORDER BY f.id ASC LIMIT 1000`,afterID)
-	}
-	if err!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read live validation frames: "+err.Error()}); return }
 	frames:=make([]validationFrame,0)
-	for frameRows.Next() {
-		var frame validationFrame
-		var extended,remote,errorFrame int
-		if err:=frameRows.Scan(&frame.ID,&frame.Timestamp,&frame.NetworkID,&frame.CANID,&extended,&remote,&errorFrame,&frame.Data);err!=nil {
-			_ = frameRows.Close(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read validation frame: "+err.Error()}); return
+	nextID:=afterID
+	if seedFrames {
+		// Establish a live-only cursor; historical frames must never appear as live values.
+		if err:=a.db.QueryRow(`SELECT COALESCE(MAX(id),0) FROM can_frames`).Scan(&nextID);err!=nil {
+			writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot establish live validation cursor: "+err.Error()}); return
 		}
-		frame.Extended=extended!=0; frame.Remote=remote!=0; frame.Error=errorFrame!=0
-		frames=append(frames,frame)
+	} else {
+		frameRows,queryErr:=a.db.Query(query+`WHERE f.id>? ORDER BY f.id ASC LIMIT 1000`,afterID)
+		if queryErr!=nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read live validation frames: "+queryErr.Error()}); return }
+		for frameRows.Next() {
+			var frame validationFrame
+			var extended,remote,errorFrame int
+			if err:=frameRows.Scan(&frame.ID,&frame.Timestamp,&frame.NetworkID,&frame.CANID,&extended,&remote,&errorFrame,&frame.Data);err!=nil {
+				_ = frameRows.Close(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read validation frame: "+err.Error()}); return
+			}
+			frame.Extended=extended!=0; frame.Remote=remote!=0; frame.Error=errorFrame!=0
+			frames=append(frames,frame)
+		}
+		if err:=frameRows.Err();err!=nil { _=frameRows.Close(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot finish reading validation frames: "+err.Error()}); return }
+		_ = frameRows.Close()
 	}
-	if err:=frameRows.Err();err!=nil { _=frameRows.Close(); writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot finish reading validation frames: "+err.Error()}); return }
-	_ = frameRows.Close()
-	if seedFrames { sort.Slice(frames,func(i,j int)bool{return frames[i].ID<frames[j].ID}) }
 
 	updates:=make([]validationUpdate,0)
-	nextID:=afterID
 	for _,frame:=range frames {
 		if frame.ID>nextID { nextID=frame.ID }
 		if frame.Remote || frame.Error { continue }
