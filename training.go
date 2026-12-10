@@ -797,7 +797,7 @@ func (a *App) handleTrainingStart(w http.ResponseWriter, r *http.Request) {
 	a.training.setPhaseClock(sessionID, 1, time.Now())
 	status, err := a.training.Status()
 	if err != nil {
-		_ = finishTrainingSession(a.db, sessionID, "failed", err.Error())
+		_ = a.training.finishSession(sessionID, "failed", err.Error())
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
