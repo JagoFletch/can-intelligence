@@ -130,6 +130,7 @@ func main() {
 	mux.HandleFunc("/api/validation/live", app.handleValidationLive)
 	mux.HandleFunc("/api/validation/lock", app.handleValidationLock)
 	mux.HandleFunc("/api/validation/unlock", app.handleValidationUnlock)
+	mux.HandleFunc("/api/signal-activity/hidden", app.handleSignalActivityHidden)
 	mux.HandleFunc("/api/analysis/baseline", app.handleBaselineAnalysis)
 	mux.HandleFunc("/api/training/protocol", app.handleTrainingProtocol)
 	mux.HandleFunc("/api/training/status", app.handleTrainingStatus)
@@ -629,6 +630,8 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 .signal-activity-fill { display:block; height:100%; background:linear-gradient(90deg,#377d76,#65d6bd); }
 .signal-activity-state { color:var(--accent); font-size:12px; }
 .signal-activity-summary { margin:7px 0; font-size:11px; }
+.signal-activity-row.hidden-signal { opacity:.58; }
+.signal-activity-hide-one.is-hidden { width:auto; padding:0 5px; border:1px solid var(--line); border-radius:5px; font-size:9px; letter-spacing:.4px; cursor:default; }
 body.validation-open { overflow:hidden; }
 .validation-popover[hidden] { display:none; }
 .validation-popover { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; padding:18px; }
@@ -1427,7 +1430,7 @@ input,select,textarea { accent-color:var(--accent); }
       <input id="signal-activity-filter" type="search" placeholder="Filter by CAN ID, field or interpretation…" autocomplete="off">
       <button id="signal-activity-test-window" class="signal-activity-filter-button" type="button" aria-pressed="false">Start test window</button>
       <button id="signal-activity-hide-inactive" class="signal-activity-filter-button" type="button" aria-pressed="false" disabled>Hide inactive</button>
-      <button id="signal-activity-restore-hidden" class="signal-activity-filter-button" type="button" hidden>Restore hidden (0)</button>
+      <button id="signal-activity-toggle-hidden" class="signal-activity-filter-button" type="button" aria-pressed="false">Show hidden (0)</button>
       <label class="signal-activity-toggle"><input id="signal-activity-hide-background" type="checkbox" checked> Hide baseline / background candidates</label>
     </div>
     <div class="metric-note signal-activity-summary" id="signal-activity-summary">Waiting for signal analysis.</div>
@@ -1749,7 +1752,9 @@ let validationRunID = 0;
 let validationValues = new Map();
 let validationSeenStates = new Map();
 let validationActivity = new Map();
-let validationManuallyHidden = new Set();
+let hiddenSignalIdentities = new Set();
+let showHiddenSignals = false;
+let hiddenSignalRequestRunning = false;
 let hideInactiveCandidates = false;
 let validationActivityWindowStarted = false;
 let validationActivityWindowActive = false;
@@ -3445,7 +3450,7 @@ async function refreshLiveValidation(reset = false) {
       validationValues.clear();
       validationSeenStates.clear();
       validationActivity.clear();
-      validationManuallyHidden.clear();
+
       hideInactiveCandidates = false;
       validationActivityWindowStarted = false;
       validationActivityWindowActive = false;
@@ -3463,7 +3468,7 @@ async function refreshLiveValidation(reset = false) {
         validationValues.clear();
         validationSeenStates.clear();
         validationActivity.clear();
-        validationManuallyHidden.clear();
+
         hideInactiveCandidates = false;
         validationActivityWindowStarted = false;
         validationActivityWindowActive = false;
@@ -3567,6 +3572,47 @@ function closeSignalValidation() {
   const popover=$('validation-popover');
   if(popover){popover.hidden=true;document.body.classList.remove('validation-open');}
 }
+function signalActivityIdentity(candidate) {
+  const canID=Number.parseInt(String(candidate.can_id||'').replace(/^0x/i,''),16);
+  return [Number(candidate.network_id||0),canID,candidate.format==='Extended'?1:0,
+    Number(candidate.start_bit),Number(candidate.bit_length),String(candidate.byte_order||'')].join(':');
+}
+
+async function refreshHiddenSignalIdentities() {
+  try {
+    const response=await fetch('/api/signal-activity/hidden',{cache:'no-store'});
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'Could not load hidden signals');
+    hiddenSignalIdentities=new Set((data.hidden||[]).map(item=>[
+      Number(item.network_id||0),Number(item.can_id),item.extended?1:0,
+      Number(item.start_bit),Number(item.bit_length),String(item.byte_order||'')
+    ].join(':')));
+    renderSignalActivityList();
+  } catch(error) {
+    setText('validation-live-status','Hidden signal exclusions unavailable: '+error.message);
+  }
+}
+
+async function setSignalActivityHidden(candidate, hidden) {
+  if(hiddenSignalRequestRunning) return;
+  hiddenSignalRequestRunning=true;
+  try {
+    const response=await fetch('/api/signal-activity/hidden',{
+      method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({candidate_id:Number(candidate.candidate_id),hidden})
+    });
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'Could not save hidden signal');
+    const key=signalActivityIdentity(candidate);
+    if(hidden) hiddenSignalIdentities.add(key); else hiddenSignalIdentities.delete(key);
+    renderSignalActivityList();
+  } catch(error) {
+    setText('validation-live-status','Could not save signal exclusion: '+error.message);
+  } finally {
+    hiddenSignalRequestRunning=false;
+  }
+}
+
 function renderSignalActivityList() {
   const list=$('signal-activity-list');
   if (!list) return;
@@ -3576,7 +3622,8 @@ function renderSignalActivityList() {
     const id=Number(candidate.candidate_id);
     const attribution=validationAttributions.get(id);
     const classification=attribution?.classification||'insufficient_evidence';
-    if(validationManuallyHidden.has(id)) return false;
+    const isHidden=hiddenSignalIdentities.has(signalActivityIdentity(candidate));
+    if(isHidden && !showHiddenSignals) return false;
     if(hideInactiveCandidates && (!validationActivityWindowStarted || !validationActivity.has(id))) return false;
     if(hideBackground && (classification==='background_confounded'||attribution?.baseline_active===true)) return false;
     const searchable=[candidate.can_id,'byte '+Math.floor(candidate.start_bit/8),
@@ -3590,9 +3637,9 @@ function renderSignalActivityList() {
     return Number(b.confidence||0)-Number(a.confidence||0);
   });
   const changedCount=validationActivity.size;
-  const hiddenCount=validationManuallyHidden.size;
-  const restoreButton=$('signal-activity-restore-hidden');
-  if(restoreButton){restoreButton.hidden=hiddenCount===0;restoreButton.textContent='Restore hidden ('+hiddenCount+')';}
+  const hiddenCount=validationCandidates.filter(candidate=>hiddenSignalIdentities.has(signalActivityIdentity(candidate))).length;
+  const hiddenToggle=$('signal-activity-toggle-hidden');
+  if(hiddenToggle){hiddenToggle.hidden=hiddenCount===0;hiddenToggle.textContent=(showHiddenSignals?'Hide hidden':'Show hidden')+' ('+hiddenCount+')';hiddenToggle.setAttribute('aria-pressed',String(showHiddenSignals));}
   const inactiveButton=$('signal-activity-hide-inactive');
   if(inactiveButton){
     inactiveButton.disabled=!validationActivityWindowStarted;
@@ -3621,7 +3668,8 @@ function renderSignalActivityList() {
     const id=Number(candidate.candidate_id), live=validationValues.get(id);
     const value=live&&Number.isFinite(live.receivedAt)&&performance.now()-live.receivedAt<=3000?Number(live.value):null, activity=validationActivity.get(id);
     const row=document.createElement('div');
-    row.className='signal-activity-row'+(activity?' recent':'');
+    const isHidden=hiddenSignalIdentities.has(signalActivityIdentity(candidate));
+    row.className='signal-activity-row'+(activity?' recent':'')+(isHidden?' hidden-signal':'');
     row.tabIndex=0; row.setAttribute('role','button');
     row.setAttribute('aria-label','Open '+(candidate.locked_label||candidate.can_id)+' signal validation');
     row.addEventListener('click',()=>openSignalValidation(candidate));
@@ -3646,8 +3694,10 @@ function renderSignalActivityList() {
       const state=document.createElement('span'); state.className='signal-activity-state'; state.textContent=value===null?'—':'●'; visual.appendChild(state);
     }
     const hide=document.createElement('button'); hide.type='button'; hide.className='signal-activity-hide-one';
-    hide.textContent='×'; hide.title='Hide signal'; hide.setAttribute('aria-label','Hide '+candidate.can_id+' bit '+candidate.start_bit);
-    hide.addEventListener('click',event=>{event.stopPropagation();validationManuallyHidden.add(id);renderSignalActivityList();});
+    hide.textContent=isHidden?'HIDDEN':'×'; hide.title=isHidden?'Excluded from Signal Activity':'Hide signal in future Signal Activity sessions';
+    hide.setAttribute('aria-label',isHidden?'Signal is hidden from normal activity view':'Hide '+candidate.can_id+' bit '+candidate.start_bit);
+    if(isHidden){hide.disabled=true;hide.classList.add('is-hidden');}
+    else hide.addEventListener('click',event=>{event.stopPropagation();setSignalActivityHidden(candidate,true);});
     row.append(name,visual,hide); list.appendChild(row);
   }
 }
@@ -3663,6 +3713,7 @@ $('signal-activity-test-window').addEventListener('click',()=>{
   } else {
     validationActivity.clear();
     hideInactiveCandidates=false;
+    showHiddenSignals=false;
     validationActivityWindowStarted=true;
     validationActivityWindowActive=true;
     validationActivityWindowStartedAt=Date.now();
@@ -3674,7 +3725,7 @@ $('signal-activity-hide-inactive').addEventListener('click',()=>{
   hideInactiveCandidates=!hideInactiveCandidates;
   renderSignalActivityList();
 });
-$('signal-activity-restore-hidden').addEventListener('click',()=>{validationManuallyHidden.clear();renderSignalActivityList();});
+$('signal-activity-toggle-hidden').addEventListener('click',()=>{showHiddenSignals=!showHiddenSignals;renderSignalActivityList();});
 
 $('validation-candidate-select').addEventListener('change',()=>loadValidationCandidateSettings(selectedValidationCandidate()));
 $('validation-display-type').addEventListener('change',renderValidationIndicator);
@@ -3696,6 +3747,7 @@ $('validation-set-maximum').addEventListener('click',()=>{
 });
 
 refreshLiveValidation(true);
+refreshHiddenSignalIdentities();
 setInterval(() => {
   refreshLiveValidation(false);
   if (!$('signal-activity').hidden) renderSignalActivityList();
