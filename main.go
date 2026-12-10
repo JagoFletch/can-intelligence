@@ -799,6 +799,82 @@ body.training-open { overflow:hidden; }
   #training-phase-visual { width:min(100%,300px); height:clamp(125px,20vh,165px); margin:0 auto 16px; }
 }
 
+
+/* Refined application-wide visual system */
+:root {
+  --bg:#0c141b;
+  --panel:#131f29;
+  --panel2:#1b2a35;
+  --line:#2a3d49;
+  --text:#eef4f6;
+  --muted:#9aabb5;
+  --accent:#70ddc3;
+  --blue:#83c3ed;
+  --orange:#e9bd78;
+  --red:#ed8585;
+}
+body { font-size:14px; letter-spacing:.005em; }
+.site-top { background:rgba(12,20,27,.94); backdrop-filter:blur(18px); }
+header { background:transparent; border-bottom:1px solid var(--line); padding:15px 22px; }
+.logo { width:36px; height:36px; border-radius:12px; background:#1c3c3b; }
+main { max-width:1160px; padding-top:24px; }
+h2 { font-size:clamp(21px,2.5vw,26px); font-weight:720; letter-spacing:-.035em; }
+.intro { max-width:760px; font-size:13px; line-height:1.55; margin-bottom:18px; }
+.section-title { margin:22px 0 10px; font-size:11px; letter-spacing:1.1px; }
+.grid { gap:10px; }
+.card {
+  border:1px solid rgba(130,160,175,.10);
+  border-radius:15px;
+  background:linear-gradient(145deg,rgba(27,42,53,.96),rgba(17,30,39,.96));
+  padding:15px;
+  box-shadow:0 5px 18px rgba(0,0,0,.10);
+}
+.metric-value { letter-spacing:-.035em; }
+.panel { border:1px solid rgba(130,160,175,.14); border-radius:15px; background:var(--panel); }
+.panel-head { padding:13px 16px; }
+.panel-body { padding:15px 16px; }
+nav { gap:5px; padding:9px 16px; background:transparent; border:0; }
+nav button { padding:9px 13px; border-radius:999px; font-size:12px; transition:background .15s,color .15s; }
+nav button.active { background:#1d3d3a; border-color:#315e56; color:var(--accent); }
+button,.action-button,.signal-activity-filter-button { transition:background .15s,border-color .15s,color .15s,transform .15s; }
+button:active,.action-button:active { transform:translateY(1px); }
+.action-button { border-radius:10px; }
+.action-button.primary { background:#1c4843; border-color:#36776a; color:var(--accent); }
+.notice { border-radius:12px; }
+.placeholder { border-radius:13px; background:rgba(255,255,255,.015); }
+.discovery-group {
+  margin:12px 0;
+  border:1px solid rgba(130,160,175,.14);
+  border-radius:14px;
+  background:rgba(19,31,41,.72);
+  overflow:hidden;
+}
+.discovery-group > summary {
+  display:flex; align-items:center; justify-content:space-between; gap:12px;
+  padding:14px 16px; cursor:pointer; list-style:none;
+  font-size:13px; font-weight:680;
+}
+.discovery-group > summary::-webkit-details-marker { display:none; }
+.discovery-group > summary::after { content:"+"; color:var(--accent); font-size:19px; line-height:1; }
+.discovery-group[open] > summary { border-bottom:1px solid var(--line); }
+.discovery-group[open] > summary::after { content:"−"; }
+.discovery-group > .discovery-details { margin:0; border:0; border-radius:0; background:transparent; border-bottom:1px solid rgba(130,160,175,.10); }
+.discovery-group > .discovery-details:last-child { border-bottom:0; }
+.discovery-group > .discovery-details > summary { padding:12px 16px 12px 25px; font-size:12px; font-weight:600; }
+.discovery-group > .discovery-details > .panel { margin:0 12px 12px; border-radius:12px; }
+.discovery-group > .discovery-details[open] > summary { border-bottom:0; color:var(--accent); }
+table { border-collapse:separate!important; border-spacing:0; }
+th { color:var(--muted); font-size:10px; letter-spacing:.06em; text-transform:uppercase; }
+td,th { border-bottom-color:rgba(130,160,175,.12)!important; }
+input,select,textarea { accent-color:var(--accent); }
+:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+@media(max-width:700px) {
+  header { padding:12px 14px; }
+  nav { padding:8px 10px; }
+  main { padding:17px 12px 36px; }
+  .card { border-radius:13px; padding:12px; }
+  .discovery-group > .discovery-details > .panel { margin:0 7px 8px; }
+}
 </style>
 </head>
 <body>
@@ -1045,7 +1121,7 @@ body.training-open { overflow:hidden; }
   <section id="discoveries" hidden>
     <div class="eyebrow">LEARNING SYSTEM</div>
     <h2>Discoveries and interpretations</h2>
-    <p class="intro">Messages are catalogued as evidence accumulates. A discovered CAN ID is not automatically an identified vehicle function.</p>
+    <p class="intro">Review the strongest vehicle-function hypotheses, then open the evidence when you need detail.</p>
 
     <div class="grid">
       <div class="card">
@@ -1058,7 +1134,7 @@ body.training-open { overflow:hidden; }
       </div>
     </div>
 
-    <div class="notice">Message discovery records which CAN messages have been observed, how frequently they occur and their data lengths. It does not yet establish what those messages mean.</div>
+    
 
     <h3 class="section-title">Vehicle function overview</h3>
     <div id="vehicle-function-cards" class="grid function-grid">
@@ -1069,7 +1145,8 @@ body.training-open { overflow:hidden; }
       <div class="panel-body" id="vehicle-function-evidence-body"></div>
     </div>
 
-    <details class="discovery-details" open><summary>Unified vehicle behaviour hypotheses</summary>
+    <details class="discovery-group"><summary>Behaviour overview</summary>
+<details class="discovery-details" open><summary>Unified vehicle behaviour hypotheses</summary>
       <div class="panel">
         <div class="panel-head">
           <strong>Evidence-fused behavioural roles</strong>
@@ -1096,7 +1173,11 @@ body.training-open { overflow:hidden; }
       </div>
     </details>
 
-    <details class="discovery-details"><summary>Historical signal analysis</summary>
+    
+</details>
+
+<details class="discovery-group"><summary>Signal evidence</summary>
+<details class="discovery-details"><summary>Historical signal analysis</summary>
     <div class="panel">
       <div class="panel-head">
         <strong>Analyse stored CAN frames</strong>
@@ -1213,6 +1294,10 @@ body.training-open { overflow:hidden; }
     </div>
 </details>
 
+
+</details>
+
+<details class="discovery-group"><summary>Relationships and attribution</summary>
 <details class="discovery-details"><summary>Event attribution and specificity</summary>
     <div class="panel">
       <div class="panel-head">
@@ -1283,6 +1368,10 @@ body.training-open { overflow:hidden; }
     </div>
 </details>
 
+
+</details>
+
+<details class="discovery-group"><summary>Message catalogue and reference</summary>
 <details class="discovery-details"><summary>Discovered message catalogue</summary>
     <div class="panel">
       <div class="panel-head">
@@ -1326,6 +1415,9 @@ body.training-open { overflow:hidden; }
       </div>
     </div>
   </details>
+
+
+</details>
 
 </section>
 
