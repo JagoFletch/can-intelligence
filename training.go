@@ -448,8 +448,17 @@ func finishTrainingSessionWithCheck(db *sql.DB, sessionID int64, finalStatus, re
 	}
 	var baselineFrameCount, baselineDistinctCANIDs int64
 	if protocol == vehicleBaselineProtocolKey && finalStatus == "completed" {
-		if err := tx.QueryRow("SELECT COUNT(*),COUNT(DISTINCT can_id) FROM can_frames WHERE capture_id = ? AND is_error = 0 AND is_remote = 0", captureID).Scan(&baselineFrameCount, &baselineDistinctCANIDs); err != nil {
-			return rollback(fmt.Errorf("cannot verify baseline capture contents: %w", err))
+		if err := tx.QueryRow(`
+			SELECT COUNT(*),COUNT(DISTINCT f.can_id)
+			FROM can_frames f
+			JOIN training_phases p ON p.training_session_id = ?
+			WHERE f.capture_id = ?
+			  AND f.id > p.start_frame_id
+			  AND f.id <= COALESCE(p.end_frame_id,
+			      (SELECT COALESCE(MAX(id),0) FROM can_frames WHERE capture_id = ?))
+			  AND f.is_error = 0 AND f.is_remote = 0
+		`, sessionID, captureID, captureID).Scan(&baselineFrameCount, &baselineDistinctCANIDs); err != nil {
+			return rollback(fmt.Errorf("cannot verify baseline phase contents: %w", err))
 		}
 		if baselineFrameCount == 0 || baselineDistinctCANIDs == 0 {
 			finalStatus = "failed"
@@ -886,23 +895,14 @@ func (a *App) handleTrainingFinish(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	captureStatus := a.capture.getStatus()
-	if a.capture.hasActiveSession() {
-		if captureStatus.CaptureID != captureID {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "A different capture is active; training was not stopped"})
-			return
-		}
-		if err := a.capture.stopAndWait(); err != nil {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-			return
-		}
-	}
 	finalStatus := "completed"
 	reason := ""
 	if request.Aborted {
 		finalStatus = "aborted"
-	}
-	captureStatus = a.capture.getStatus()
-	if captureStatus.CaptureID == captureID && captureStatus.Error != "" {
+	} else if !captureStatus.Running || captureStatus.CaptureID != captureID {
+		finalStatus = "failed"
+		reason = "The continuous CAN receiver stopped before this training session was completed."
+	} else if captureStatus.Error != "" {
 		finalStatus = "failed"
 		reason = captureStatus.Error
 	}
