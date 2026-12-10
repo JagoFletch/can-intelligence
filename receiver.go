@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os/exec"
 	"time"
 )
 
@@ -59,6 +60,9 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 						log.Printf("Could not interrupt training after adapter loss: %v", err)
 					}
 					_ = a.capture.stopAndWait()
+					if status.Interface == "can0" {
+						_, _ = canCommand("link", "set", "can0", "down")
+					}
 					status = a.capture.getStatus()
 				}
 			}
@@ -70,9 +74,16 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 					}
 				}
 				canControlMutex.Lock()
+				if ctx.Err() != nil {
+					canControlMutex.Unlock()
+					return
+				}
 				configErr := ensureAutomaticCaptureSource(source)
-				if configErr == nil {
+				if configErr == nil && ctx.Err() == nil {
 					configErr = a.capture.start()
+				}
+				if ctx.Err() != nil && source.interfaceName == "can0" {
+					_, _ = canCommand("link", "set", "can0", "down")
 				}
 				canControlMutex.Unlock()
 
@@ -142,6 +153,7 @@ func ensureAutomaticCaptureSource(source captureSource) error {
 		}
 		if !interfaceIsUp("vcan0") {
 			if !canInterfaceNamedPresent("vcan0") {
+				_, _ = exec.Command("modprobe", "vcan").CombinedOutput()
 				if output, err := canCommand("link", "add", "dev", "vcan0", "type", "vcan"); err != nil {
 					return fmt.Errorf("cannot create local vcan0 interface: %s (%w)", output, err)
 				}
