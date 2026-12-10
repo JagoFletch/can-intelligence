@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"sync"
+	"strings"
 	"time"
 )
 
@@ -93,6 +94,66 @@ func (m *SignalAnalysisManager) Resume() error {
 		if _, err := m.Start(); err != nil {
 			return fmt.Errorf("cannot rebuild stale signal analysis: %w", err)
 		}
+	}
+	return nil
+}
+
+// EnsureFresh starts analysis automatically when the saved evidence has moved
+// beyond the latest completed run. It deliberately avoids rerunning while a
+// run is active or after a failed run, preventing an expensive retry loop.
+func (m *SignalAnalysisManager) EnsureFresh() error {
+	m.mu.Lock()
+	active := m.active
+	m.mu.Unlock()
+	if active {
+		return nil
+	}
+
+	var runID, totalMessages int64
+	var status, startedAt string
+	err := m.db.QueryRow(`
+		SELECT id, status, started_at, total_messages
+		FROM signal_analysis_runs
+		ORDER BY id DESC LIMIT 1
+	`).Scan(&runID, &status, &startedAt, &totalMessages)
+	if err == sql.ErrNoRows {
+		baseline, baselineErr := latestVehicleBaseline(m.db)
+		if baselineErr != nil {
+			return fmt.Errorf("cannot check baseline before automatic analysis: %w", baselineErr)
+		}
+		if baseline == nil {
+			return nil
+		}
+		_, startErr := m.Start()
+		if startErr != nil && !strings.Contains(startErr.Error(), "already running") {
+			return startErr
+		}
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("cannot inspect latest signal analysis: %w", err)
+	}
+	if status != "completed" {
+		return nil
+	}
+
+	var currentMessages, newerCompletedTraining int64
+	if err := m.db.QueryRow(`SELECT COUNT(*) FROM can_messages`).Scan(&currentMessages); err != nil {
+		return fmt.Errorf("cannot count current CAN messages: %w", err)
+	}
+	if err := m.db.QueryRow(`
+		SELECT COUNT(*) FROM training_sessions
+		WHERE status = 'completed' AND completed_at > ?
+	`, startedAt).Scan(&newerCompletedTraining); err != nil {
+		return fmt.Errorf("cannot check for new completed training evidence: %w", err)
+	}
+	if currentMessages <= totalMessages && newerCompletedTraining == 0 {
+		return nil
+	}
+
+	_, err = m.Start()
+	if err != nil && !strings.Contains(err.Error(), "already running") {
+		return err
 	}
 	return nil
 }
