@@ -502,16 +502,6 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			session.cancel()
 		}
 	}
-	waitErr := cmd.Wait()
-
-	if session.ctx.Err() == nil {
-		if waitErr != nil {
-			m.setCaptureError(fmt.Errorf("candump exited unexpectedly: %w", waitErr))
-		} else {
-			m.setCaptureError(fmt.Errorf("candump exited unexpectedly"))
-		}
-	}
-
 	if err := <-scanErrors; err != nil {
 		m.setCaptureError(err)
 		session.cancel()
