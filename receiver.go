@@ -27,6 +27,8 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 		if sourceErr != nil {
 			a.capture.setCaptureError(sourceErr)
 			if a.capture.hasActiveSession() {
+				status := a.capture.getStatus()
+				_ = a.interruptTrainingForCapture(status.CaptureID, "The selected network mode became unavailable.")
 				_ = a.capture.stopAndWait()
 			}
 		} else {
@@ -57,6 +59,11 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 			}
 
 			if !status.Running {
+				if status.CaptureID > 0 {
+					if err := a.interruptTrainingForCapture(status.CaptureID, "The continuous CAN receiver stopped unexpectedly; this training session was interrupted."); err != nil {
+						log.Printf("Could not interrupt training after receiver failure: %v", err)
+					}
+				}
 				canControlMutex.Lock()
 				configErr := ensureAutomaticCaptureSource(source)
 				if configErr == nil {
@@ -69,7 +76,6 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 				} else {
 					log.Printf("Automatic receive pipeline running on %s", source.interfaceName)
 				}
-			} else {
 			}
 		}
 
