@@ -58,6 +58,21 @@ type Status struct {
 	CaptureInterfaceState  string `json:"capture_interface_state"`
 }
 
+func (a *App) runAutomaticSignalAnalysis(ctx context.Context) {
+	ticker := time.NewTicker(15 * time.Second)
+	defer ticker.Stop()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case <-ticker.C:
+			if err := a.analysis.EnsureFresh(); err != nil {
+				log.Printf("Automatic signal analysis: %v", err)
+			}
+		}
+	}
+}
+
 func main() {
 	dbPath := os.Getenv("CAN_INTELLIGENCE_DB")
 	if dbPath == "" {
@@ -112,6 +127,7 @@ func main() {
 		defer close(receiverDone)
 		app.runReceiverSupervisor(receiverContext)
 	}()
+	go app.runAutomaticSignalAnalysis(receiverContext)
 
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", app.handleHome)
