@@ -752,16 +752,9 @@ func (a *App) handleTrainingStart(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 	}
-	if request.Bitrate != 125000 && request.Bitrate != 500000 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Select either 125000 or 500000 bit/s"})
-		return
-	}
+
 	canControlMutex.Lock()
 	defer canControlMutex.Unlock()
-	if a.capture.hasActiveSession() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "Stop the existing capture before starting guided training"})
-		return
-	}
 	source, err := selectedCaptureSource()
 	if err != nil {
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
@@ -775,31 +768,35 @@ func (a *App) handleTrainingStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
 		return
 	}
-	if err := prepareManagedCaptureSource(source, request.Bitrate); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+
+	receiver := a.capture.getStatus()
+	if !receiver.Running || receiver.Interface != "can0" || receiver.CaptureID <= 0 {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "The automatic HS-CAN receiver is not ready. Training has not started: " + receiver.Error})
 		return
 	}
-	if err := a.capture.start(); err != nil {
-		_, _ = canCommand("link", "set", "can0", "down")
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+	details := canInterfaceDetails()
+	if !canDetailsAreSafeAtBitrate(details, automaticHSCanBitrate) || !canInterfaceUp() {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "The continuous receiver is not in verified 125 kbit/s listen-only mode. Training has not started."})
 		return
 	}
-	captureID := a.capture.getStatus().CaptureID
-	sessionID, err := createTrainingSession(a.db, request.Protocol, captureID)
+
+	sessionID, err := createTrainingSession(a.db, request.Protocol, receiver.CaptureID)
 	if err != nil {
-		_ = a.capture.stopAndWait()
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
 	a.training.setPhaseClock(sessionID, 1, time.Now())
 	status, err := a.training.Status()
 	if err != nil {
-		_ = a.capture.stopAndWait()
 		_ = finishTrainingSession(a.db, sessionID, "failed", err.Error())
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{"success": true, "message": "Guided training started. CAN capture is receive-only.", "session": status})
+	writeJSON(w, http.StatusOK, map[string]any{
+		"success": true,
+		"message": "Guided training started against the continuous receive stream. Listening and recording will continue when training finishes.",
+		"session": status,
+	})
 }
 
 func (a *App) handleTrainingAdvance(w http.ResponseWriter, r *http.Request) {
