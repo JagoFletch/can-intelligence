@@ -396,24 +396,6 @@ func advanceTrainingPhaseWithCheck(db *sql.DB, sessionID int64, elapsedCheck fun
 	if err := elapsedCheck(sequence, phaseStartedAt, definition.Phases[sequence-1].DurationSeconds); err != nil {
 		return rollback(err)
 	}
-	if protocol == vehicleBaselineProtocolKey && finalStatus == "completed" {
-		if err := tx.QueryRow(`
-			SELECT COUNT(*),COUNT(DISTINCT f.can_id)
-			FROM can_frames f
-			JOIN training_phases p ON p.training_session_id = ?
-			WHERE f.capture_id = ?
-			  AND f.id > p.start_frame_id
-			  AND f.id <= COALESCE(p.end_frame_id,
-			      (SELECT COALESCE(MAX(id),0) FROM can_frames WHERE capture_id = ?))
-			  AND f.is_error = 0 AND f.is_remote = 0
-		`, sessionID, captureID, captureID).Scan(&baselineFrameCount, &baselineDistinctCANIDs); err != nil {
-			return rollback(fmt.Errorf("cannot verify baseline phase contents: %w", err))
-		}
-		if baselineFrameCount == 0 || baselineDistinctCANIDs == 0 {
-			finalStatus = "failed"
-			reason = "The baseline phases contained no CAN frames. No baseline was saved and other tests remain locked."
-		}
-	}
 	var frameID int64
 	if err := tx.QueryRow("SELECT COALESCE(MAX(id),0) FROM can_frames WHERE capture_id = ?", captureID).Scan(&frameID); err != nil {
 		return rollback(err)
@@ -486,6 +468,24 @@ func finishTrainingSessionWithCheck(db *sql.DB, sessionID int64, finalStatus, re
 		}
 		if err := elapsedCheck(sequence, phaseStartedAt, definition.Phases[sequence-1].DurationSeconds); err != nil {
 			return rollback(err)
+		}
+		if protocol == vehicleBaselineProtocolKey {
+			if err := tx.QueryRow(`
+				SELECT COUNT(*),COUNT(DISTINCT f.can_id)
+				FROM can_frames f
+				JOIN training_phases p ON p.training_session_id = ?
+				WHERE f.capture_id = ?
+				  AND f.id > p.start_frame_id
+				  AND f.id <= COALESCE(p.end_frame_id,
+				      (SELECT COALESCE(MAX(id),0) FROM can_frames WHERE capture_id = ?))
+				  AND f.is_error = 0 AND f.is_remote = 0
+			`, sessionID, captureID, captureID).Scan(&baselineFrameCount, &baselineDistinctCANIDs); err != nil {
+				return rollback(fmt.Errorf("cannot verify baseline phase contents: %w", err))
+			}
+			if baselineFrameCount == 0 || baselineDistinctCANIDs == 0 {
+				finalStatus = "failed"
+				reason = "The baseline phases contained no CAN frames. No baseline was saved and other tests remain locked."
+			}
 		}
 	}
 	var frameID int64
