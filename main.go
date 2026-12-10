@@ -605,27 +605,40 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 .validation-actions { display:flex; flex-wrap:wrap; gap:10px; margin-top:14px; }
 @media(max-width:700px) { .validation-controls { grid-template-columns:repeat(2,minmax(0,1fr)); } }
 @media(max-width:420px) { .validation-controls { grid-template-columns:1fr; } .validation-actions button { width:100%; } }
-.signal-activity-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:14px 0; }
-.signal-activity-toolbar input[type="search"] { flex:1 1 220px; min-width:0; padding:11px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--text); font:inherit; }
-.signal-activity-toggle { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
-.signal-activity-filter-button { padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--text); font:inherit; font-size:12px; white-space:nowrap; }
+.signal-activity-heading { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:10px; }
+.signal-activity-heading h2 { margin:3px 0 0; }
+.signal-activity-live-state { color:var(--muted); font-size:12px; }
+.signal-activity-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0; }
+.signal-activity-toolbar input[type="search"] { flex:1 1 180px; min-width:0; padding:9px 11px; border:1px solid var(--line); border-radius:9px; background:var(--panel2); color:var(--text); font:inherit; }
+.signal-activity-toggle { display:flex; align-items:center; gap:7px; color:var(--muted); font-size:11px; }
+.signal-activity-filter-button { padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--text); font:inherit; font-size:11px; white-space:nowrap; }
 .signal-activity-filter-button[aria-pressed="true"] { border-color:#477b70; background:#24413f; color:var(--accent); }
-.signal-activity-hide-one { width:27px; height:27px; display:inline-grid; place-items:center; padding:0; border:1px solid var(--line); border-radius:7px; background:var(--panel2); color:var(--muted); font:inherit; font-size:17px; line-height:1; cursor:pointer; }
-.signal-activity-hide-one:hover { border-color:var(--red); color:var(--red); }
-.signal-activity-list { display:grid; gap:10px; }
-.signal-activity-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(140px,220px); gap:14px; align-items:center; padding:13px 15px; border:1px solid var(--line); border-radius:11px; background:var(--panel); }
-.signal-activity-card.recent { border-color:#477b70; }
-.signal-activity-title { display:flex; flex-wrap:wrap; align-items:center; gap:8px; font-weight:700; }
-.signal-activity-meta { color:var(--muted); font-size:11px; margin-top:5px; line-height:1.45; }
-.signal-activity-evidence { display:inline-block; border:1px solid var(--line); border-radius:20px; padding:3px 7px; color:var(--muted); font-size:10px; font-weight:600; }
-.signal-activity-visual { min-width:0; }
-.signal-activity-value { font-size:17px; font-weight:800; font-variant-numeric:tabular-nums; text-align:right; }
-.signal-activity-binary { width:30px; height:30px; margin-left:auto; border:2px solid #61727b; border-radius:6px; background:#293943; }
-.signal-activity-binary.active { background:var(--accent); border-color:#8ce8d5; box-shadow:0 0 12px #55c5ad55; }
-.signal-activity-track { height:15px; margin-top:7px; border-radius:5px; background:#293943; overflow:hidden; }
-.signal-activity-fill { height:100%; background:linear-gradient(90deg,#377d76,#65d6bd); transition:width .12s; }
-.signal-activity-review { margin-top:8px; padding:6px 9px; border:1px solid var(--line); border-radius:7px; background:var(--panel2); color:var(--text); font:inherit; font-size:11px; }
-@media(max-width:600px) { .signal-activity-card { grid-template-columns:minmax(0,1fr) 105px; gap:9px; padding:11px; } .signal-activity-value { font-size:15px; } }
+.signal-activity-filter-button:disabled { opacity:.45; }
+.signal-activity-hide-one { width:24px; height:24px; display:inline-grid; place-items:center; padding:0; border:0; background:transparent; color:var(--muted); font:inherit; font-size:20px; line-height:1; cursor:pointer; }
+.signal-activity-hide-one:hover { color:var(--red); }
+.signal-activity-list { display:grid; gap:2px; }
+.signal-activity-row { min-height:42px; display:grid; grid-template-columns:minmax(0,1fr) minmax(110px,180px) 24px; gap:12px; align-items:center; padding:5px 8px; border-bottom:1px solid var(--line); cursor:pointer; transition:background .12s; }
+.signal-activity-row:hover,.signal-activity-row:focus-visible { background:var(--panel2); outline:none; }
+.signal-activity-row.recent .signal-activity-row-name { color:var(--accent); }
+.signal-activity-row-name { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:12px; font-weight:600; }
+.signal-activity-row-visual { display:flex; align-items:center; justify-content:flex-end; gap:9px; min-width:0; }
+.signal-activity-value { font-size:12px; font-weight:700; font-variant-numeric:tabular-nums; text-align:right; }
+.signal-activity-binary { display:block; flex:0 0 13px; width:13px; height:13px; border:1px solid #61727b; border-radius:3px; background:#293943; }
+.signal-activity-binary.active { background:var(--accent); border-color:#8ce8d5; }
+.signal-activity-track { display:block; width:68px; height:6px; border-radius:5px; background:#293943; overflow:hidden; }
+.signal-activity-fill { display:block; height:100%; background:linear-gradient(90deg,#377d76,#65d6bd); }
+.signal-activity-state { color:var(--accent); font-size:12px; }
+.signal-activity-summary { margin:7px 0; font-size:11px; }
+.validation-popover[hidden] { display:none; }
+.validation-popover { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; padding:18px; }
+.validation-popover-scrim { position:absolute; inset:0; background:#0009; backdrop-filter:blur(3px); }
+.validation-popover-panel { position:relative; z-index:1; width:min(680px,100%); max-height:min(88vh,850px); overflow:auto; padding:18px; border:1px solid var(--line); border-radius:16px; background:var(--panel); box-shadow:0 24px 80px #0008; }
+.validation-popover-head { display:flex; align-items:center; justify-content:space-between; gap:12px; margin-bottom:14px; font-size:16px; }
+.validation-popover-close { width:30px; height:30px; border:0; border-radius:50%; background:transparent; color:var(--muted); font-size:23px; cursor:pointer; }
+.validation-popover-close:hover { background:var(--panel2); color:var(--text); }
+.validation-candidate-hidden { display:none!important; }
+.validation-popover-panel .panel-body { padding:0; }
+@media(max-width:520px) { .signal-activity-row { grid-template-columns:minmax(0,1fr) minmax(86px,120px) 22px; gap:7px; } .signal-activity-track { width:45px; } .validation-popover { padding:8px; } .validation-popover-panel { padding:14px; max-height:94vh; } }
 .function-grid { margin:12px 0 22px; }
 .function-card { display:flex; flex-direction:column; gap:8px; min-height:145px; }
 .function-card h3 { margin:0; font-size:15px; }
@@ -1082,58 +1095,6 @@ body.training-open { overflow:hidden; }
       </div>
     </details>
 
-    <details class="discovery-details" open><summary>Live signal validation and confirmation</summary>
-      <div class="panel">
-        <div class="panel-head">
-          <strong>Watch a candidate respond to real vehicle activity</strong>
-          <span class="metric-note" id="validation-live-status">Waiting for CAN data</span>
-        </div>
-        <div class="panel-body">
-          <p class="metric-note">Select a candidate, perform the relevant vehicle action while the system is passively receiving CAN data, and watch its decoded value. The indicator is driven by the actual received frames, not by the button press or a simulated animation. Confirm only when the observed behaviour matches the interpretation.</p>
-          <div class="validation-controls">
-            <label>Signal candidate<select id="validation-candidate-select"><option value="">Waiting for signal analysis…</option></select></label>
-            <label>Interpretation label<input id="validation-label" type="text" maxlength="80" placeholder="e.g. Accelerator pedal position"></label>
-            <label>Display type<select id="validation-display-type">
-              <option value="binary">Binary action / switch</option>
-              <option value="position">Continuous position · 0–100%</option>
-              <option value="multistate">Multiple distinct states</option>
-            </select></label>
-            <label>Minimum value<input id="validation-minimum" type="number" min="0" step="1"></label>
-            <label>Maximum value<input id="validation-maximum" type="number" min="1" step="1"></label>
-            <label>Unit (optional)<input id="validation-unit" type="text" maxlength="16" placeholder="e.g. % or degrees"></label>
-          </div>
-          <div class="validation-display" aria-live="polite">
-            <div class="validation-display-head">
-              <strong id="validation-signal-title">Select a candidate</strong>
-              <span id="validation-current-value" class="validation-current-value">—</span>
-            </div>
-            <div id="validation-binary-view" class="validation-binary-view" hidden>
-              <div id="validation-binary-square" class="validation-binary-square"></div>
-              <span id="validation-binary-label">Waiting for a decoded value</span>
-            </div>
-            <div id="validation-position-view" hidden>
-              <div class="validation-bar-track"><div id="validation-position-fill" class="validation-bar-fill"></div></div>
-              <div class="validation-bar-scale"><span id="validation-position-min">0</span><span id="validation-position-percent">—</span><span id="validation-position-max">100%</span></div>
-              <div id="validation-position-calibration" class="validation-actions" style="margin-top:10px">
-                <button type="button" class="action-button" id="validation-set-minimum">Set current value as 0%</button>
-                <button type="button" class="action-button" id="validation-set-maximum">Set current value as 100%</button>
-              </div>
-            </div>
-            <div id="validation-multistate-view" hidden>
-              <div id="validation-state-current" class="validation-state-current">Waiting for a decoded value</div>
-              <div id="validation-state-history" class="validation-state-history"></div>
-            </div>
-            <p id="validation-live-detail" class="metric-note">No live value received yet.</p>
-          </div>
-          <div class="validation-actions">
-            <button type="button" class="action-button primary" id="validation-lock-button" disabled>Confirm and lock interpretation</button>
-            <button type="button" class="action-button" id="validation-unlock-button" disabled>Unlock interpretation</button>
-          </div>
-          <p id="validation-confirmation-message" class="control-message">The system never locks a candidate automatically. Confirmation is saved as a versioned user decision and can be unlocked or superseded later.</p>
-        </div>
-      </div>
-    </details>
-
     <details class="discovery-details"><summary>Historical signal analysis</summary>
     <div class="panel">
       <div class="panel-head">
@@ -1368,15 +1329,7 @@ body.training-open { overflow:hidden; }
 </section>
 
   <section id="signal-activity" hidden>
-    <div class="eyebrow">LIVE DISCOVERY</div>
-    <h2>Signal activity monitor</h2>
-    <p class="intro">All analysed signal candidates are monitored automatically. When a decoded value changes, that candidate moves to the top and stays ordered by its most recent activity. No candidate selection is needed to watch the list.</p>
-    <div class="grid">
-      <div class="card"><div class="metric-label">Monitored candidates</div><div class="metric-value" id="activity-candidate-count">0</div></div>
-      <div class="card"><div class="metric-label">Changed in this session</div><div class="metric-value" id="activity-changed-count">0</div></div>
-      <div class="card"><div class="metric-label">Latest activity</div><div class="metric-value" id="activity-last-time" style="font-size:16px">—</div></div>
-      <div class="card"><div class="metric-label">Monitor status</div><div class="metric-value" id="activity-monitor-state" style="font-size:16px">Waiting</div></div>
-    </div>
+    <div class="signal-activity-heading"><div><div class="eyebrow">LIVE DISCOVERY</div><h2>Signal activity</h2></div><span class="signal-activity-live-state" id="activity-monitor-state">Waiting</span></div>
     <div class="signal-activity-toolbar">
       <input id="signal-activity-filter" type="search" placeholder="Filter by CAN ID, field or interpretation…" autocomplete="off">
       <button id="signal-activity-test-window" class="signal-activity-filter-button" type="button" aria-pressed="false">Start test window</button>
@@ -1384,11 +1337,65 @@ body.training-open { overflow:hidden; }
       <button id="signal-activity-restore-hidden" class="signal-activity-filter-button" type="button" hidden>Restore hidden (0)</button>
       <label class="signal-activity-toggle"><input id="signal-activity-hide-background" type="checkbox" checked> Hide baseline / background candidates</label>
     </div>
-    <div class="metric-note" id="signal-activity-summary">Waiting for the latest completed signal analysis.</div>
+    <div class="metric-note signal-activity-summary" id="signal-activity-summary">Waiting for signal analysis.</div>
     <div id="signal-activity-list" class="signal-activity-list" style="margin-top:12px">
       <div class="placeholder"><strong>Waiting for signal candidates</strong>Complete signal analysis to populate the live activity monitor.</div>
     </div>
   </section>
+
+  
+  <div id="validation-popover" class="validation-popover" hidden role="dialog" aria-modal="true" aria-label="Signal validation">
+    <div class="validation-popover-scrim"></div>
+<div class="validation-popover-panel">
+        <div class="validation-popover-head"><strong>Signal validation</strong><button type="button" class="validation-popover-close" aria-label="Close validation">×</button></div><div class="panel-head" hidden>
+          <strong>Watch a candidate respond to real vehicle activity</strong>
+          <span class="metric-note" id="validation-live-status">Waiting for CAN data</span>
+        </div>
+        <div class="panel-body">
+          
+          <div class="validation-controls">
+            <label class="validation-candidate-hidden">Signal candidate<select id="validation-candidate-select"><option value="">Waiting for signal analysis…</option></select></label>
+            <label>Interpretation label<input id="validation-label" type="text" maxlength="80" placeholder="e.g. Accelerator pedal position"></label>
+            <label>Display type<select id="validation-display-type">
+              <option value="binary">Binary action / switch</option>
+              <option value="position">Continuous position · 0–100%</option>
+              <option value="multistate">Multiple distinct states</option>
+            </select></label>
+            <label>Minimum value<input id="validation-minimum" type="number" min="0" step="1"></label>
+            <label>Maximum value<input id="validation-maximum" type="number" min="1" step="1"></label>
+            <label>Unit (optional)<input id="validation-unit" type="text" maxlength="16" placeholder="e.g. % or degrees"></label>
+          </div>
+          <div class="validation-display" aria-live="polite">
+            <div class="validation-display-head">
+              <strong id="validation-signal-title">Select a candidate</strong>
+              <span id="validation-current-value" class="validation-current-value">—</span>
+            </div>
+            <div id="validation-binary-view" class="validation-binary-view" hidden>
+              <div id="validation-binary-square" class="validation-binary-square"></div>
+              <span id="validation-binary-label">Waiting for a decoded value</span>
+            </div>
+            <div id="validation-position-view" hidden>
+              <div class="validation-bar-track"><div id="validation-position-fill" class="validation-bar-fill"></div></div>
+              <div class="validation-bar-scale"><span id="validation-position-min">0</span><span id="validation-position-percent">—</span><span id="validation-position-max">100%</span></div>
+              <div id="validation-position-calibration" class="validation-actions" style="margin-top:10px">
+                <button type="button" class="action-button" id="validation-set-minimum">Set current value as 0%</button>
+                <button type="button" class="action-button" id="validation-set-maximum">Set current value as 100%</button>
+              </div>
+            </div>
+            <div id="validation-multistate-view" hidden>
+              <div id="validation-state-current" class="validation-state-current">Waiting for a decoded value</div>
+              <div id="validation-state-history" class="validation-state-history"></div>
+            </div>
+            <p id="validation-live-detail" class="metric-note">No live value received yet.</p>
+          </div>
+          <div class="validation-actions">
+            <button type="button" class="action-button primary" id="validation-lock-button" disabled>Confirm and lock interpretation</button>
+            <button type="button" class="action-button" id="validation-unlock-button" disabled>Unlock interpretation</button>
+          </div>
+          <p id="validation-confirmation-message" class="control-message">The system never locks a candidate automatically. Confirmation is saved as a versioned user decision and can be unlocked or superseded later.</p>
+        </div>
+      </div>
+  </div>
 
   <section id="training" hidden>
     <div class="eyebrow">CONTROLLED OBSERVATIONS</div>
@@ -3459,6 +3466,17 @@ async function unlockValidationCandidate() {
   } catch(error) { setText('validation-confirmation-message','Could not unlock interpretation: '+error.message); }
 }
 
+function openSignalValidation(candidate) {
+  if (!candidate) return;
+  $('validation-candidate-select').value=String(candidate.candidate_id);
+  loadValidationCandidateSettings(candidate);
+  const popover=$('validation-popover');
+  if(popover){popover.hidden=false;document.body.classList.add('validation-open');}
+}
+function closeSignalValidation() {
+  const popover=$('validation-popover');
+  if(popover){popover.hidden=true;document.body.classList.remove('validation-open');}
+}
 function renderSignalActivityList() {
   const list=$('signal-activity-list');
   if (!list) return;
@@ -3500,69 +3518,54 @@ function renderSignalActivityList() {
   setText('activity-changed-count',changedCount.toLocaleString());
   const latest=[...validationActivity.values()].sort((a,b)=>b.frame_id-a.frame_id)[0];
   setText('activity-last-time',latest?new Date(latest.timestamp).toLocaleTimeString():'—');
-  setText('activity-monitor-state',validationActivityWindowActive?'Window active':validationActivityWindowStarted?'Window ended':validationInitialised?'Ready · not started':'Waiting');
-  const windowDescription=validationActivityWindowActive?'since testing started':validationActivityWindowStarted?'during the completed test':'in the current test window';
-  setText('signal-activity-summary',candidates.length.toLocaleString()+' candidates shown · '+changedCount.toLocaleString()+' changed '+windowDescription+' · '+hiddenCount.toLocaleString()+' manually hidden. Start test window to begin a fresh observation period; End test window freezes its results. This does not start or stop CAN capture.');
+  setText('activity-monitor-state',validationActivityWindowActive?'Testing':validationActivityWindowStarted?'Test ended':validationInitialised?'Ready':'Waiting');
+  const windowDescription=validationActivityWindowActive?'changed during this test':validationActivityWindowStarted?'changed in the completed test':'changed in the current monitor';
+  setText('signal-activity-summary',changedCount.toLocaleString()+' signals '+windowDescription+(hiddenCount?' · '+hiddenCount+' hidden':''));
   list.replaceChildren();
   if(!candidates.length){
     const empty=document.createElement('div'); empty.className='placeholder';
-    empty.innerHTML='<strong>No candidates to display</strong>Try revealing background candidates or clearing the filter.';
+    empty.textContent='No signals to show.';
     list.appendChild(empty); return;
   }
   for(const candidate of candidates){
     const id=Number(candidate.candidate_id), live=validationValues.get(id);
     const value=live?Number(live.value):null, activity=validationActivity.get(id);
-    const attribution=validationAttributions.get(id);
-    const classification=attribution?.classification||'insufficient_evidence';
-    const card=document.createElement('article');
-    card.className='signal-activity-card'+(activity?' recent':'');
-    const details=document.createElement('div'), title=document.createElement('div');
-    title.className='signal-activity-title';
-    const name=document.createElement('span');
-    name.textContent=(candidate.locked_label||candidate.can_id)+' · bit '+candidate.start_bit+' · '+candidate.bit_length+'-bit';
-    title.appendChild(name);
-    const hide=document.createElement('button'); hide.type='button'; hide.className='signal-activity-hide-one';
-    hide.textContent='×'; hide.title='Temporarily hide this candidate';
-    hide.setAttribute('aria-label','Temporarily hide '+candidate.can_id+' bit '+candidate.start_bit);
-    hide.addEventListener('click',()=>{validationManuallyHidden.add(id);renderSignalActivityList();});
-    title.appendChild(hide);
-    const evidence=document.createElement('span'); evidence.className='signal-activity-evidence';
-    evidence.textContent=classification.replaceAll('_',' '); title.appendChild(evidence);
-    const meta=document.createElement('div'); meta.className='signal-activity-meta';
-    meta.textContent='Byte '+Math.floor(candidate.start_bit/8)+' · '+candidate.unique_values+' observed value(s) · '+(activity?'Last changed '+new Date(activity.timestamp).toLocaleTimeString():'No value transition observed in this monitor session');
-    details.append(title,meta);
-    const visual=document.createElement('div'); visual.className='signal-activity-visual';
-    const current=document.createElement('div'); current.className='signal-activity-value';
-    current.textContent=value===null?'Waiting':String(value)+(candidate.unit||''); visual.appendChild(current);
+    const row=document.createElement('div');
+    row.className='signal-activity-row'+(activity?' recent':'');
+    row.tabIndex=0; row.setAttribute('role','button');
+    row.setAttribute('aria-label','Open '+(candidate.locked_label||candidate.can_id)+' signal validation');
+    row.addEventListener('click',()=>openSignalValidation(candidate));
+    row.addEventListener('keydown',event=>{if(event.key==='Enter'||event.key===' '){event.preventDefault();openSignalValidation(candidate);}});
+    const name=document.createElement('span'); name.className='signal-activity-row-name';
+    name.textContent=(candidate.locked_label||candidate.can_id)+' · '+candidate.start_bit+':'+candidate.bit_length;
+    const visual=document.createElement('span'); visual.className='signal-activity-row-visual';
+    const current=document.createElement('span'); current.className='signal-activity-value';
+    current.textContent=value===null?'—':String(value)+(candidate.unit||''); visual.appendChild(current);
     const displayType=candidate.display_type||'';
     if(displayType==='binary'||(!displayType&&candidate.bit_length===1)){
-      const square=document.createElement('div'); square.className='signal-activity-binary'+(value!==null&&value!==0?' active':'');
+      const square=document.createElement('span'); square.className='signal-activity-binary'+(value!==null&&value!==0?' active':'');
       visual.appendChild(square);
     } else if(displayType==='position'||(!displayType&&candidate.unique_values>8)){
-      const track=document.createElement('div'); track.className='signal-activity-track';
-      const fill=document.createElement('div'); fill.className='signal-activity-fill';
+      const track=document.createElement('span'); track.className='signal-activity-track';
+      const fill=document.createElement('span'); fill.className='signal-activity-fill';
       const minimum=Number(displayType==='position'?candidate.display_minimum:candidate.minimum_value);
       const maximum=Number(displayType==='position'?candidate.display_maximum:candidate.maximum_value);
       const percent=value===null||maximum<=minimum?0:Math.max(0,Math.min(100,(value-minimum)/(maximum-minimum)*100));
       fill.style.width=percent.toFixed(1)+'%'; track.appendChild(fill); visual.appendChild(track);
-      const range=document.createElement('div'); range.className='signal-activity-meta';
-      range.textContent=displayType==='position'?'Calibrated position · '+percent.toFixed(0)+'%':'Observed value range · '+minimum+' to '+maximum;
-      visual.appendChild(range);
     } else {
-      const state=document.createElement('div'); state.className='metric-note';
-      state.textContent=value===null?'No state observed':'Multi-state value · '+value; visual.appendChild(state);
+      const state=document.createElement('span'); state.className='signal-activity-state'; state.textContent=value===null?'—':'●'; visual.appendChild(state);
     }
-    const review=document.createElement('button'); review.type='button'; review.className='signal-activity-review';
-    review.textContent=candidate.locked_label?'Review confirmation':'Review / confirm';
-    review.addEventListener('click',()=>{
-      $('validation-candidate-select').value=String(candidate.candidate_id);
-      loadValidationCandidateSettings(candidate);
-      document.querySelector('nav button[data-view="discoveries"]').click();
-    });
-    visual.appendChild(review); card.append(details,visual); list.appendChild(card);
+    const hide=document.createElement('button'); hide.type='button'; hide.className='signal-activity-hide-one';
+    hide.textContent='×'; hide.title='Hide signal'; hide.setAttribute('aria-label','Hide '+candidate.can_id+' bit '+candidate.start_bit);
+    hide.addEventListener('click',event=>{event.stopPropagation();validationManuallyHidden.add(id);renderSignalActivityList();});
+    row.append(name,visual,hide); list.appendChild(row);
   }
 }
 $('signal-activity-filter').addEventListener('input',renderSignalActivityList);
+$('validation-popover')?.querySelector('.validation-popover-close')?.addEventListener('click',closeSignalValidation);
+$('validation-popover')?.querySelector('.validation-popover-scrim')?.addEventListener('click',closeSignalValidation);
+document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('validation-popover')?.hidden)closeSignalValidation();});
+
 $('signal-activity-hide-background').addEventListener('change',renderSignalActivityList);
 $('signal-activity-test-window').addEventListener('click',()=>{
   if(validationActivityWindowActive){
