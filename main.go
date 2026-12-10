@@ -106,18 +106,19 @@ func main() {
 	trainingManager := NewTrainingManager(db, captureManager)
 	app := &App{db: db, capture: captureManager, analysis: analysisManager, training: trainingManager}
 
+	receiverContext, receiverCancel := context.WithCancel(context.Background())
+	receiverDone := make(chan struct{})
+	go func() {
+		defer close(receiverDone)
+		app.runReceiverSupervisor(receiverContext)
+	}()
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/can/status", app.handleCANStatus)
-	mux.HandleFunc("/api/can/configure", app.handleCANConfigure)
-	mux.HandleFunc("/api/can/start", app.handleCANStart)
-	mux.HandleFunc("/api/can/stop", app.handleCANStop)
-	mux.HandleFunc("/api/can/bitrate-sweep", app.handleBitrateSweep)
-	mux.HandleFunc("/api/session/start", app.handleSessionStart)
-	mux.HandleFunc("/api/session/stop", app.handleSessionStop)
 	mux.HandleFunc("/api/capture/status", app.capture.handleCaptureStatus)
 	mux.HandleFunc("/api/capture/frames", app.capture.handleRecentFrames)
 	mux.HandleFunc("/api/database/summary", app.handleDatabaseSummary)
@@ -157,6 +158,12 @@ func main() {
 
 	shutdown := func(reason string) {
 		log.Printf("Shutting down CAN Intelligence: %s", reason)
+		receiverCancel()
+		select {
+		case <-receiverDone:
+		case <-time.After(6 * time.Second):
+			log.Printf("Receiver supervisor did not stop within six seconds")
+		}
 
 		shutdownContext, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
@@ -964,22 +971,12 @@ input,select,textarea { accent-color:var(--accent); }
 
     <div class="panel">
       <div class="panel-head">
-        <strong id="capture-controls-title">Capture controls</strong>
-        <span class="metric-note" id="capture-controls-source">Selected source</span>
+        <strong id="capture-controls-title">Continuous receiver</strong>
+        <span class="metric-note" id="capture-controls-source">Automatic</span>
       </div>
       <div class="panel-body">
+        <p class="metric-note">CAN listening and recording start automatically whenever the selected network is available. This display can be paused without interrupting the receiver.</p>
         <div class="control-grid">
-          <button type="button" class="action-button primary"
-            id="capture-start-button"
-            onclick="startCapture()">
-            Start session
-          </button>
-          <button type="button" class="action-button danger"
-            id="capture-stop-button"
-            onclick="stopCapture()"
-            disabled>
-            Stop session
-          </button>
           <button type="button" class="action-button"
             id="capture-pause-button"
             onclick="toggleCapturePause()">
@@ -988,7 +985,7 @@ input,select,textarea { accent-color:var(--accent); }
         </div>
         <div id="capture-control-message" class="control-message"
           role="status" aria-live="polite">
-          Waiting for the selected capture source.
+          Waiting for the automatic receiver.
         </div>
       </div>
     </div>
@@ -1657,74 +1654,27 @@ input,select,textarea { accent-color:var(--accent); }
     </div></div>
     <div class="panel">
       <div class="panel-head">
-        <strong>CAN interface control</strong>
-        <span class="metric-note">Receive-only operation</span>
+        <strong>Automatic HS-CAN receiver</strong>
+        <span class="metric-note">Receive-only · listen-only</span>
       </div>
       <div class="panel-body">
-        <p class="metric-note">For normal recording, use Start session on the Live Monitor page. The session controller configures and starts CAN automatically. These controls remain available for hardware checks and manual diagnostics.</p>
-
-        <div class="status-row">
-          <label for="can-bitrate-select">CAN bitrate</label>
-          <select id="can-bitrate-select">
-            <option value="125000" selected>125 kbit/s</option>
-            <option value="500000">500 kbit/s</option>
-          </select>
-        </div>
-
+        <p class="metric-note">The Pi automatically configures and starts the receiver in VAN mode. It retries when the CANable is disconnected or the interface is unavailable. No routine start, stop, bitrate sweep or manual configuration is required.</p>
         <div class="status-row">
           <span>Configured bitrate</span>
-          <span id="can-bitrate-status">Not configured</span>
+          <span id="can-bitrate-status">Checking…</span>
         </div>
-
         <div class="status-row">
           <span>Listen-only protection</span>
-          <span id="can-mode-status">Not verified</span>
+          <span id="can-mode-status">Checking…</span>
         </div>
-
         <div class="status-row">
           <span>Interface running</span>
-          <span id="can-running-status">Stopped</span>
+          <span id="can-running-status">Checking…</span>
         </div>
-
-        <div class="control-grid">
-          <button type="button" class="action-button primary"
-            id="can-configure-button"
-            onclick="configureCAN()">
-            Configure HS-CAN
-          </button>
-
-          <button type="button" class="action-button primary"
-            id="can-start-button"
-            onclick="startCAN()"
-            disabled>
-            Start listening
-          </button>
-
-          <button type="button" class="action-button danger"
-            id="can-stop-button"
-            onclick="stopCAN()"
-            disabled>
-            Stop listening
-          </button>
-        </div>
-
         <div id="can-control-message" class="control-message"
           role="status" aria-live="polite">
-          Checking CAN interface controls…
+          Checking automatic receiver…
         </div>
-
-      </div>
-    </div>
-
-    <div class="panel">
-      <div class="panel-head"><strong>Temporary bitrate test</strong></div>
-      <div class="panel-body">
-        <p>Tests seven CAN bitrates for ten seconds each. The interface will be left stopped when the test finishes.</p>
-        <button type="button" class="action-button primary"
-          id="can-sweep-button" onclick="startBitrateSweep()" disabled>
-          Run bitrate sweep
-        </button>
-        <pre id="bitrate-sweep-results">No sweep run yet.</pre>
       </div>
     </div>
     <div class="panel">
@@ -1735,9 +1685,8 @@ input,select,textarea { accent-color:var(--accent); }
       </div>
     </div>
     <div class="notice" id="can-mode-notice">
-      Physical HS-CAN controls are available only in verified VAN mode.
-      The interface must be configured in listen-only mode
-      before listening can start. The application never transmits CAN messages.
+      Listening starts automatically in VAN mode using verified listen-only protection.
+      The application never transmits CAN messages.
     </div>
   </section>
   <footer>CAN Intelligence · Local vehicle research system · <span id="updated">Waiting for first update</span></footer>
@@ -1751,7 +1700,6 @@ input,select,textarea { accent-color:var(--accent); }
 const $ = id => document.getElementById(id);
 let selectedCaptureMode = "Unavailable";
 let selectedCaptureInterface = "";
-let bitrateSweepRunning = false;
 let selectedCaptureAvailable = false;
 let captureIsRunning = false;
 let validationCandidates = [];
@@ -1839,114 +1787,35 @@ async function refreshCAN() {
     const adapterReady = s.adapter_connected && s.interface_exists;
     const running = s.interface_up === true;
     const protectedMode = s.listen_only === true;
-    const physicalControlsEnabled = s.physical_controls_enabled === true;
+    const bitrateMatch = (s.interface_details || "").match(/\bbitrate\s+(\d+)/);
+    const configuredBitrate = bitrateMatch ? Number(bitrateMatch[1]) : 0;
 
-    setText('can-mode-notice', s.mode === 'HOME' ? 'HOME mode is active. Physical HS-CAN controls are disabled. Switch to VAN mode and reboot to enable them.' : physicalControlsEnabled ? 'VAN mode is active. CAN must be configured at the selected bitrate in listen-only mode before listening can start. The application never transmits CAN messages.' : 'The selected mode could not be verified. Physical HS-CAN controls are disabled.');
+    setText('can-mode-notice',
+      s.mode === 'HOME'
+        ? 'HOME mode is active. The virtual CAN receiver starts automatically when available.'
+        : s.mode === 'VAN'
+          ? 'VAN mode is active. HS-CAN is configured automatically at 125 kbit/s in verified listen-only mode. The system never transmits CAN messages.'
+          : 'The selected network mode could not be verified; automatic listening is waiting.');
 
     setText('hardware-adapter', s.adapter_connected ? 'Connected' : 'Not detected');
     setText('hardware-interface', s.interface_exists ? 'can0 present' : 'Not present');
-    const bitrateMatch = (s.interface_details || "").match(/\bbitrate\s+(\d+)/);
-    const configuredBitrate = bitrateMatch ? Number(bitrateMatch[1]) : 0;
     setText('can-bitrate-status', protectedMode && configuredBitrate ? (configuredBitrate / 1000) + ' kbit/s' : 'Not configured');
     setText('can-mode-status', protectedMode ? 'Verified · listen-only' : 'Not verified');
-    setText('can-running-status', running ? 'Running' : 'Stopped');
+    setText('can-running-status', running ? 'Running' : 'Waiting / stopped');
 
-    $('can-configure-button').disabled = !physicalControlsEnabled || !adapterReady || running || captureIsRunning;
-    $('can-sweep-button').disabled = !physicalControlsEnabled || !adapterReady || running || bitrateSweepRunning || captureIsRunning;
-    $('can-start-button').disabled = !physicalControlsEnabled || !adapterReady || running || !protectedMode || captureIsRunning;
-    $('can-stop-button').disabled = !s.interface_exists || !running || captureIsRunning;
-
-    if (!physicalControlsEnabled) {
-      setCANMessage(s.mode === "HOME" ? "HOME mode: physical HS-CAN controls are disabled. Switch to VAN mode and reboot to enable them." : "Physical CAN controls are unavailable because the selected mode could not be verified.", "error");
-    }
-    else if (!adapterReady) {
-      setCANMessage('CANable adapter or can0 interface is not available.');
-    } else if (running && protectedMode) {
-      setCANMessage('CAN interface is running in verified listen-only mode.', 'success');
-    } else if (protectedMode) {
-      setCANMessage('Configured for ' + (configuredBitrate / 1000) + ' kbit/s in listen-only mode. Interface is stopped.', 'success');
+    if (s.mode !== 'VAN') {
+      setCANMessage(s.mode === 'HOME'
+        ? 'HOME mode: the virtual receiver is managed automatically.'
+        : 'Network mode is unavailable. The receiver will retry automatically.', s.mode === 'HOME' ? 'success' : 'error');
+    } else if (!adapterReady) {
+      setCANMessage('CANable adapter or can0 is unavailable. Automatic detection will retry.', 'error');
+    } else if (running && protectedMode && configuredBitrate === 125000) {
+      setCANMessage('HS-CAN is running at 125 kbit/s with verified listen-only protection.', 'success');
     } else {
-      setCANMessage('Interface detected. Configure HS-CAN before starting.');
+      setCANMessage('CANable detected. Automatic HS-CAN initialisation is in progress or awaiting the receiver.', 'error');
     }
   } catch (error) {
     setCANMessage('Unable to read CAN status: ' + error.message, 'error');
-    $('can-configure-button').disabled = true;
-    $('can-start-button').disabled = true;
-    $('can-stop-button').disabled = true;
-    $('can-sweep-button').disabled = true;
-  }
-}
-
-async function performCANAction(path, payload) {
-  const buttons = [
-    'can-configure-button',
-    'can-start-button',
-    'can-stop-button'
-  ];
-
-  buttons.forEach(id => $(id).disabled = true);
-  setCANMessage('Sending request…');
-
-  try {
-    const options = {method:'POST', cache:'no-store'};
-
-    if (payload !== undefined) {
-      options.headers = {'Content-Type':'application/json'};
-      options.body = JSON.stringify(payload);
-    }
-
-    const response = await fetch(path, options);
-    const result = await response.json();
-
-    if (!response.ok) throw new Error(result.error || 'Request failed');
-
-    setCANMessage(result.message || 'Operation completed successfully.', 'success');
-    await refreshCAN();
-  } catch (error) {
-    setCANMessage('Operation failed: ' + error.message, 'error');
-    await refreshCAN();
-  }
-}
-
-function configureCAN() {
-  const bitrate = Number(document.getElementById("can-bitrate-select").value);
-  performCANAction('/api/can/configure', {bitrate});
-}
-
-function startCAN() {
-  performCANAction('/api/can/start');
-}
-
-function stopCAN() {
-  performCANAction('/api/can/stop');
-}
-
-async function startBitrateSweep() {
-  if (bitrateSweepRunning) return;
-  if (!confirm('Run the seven-bitrate receive-only test? It will take about 70 seconds and leave can0 stopped.')) return;
-
-  bitrateSweepRunning = true;
-  $('can-sweep-button').disabled = true;
-  $('bitrate-sweep-results').textContent = 'Sweep running. Please wait…';
-
-  try {
-    const response = await fetch('/api/can/bitrate-sweep', {
-      method: 'POST',
-      cache: 'no-store'
-    });
-    const result = await response.json();
-
-    $('bitrate-sweep-results').textContent =
-      JSON.stringify(result.results || result, null, 2);
-
-    if (!response.ok) throw new Error(result.error || 'Sweep failed');
-
-    setCANMessage('Bitrate sweep completed. See the results below.', 'success');
-  } catch (error) {
-    setCANMessage('Bitrate sweep failed: ' + error.message, 'error');
-  } finally {
-    bitrateSweepRunning = false;
-    await refreshCAN();
   }
 }
 
@@ -1967,6 +1836,7 @@ async function refreshCapture() {
     if (!response.ok) throw new Error('HTTP ' + response.status);
 
     const s = await response.json();
+    const receiverWasRunning = captureIsRunning;
     captureIsRunning = s.running === true;
 
     setText('capture-state', s.running ? 'Running' : 'Stopped');
@@ -1984,9 +1854,6 @@ async function refreshCapture() {
       s.started_at ? 'Started ' + new Date(s.started_at).toLocaleTimeString() : 'Not started'
     );
 
-    $("capture-start-button").disabled = s.running || !selectedCaptureAvailable;
-    $('capture-stop-button').disabled = !s.running;
-
     if (s.error) {
       setCaptureMessage('Capture error: ' + s.error, 'error');
     } else if (s.running) {
@@ -1998,11 +1865,14 @@ async function refreshCapture() {
     } else if (!s.capture_id) {
       setCaptureMessage('Waiting for the selected capture source.');
     } else {
-      setCaptureMessage('Session stopped. Stored frames remain in the database.', 'success');
+      setCaptureMessage('The automatic receiver is waiting to reconnect. Stored frames remain in the database.', 'error');
     }
 
     if (!captureDisplayPaused) {
       await refreshCaptureFrames();
+    }
+    if (receiverWasRunning !== captureIsRunning && !$('training').hidden) {
+      refreshTraining();
     }
   } catch (error) {
     setCaptureMessage('Unable to read capture status: ' + error.message, 'error');
@@ -2073,44 +1943,6 @@ async function refreshCaptureFrames() {
   } finally {
     captureFramesRequestRunning = false;
   }
-}
-
-async function performCaptureAction(path, payload) {
-  $('capture-start-button').disabled = true;
-  $('capture-stop-button').disabled = true;
-
-  setCaptureMessage('Sending capture request…');
-
-  try {
-    const options = {method:'POST', cache:'no-store'};
-
-    if (payload !== undefined) {
-      options.headers = {'Content-Type':'application/json'};
-      options.body = JSON.stringify(payload);
-    }
-
-    const response = await fetch(path, options);
-    const result = await response.json();
-
-    if (!response.ok) throw new Error(result.error || 'Request failed');
-
-    setCaptureMessage('Capture control request completed.', 'success');
-    await refreshCapture();
-  } catch (error) {
-    setCaptureMessage('Capture operation failed: ' + error.message, 'error');
-    await refreshCapture();
-  }
-}
-
-function startCapture() {
-  const payload = selectedCaptureMode === "VAN"
-    ? {bitrate: Number($('can-bitrate-select').value)}
-    : {};
-  performCaptureAction('/api/session/start', payload);
-}
-
-function stopCapture() {
-  performCaptureAction('/api/session/stop');
 }
 
 function toggleCapturePause() {
@@ -2822,7 +2654,7 @@ function renderDiscoveredMessages() {
       'discovery-message-rows',
       8,
       discoveredMessages.length === 0
-        ? 'No CAN messages discovered yet. Start a capture to begin building the catalogue.'
+        ? 'No CAN messages discovered yet. The automatic receiver will build the catalogue as frames arrive.'
         : 'No messages match this filter.'
     );
   } else {
@@ -3199,11 +3031,11 @@ async function refreshTraining() {
     $('training-active-panel').hidden = !active;
     $('training-overlay').hidden = !active;
     document.body.classList.toggle('training-open', !!active);
-    const ready = selectedCaptureMode === 'VAN' && selectedCaptureAvailable && !captureIsRunning;
+    const ready = selectedCaptureMode === 'VAN' && selectedCaptureAvailable && captureIsRunning;
     setText('training-readiness', selectedCaptureMode !== 'VAN' ? 'VAN mode required' :
       !selectedCaptureAvailable ? 'CANable unavailable' :
-      captureIsRunning && !active ? 'Stop current capture first' :
-      !vehicleBaselineRecorded ? 'Baseline required · start here' : 'Baseline saved · VAN mode');
+      !captureIsRunning ? 'Waiting for automatic receiver' :
+      !vehicleBaselineRecorded ? 'Baseline required · start here' : 'Receiver ready · baseline saved');
     const baselineAllowsStart = vehicleBaselineRecorded || protocolSelect.value === 'vehicle_baseline';
     $('training-start-button').disabled = !ready || !baselineAllowsStart || trainingRequestRunning || !!active;
     if (active && trainingSession.phase) {
@@ -3242,7 +3074,7 @@ async function refreshTraining() {
         trainingSession.status === 'completed' ? 'success' : '');
     } else {
       setTrainingMessage(ready ? 'Ready to start a controlled training exercise.' :
-        'Guided training requires verified VAN mode, a detected CANable adapter and no other active capture.');
+        'Guided training requires verified VAN mode and the automatic HS-CAN receiver to be running.');
       }
     }
   } catch (error) {
@@ -3282,9 +3114,8 @@ async function trainingPost(path, payload, successMessage) {
 
 function startTraining() {
   const protocol = $('training-protocol-select').value;
-  const bitrate = Number($('can-bitrate-select').value);
   trainingAutoAdvanceKey = '';
-  trainingPost('/api/training/start', {protocol,bitrate},
+  trainingPost('/api/training/start', {protocol},
     'Training started. Follow the countdowns; the exercise now runs automatically.');
 }
 

@@ -491,35 +491,24 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			}
 		}
 	}
-	captureFailed := storageFailed
 	if err := <-scanErrors; err != nil {
 		m.setCaptureError(err)
-		captureFailed = true
 		session.cancel()
 	}
 
 	if !storageFailed {
 		if !flush() {
 			storageFailed = true
-			captureFailed = true
 			session.cancel()
 		}
 	}
 	waitErr := cmd.Wait()
 
 	if session.ctx.Err() == nil {
-		captureFailed = true
 		if waitErr != nil {
 			m.setCaptureError(fmt.Errorf("candump exited unexpectedly: %w", waitErr))
 		} else {
 			m.setCaptureError(fmt.Errorf("candump exited unexpectedly"))
-		}
-	}
-
-	if captureNeedsInterfaceShutdown(session, captureFailed) {
-		output, err := canCommand("link", "set", "can0", "down")
-		if err != nil {
-			m.setCaptureError(fmt.Errorf("capture failed and can0 could not be brought DOWN: %s (%w)", output, err))
 		}
 	}
 
@@ -544,10 +533,10 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	m.mu.Unlock()
 }
 
-// captureNeedsInterfaceShutdown ensures can0 is brought DOWN whenever its
-// capture process exits, including normal stops and unexpected termination.
-func captureNeedsInterfaceShutdown(session *captureSession, _ bool) bool {
-	return session != nil && session.interfaceName == "can0"
+// The receiver does not own interface shutdown. Its supervisor keeps the
+// interface available across recording and training windows.
+func captureNeedsInterfaceShutdown(_ *captureSession, _ bool) bool {
+	return false
 }
 
 func (m *CaptureManager) setCaptureError(err error) {

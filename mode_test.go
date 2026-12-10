@@ -37,8 +37,8 @@ func TestResolveCaptureSourceVan(t *testing.T) {
 	if source.networkKey != "physical:hs-can:can0" {
 		t.Errorf("network key = %q, want physical:hs-can:can0", source.networkKey)
 	}
-	if source.bitrate != 500000 {
-		t.Errorf("bitrate = %d, want 500000", source.bitrate)
+	if source.bitrate != 125000 {
+		t.Errorf("bitrate = %d, want 125000", source.bitrate)
 	}
 	if source.mode != "listen-only" {
 		t.Errorf("capture mode = %q, want listen-only", source.mode)

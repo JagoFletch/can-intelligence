@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
-	"math"
 	"net/http"
 	"strings"
 	"time"
@@ -125,19 +124,15 @@ func recoverInterruptedVehicleBaseline(db *sql.DB, sessionID int64) (*vehicleBas
 	if err != nil {
 		return rollback(err)
 	}
-	sessionStartTime, err := parseUTC(sessionStartedAt, "training start")
-	if err != nil {
-		return rollback(err)
-	}
 	captureEndTime, err := parseUTC(captureEndedAt, "capture end")
 	if err != nil {
 		return rollback(err)
 	}
-	if firstTime.Before(captureStartTime.Add(-5*time.Second)) ||
-		math.Abs(firstTime.Sub(sessionStartTime).Seconds()) > 5 {
-		return rollback(fmt.Errorf("the first frame does not align with the original capture and training start"))
+	if firstTime.Before(captureStartTime.Add(-5 * time.Second)) {
+		return rollback(fmt.Errorf("the first frame predates the original capture start"))
 	}
-	if math.Abs(lastTime.Sub(captureEndTime).Seconds()) > baselineRecoveryClockTolerance.Seconds() {
+	if lastTime.Sub(captureEndTime) > baselineRecoveryClockTolerance ||
+		captureEndTime.Sub(lastTime) > baselineRecoveryClockTolerance {
 		return rollback(fmt.Errorf("capture end differs from the final frame by more than the permitted clock-correction window"))
 	}
 	if maxFrameID <= minFrameID {
@@ -296,12 +291,26 @@ func recoverInterruptedVehicleBaseline(db *sql.DB, sessionID int64) (*vehicleBas
 		lastFrameAt, recoveredDescription, captureID); err != nil {
 		return rollback(err)
 	}
+	var baselineFrameCount, baselineDistinctCANIDs int64
+	if err := tx.QueryRow(`
+		SELECT COUNT(*),COUNT(DISTINCT f.can_id)
+		FROM can_frames f
+		JOIN training_phases p ON p.training_session_id = ?
+		WHERE f.capture_id = ?
+		  AND f.id > p.start_frame_id AND f.id <= p.end_frame_id
+		  AND f.is_error = 0 AND f.is_remote = 0
+	`, sessionID, captureID).Scan(&baselineFrameCount, &baselineDistinctCANIDs); err != nil {
+		return rollback(fmt.Errorf("cannot calculate recovered baseline phase coverage: %w", err))
+	}
+	if baselineFrameCount == 0 || baselineDistinctCANIDs == 0 {
+		return rollback(fmt.Errorf("recovered baseline phases contain no valid CAN frames"))
+	}
 	if _, err := tx.Exec(`
 		INSERT INTO vehicle_baselines
 		(training_session_id,capture_id,network_id,interface,bitrate,started_at,completed_at,frame_count,distinct_can_ids)
 		VALUES (?,?,?,?,?,?,?,?,?)
 	`, sessionID, captureID, networkID, sessionInterface, sessionBitrate,
-		sessionStartedAt, lastFrameAt, actualFrameCount, distinctCANIDs); err != nil {
+		sessionStartedAt, lastFrameAt, baselineFrameCount, baselineDistinctCANIDs); err != nil {
 		return rollback(fmt.Errorf("cannot save recovered vehicle baseline: %w", err))
 	}
 	if err := tx.Commit(); err != nil {
@@ -328,10 +337,6 @@ func (a *App) handleTrainingBaselineRecovery(w http.ResponseWriter, r *http.Requ
 
 	canControlMutex.Lock()
 	defer canControlMutex.Unlock()
-	if a.capture != nil && a.capture.hasActiveSession() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "Stop the active capture before attempting baseline recovery"})
-		return
-	}
 	if a.training != nil {
 		a.training.mu.Lock()
 		defer a.training.mu.Unlock()

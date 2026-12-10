@@ -58,6 +58,12 @@ func TestCompletedBaselineIsSavedAndUnlocksOtherTests(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// The continuous receiver's frames before this boundary are background
+	// traffic, not part of the baseline exercise.
+	_, err = db.Exec("INSERT INTO can_frames (capture_id,timestamp,interface,can_id,dlc,data) VALUES (1,'2026-12-02T10:00:02Z','can0',292,1,X'02')")
+	if err != nil {
+		t.Fatal(err)
+	}
 	protocol := trainingProtocols[vehicleBaselineProtocolKey]
 	for i, phase := range protocol.Phases {
 		if _, err := db.Exec("UPDATE training_phases SET started_at=? WHERE training_session_id=? AND ended_at IS NULL", time.Now().Add(-time.Duration(phase.DurationSeconds+1)*time.Second).UTC().Format(time.RFC3339Nano), sessionID); err != nil {
