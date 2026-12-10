@@ -2,11 +2,7 @@ package main
 
 import (
 	"context"
-	"database/sql"
-	"encoding/json"
-	"fmt"
 	"net/http"
-	"os"
 	"os/exec"
 	"strings"
 	"time"
@@ -117,7 +113,3 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, report)
 }
 
-var _ *sql.DB
-var _ = fmt.Sprintf
-var _ = json.Valid
-var _ = os.ReadFile
