@@ -1691,9 +1691,8 @@ input,select,textarea { accent-color:var(--accent); }
       </div>
     </div>
     <div class="notice" id="can-mode-notice">
-      Physical HS-CAN controls are available only in verified VAN mode.
-      The interface must be configured in listen-only mode
-      before listening can start. The application never transmits CAN messages.
+      Listening starts automatically in VAN mode using verified listen-only protection.
+      The application never transmits CAN messages.
     </div>
   </section>
   <footer>CAN Intelligence · Local vehicle research system · <span id="updated">Waiting for first update</span></footer>
@@ -3035,11 +3034,11 @@ async function refreshTraining() {
     $('training-active-panel').hidden = !active;
     $('training-overlay').hidden = !active;
     document.body.classList.toggle('training-open', !!active);
-    const ready = selectedCaptureMode === 'VAN' && selectedCaptureAvailable && !captureIsRunning;
+    const ready = selectedCaptureMode === 'VAN' && selectedCaptureAvailable && captureIsRunning;
     setText('training-readiness', selectedCaptureMode !== 'VAN' ? 'VAN mode required' :
       !selectedCaptureAvailable ? 'CANable unavailable' :
-      captureIsRunning && !active ? 'Stop current capture first' :
-      !vehicleBaselineRecorded ? 'Baseline required · start here' : 'Baseline saved · VAN mode');
+      !captureIsRunning ? 'Waiting for automatic receiver' :
+      !vehicleBaselineRecorded ? 'Baseline required · start here' : 'Receiver ready · baseline saved');
     const baselineAllowsStart = vehicleBaselineRecorded || protocolSelect.value === 'vehicle_baseline';
     $('training-start-button').disabled = !ready || !baselineAllowsStart || trainingRequestRunning || !!active;
     if (active && trainingSession.phase) {
@@ -3078,7 +3077,7 @@ async function refreshTraining() {
         trainingSession.status === 'completed' ? 'success' : '');
     } else {
       setTrainingMessage(ready ? 'Ready to start a controlled training exercise.' :
-        'Guided training requires verified VAN mode, a detected CANable adapter and no other active capture.');
+        'Guided training requires verified VAN mode and the automatic HS-CAN receiver to be running.');
       }
     }
   } catch (error) {
@@ -3118,9 +3117,8 @@ async function trainingPost(path, payload, successMessage) {
 
 function startTraining() {
   const protocol = $('training-protocol-select').value;
-  const bitrate = Number($('can-bitrate-select').value);
   trainingAutoAdvanceKey = '';
-  trainingPost('/api/training/start', {protocol,bitrate},
+  trainingPost('/api/training/start', {protocol},
     'Training started. Follow the countdowns; the exercise now runs automatically.');
 }
 
