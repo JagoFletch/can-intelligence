@@ -210,7 +210,7 @@ func (a *App) interruptTrainingForCapture(captureID int64, reason string) error 
 		return err
 	}
 	for _, id := range ids {
-		if err := finishTrainingSession(a.db, id, "interrupted", reason); err != nil {
+		if err := a.training.finishSession(id, "interrupted", reason); err != nil {
 			return err
 		}
 	}
