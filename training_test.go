@@ -180,6 +180,12 @@ func TestVehicleBaselineSavesOnlyAfterEveryTimedPhase(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	// Frames already present before the training boundary must not be counted
+	// as baseline evidence on the continuous receiver.
+	_, err = db.Exec("INSERT INTO can_frames (capture_id,timestamp,interface,can_id,dlc,data) VALUES (1,'2026-12-02T10:00:02Z','can0',292,1,X'02')")
+	if err != nil {
+		t.Fatal(err)
+	}
 	definition := trainingProtocols[vehicleBaselineProtocolKey]
 	for i := 0; i < len(definition.Phases)-1; i++ {
 		phase := definition.Phases[i]
