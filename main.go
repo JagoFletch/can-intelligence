@@ -1837,6 +1837,7 @@ async function refreshCapture() {
     if (!response.ok) throw new Error('HTTP ' + response.status);
 
     const s = await response.json();
+    const receiverWasRunning = captureIsRunning;
     captureIsRunning = s.running === true;
 
     setText('capture-state', s.running ? 'Running' : 'Stopped');
@@ -1870,6 +1871,9 @@ async function refreshCapture() {
 
     if (!captureDisplayPaused) {
       await refreshCaptureFrames();
+    }
+    if (receiverWasRunning !== captureIsRunning && !$('training').hidden) {
+      refreshTraining();
     }
   } catch (error) {
     setCaptureMessage('Unable to read capture status: ' + error.message, 'error');
