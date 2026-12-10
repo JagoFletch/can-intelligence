@@ -608,6 +608,10 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 .signal-activity-toolbar { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:12px; margin:14px 0; }
 .signal-activity-toolbar input[type="search"] { flex:1 1 220px; min-width:0; padding:11px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--text); font:inherit; }
 .signal-activity-toggle { display:flex; align-items:center; gap:8px; color:var(--muted); font-size:12px; }
+.signal-activity-filter-button { padding:9px 11px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--text); font:inherit; font-size:12px; white-space:nowrap; }
+.signal-activity-filter-button[aria-pressed="true"] { border-color:#477b70; background:#24413f; color:var(--accent); }
+.signal-activity-hide-one { width:27px; height:27px; display:inline-grid; place-items:center; padding:0; border:1px solid var(--line); border-radius:7px; background:var(--panel2); color:var(--muted); font:inherit; font-size:17px; line-height:1; cursor:pointer; }
+.signal-activity-hide-one:hover { border-color:var(--red); color:var(--red); }
 .signal-activity-list { display:grid; gap:10px; }
 .signal-activity-card { display:grid; grid-template-columns:minmax(0,1fr) minmax(140px,220px); gap:14px; align-items:center; padding:13px 15px; border:1px solid var(--line); border-radius:11px; background:var(--panel); }
 .signal-activity-card.recent { border-color:#477b70; }
@@ -1375,6 +1379,8 @@ body.training-open { overflow:hidden; }
     </div>
     <div class="signal-activity-toolbar">
       <input id="signal-activity-filter" type="search" placeholder="Filter by CAN ID, field or interpretation…" autocomplete="off">
+      <button id="signal-activity-hide-inactive" class="signal-activity-filter-button" type="button" aria-pressed="false">Hide inactive</button>
+      <button id="signal-activity-restore-hidden" class="signal-activity-filter-button" type="button" hidden>Restore hidden (0)</button>
       <label class="signal-activity-toggle"><input id="signal-activity-hide-background" type="checkbox" checked> Hide baseline / background candidates</label>
     </div>
     <div class="metric-note" id="signal-activity-summary">Waiting for the latest completed signal analysis.</div>
@@ -1645,6 +1651,8 @@ let validationRunID = 0;
 let validationValues = new Map();
 let validationSeenStates = new Map();
 let validationActivity = new Map();
+let validationManuallyHidden = new Set();
+let hideInactiveCandidates = false;
 let validationAttributions = new Map();
 let validationPollInFlight = false;
 let validationInitialised = false;
@@ -3336,6 +3344,10 @@ async function refreshLiveValidation(reset = false) {
       validationValues.clear();
       validationSeenStates.clear();
       validationActivity.clear();
+      validationManuallyHidden.clear();
+      hideInactiveCandidates = false;
+      $('signal-activity-hide-inactive')?.setAttribute('aria-pressed','false');
+      $('signal-activity-hide-inactive')?.classList.remove('active');
       validationInitialised = false;
     }
     const response = await fetch('/api/validation/live?after_id=' + validationCursor + '&run_id=' + validationRunID,{cache:'no-store'});
@@ -3347,6 +3359,7 @@ async function refreshLiveValidation(reset = false) {
         validationValues.clear();
         validationSeenStates.clear();
         validationActivity.clear();
+        validationManuallyHidden.clear();
       }
       validationCandidates = data.candidates;
       const select = $('validation-candidate-select');
@@ -3438,8 +3451,11 @@ function renderSignalActivityList() {
   const hideBackground=$('signal-activity-hide-background')?.checked===true;
   const filter=($('signal-activity-filter')?.value||'').trim().toLowerCase();
   const candidates=[...validationCandidates].filter(candidate=>{
-    const attribution=validationAttributions.get(Number(candidate.candidate_id));
+    const id=Number(candidate.candidate_id);
+    const attribution=validationAttributions.get(id);
     const classification=attribution?.classification||'insufficient_evidence';
+    if(validationManuallyHidden.has(id)) return false;
+    if(hideInactiveCandidates && !validationActivity.has(id)) return false;
     if(hideBackground && (classification==='background_confounded'||attribution?.baseline_active===true)) return false;
     const searchable=[candidate.can_id,'byte '+Math.floor(candidate.start_bit/8),
       'bit '+candidate.start_bit,candidate.locked_label,classification].join(' ').toLowerCase();
@@ -3452,12 +3468,17 @@ function renderSignalActivityList() {
     return Number(b.confidence||0)-Number(a.confidence||0);
   });
   const changedCount=validationActivity.size;
+  const hiddenCount=validationManuallyHidden.size;
+  const restoreButton=$('signal-activity-restore-hidden');
+  if(restoreButton){restoreButton.hidden=hiddenCount===0;restoreButton.textContent='Restore hidden ('+hiddenCount+')';}
+  const inactiveButton=$('signal-activity-hide-inactive');
+  if(inactiveButton){inactiveButton.setAttribute('aria-pressed',String(hideInactiveCandidates));inactiveButton.textContent=hideInactiveCandidates?'Show inactive':'Hide inactive';}
   setText('activity-candidate-count',candidates.length.toLocaleString());
   setText('activity-changed-count',changedCount.toLocaleString());
   const latest=[...validationActivity.values()].sort((a,b)=>b.frame_id-a.frame_id)[0];
   setText('activity-last-time',latest?new Date(latest.timestamp).toLocaleTimeString():'—');
   setText('activity-monitor-state',validationInitialised?'Listening for changes':'Waiting');
-  setText('signal-activity-summary',candidates.length.toLocaleString()+' candidates shown · '+changedCount.toLocaleString()+' have changed since this monitor opened. Most recently changed candidates remain at the top.');
+  setText('signal-activity-summary',candidates.length.toLocaleString()+' candidates shown · '+changedCount.toLocaleString()+' have changed in this monitor session · '+hiddenCount.toLocaleString()+' manually hidden. Inactive means no decoded value transition has been observed since monitoring began.');
   list.replaceChildren();
   if(!candidates.length){
     const empty=document.createElement('div'); empty.className='placeholder';
@@ -3476,6 +3497,11 @@ function renderSignalActivityList() {
     const name=document.createElement('span');
     name.textContent=(candidate.locked_label||candidate.can_id)+' · bit '+candidate.start_bit+' · '+candidate.bit_length+'-bit';
     title.appendChild(name);
+    const hide=document.createElement('button'); hide.type='button'; hide.className='signal-activity-hide-one';
+    hide.textContent='×'; hide.title='Temporarily hide this candidate';
+    hide.setAttribute('aria-label','Temporarily hide '+candidate.can_id+' bit '+candidate.start_bit);
+    hide.addEventListener('click',()=>{validationManuallyHidden.add(id);renderSignalActivityList();});
+    title.appendChild(hide);
     const evidence=document.createElement('span'); evidence.className='signal-activity-evidence';
     evidence.textContent=classification.replaceAll('_',' '); title.appendChild(evidence);
     const meta=document.createElement('div'); meta.className='signal-activity-meta';
@@ -3514,6 +3540,8 @@ function renderSignalActivityList() {
 }
 $('signal-activity-filter').addEventListener('input',renderSignalActivityList);
 $('signal-activity-hide-background').addEventListener('change',renderSignalActivityList);
+$('signal-activity-hide-inactive').addEventListener('click',()=>{hideInactiveCandidates=!hideInactiveCandidates;renderSignalActivityList();});
+$('signal-activity-restore-hidden').addEventListener('click',()=>{validationManuallyHidden.clear();renderSignalActivityList();});
 
 $('validation-candidate-select').addEventListener('change',()=>loadValidationCandidateSettings(selectedValidationCandidate()));
 $('validation-display-type').addEventListener('change',renderValidationIndicator);
