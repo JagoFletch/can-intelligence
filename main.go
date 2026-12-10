@@ -1700,7 +1700,6 @@ input,select,textarea { accent-color:var(--accent); }
 const $ = id => document.getElementById(id);
 let selectedCaptureMode = "Unavailable";
 let selectedCaptureInterface = "";
-let bitrateSweepRunning = false;
 let selectedCaptureAvailable = false;
 let captureIsRunning = false;
 let validationCandidates = [];
@@ -2655,7 +2654,7 @@ function renderDiscoveredMessages() {
       'discovery-message-rows',
       8,
       discoveredMessages.length === 0
-        ? 'No CAN messages discovered yet. Start a capture to begin building the catalogue.'
+        ? 'No CAN messages discovered yet. The automatic receiver will build the catalogue as frames arrive.'
         : 'No messages match this filter.'
     );
   } else {
