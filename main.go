@@ -1379,7 +1379,8 @@ body.training-open { overflow:hidden; }
     </div>
     <div class="signal-activity-toolbar">
       <input id="signal-activity-filter" type="search" placeholder="Filter by CAN ID, field or interpretation…" autocomplete="off">
-      <button id="signal-activity-hide-inactive" class="signal-activity-filter-button" type="button" aria-pressed="false">Hide inactive</button>
+      <button id="signal-activity-test-window" class="signal-activity-filter-button" type="button" aria-pressed="false">Start testing</button>
+      <button id="signal-activity-hide-inactive" class="signal-activity-filter-button" type="button" aria-pressed="false" disabled>Hide inactive</button>
       <button id="signal-activity-restore-hidden" class="signal-activity-filter-button" type="button" hidden>Restore hidden (0)</button>
       <label class="signal-activity-toggle"><input id="signal-activity-hide-background" type="checkbox" checked> Hide baseline / background candidates</label>
     </div>
@@ -1653,6 +1654,9 @@ let validationSeenStates = new Map();
 let validationActivity = new Map();
 let validationManuallyHidden = new Set();
 let hideInactiveCandidates = false;
+let validationActivityWindowStarted = false;
+let validationActivityWindowActive = false;
+let validationActivityWindowStartedAt = 0;
 let validationAttributions = new Map();
 let validationPollInFlight = false;
 let validationInitialised = false;
@@ -3346,6 +3350,9 @@ async function refreshLiveValidation(reset = false) {
       validationActivity.clear();
       validationManuallyHidden.clear();
       hideInactiveCandidates = false;
+      validationActivityWindowStarted = false;
+      validationActivityWindowActive = false;
+      validationActivityWindowStartedAt = 0;
       $('signal-activity-hide-inactive')?.setAttribute('aria-pressed','false');
       $('signal-activity-hide-inactive')?.classList.remove('active');
       validationInitialised = false;
@@ -3360,6 +3367,10 @@ async function refreshLiveValidation(reset = false) {
         validationSeenStates.clear();
         validationActivity.clear();
         validationManuallyHidden.clear();
+        hideInactiveCandidates = false;
+        validationActivityWindowStarted = false;
+        validationActivityWindowActive = false;
+        validationActivityWindowStartedAt = 0;
       }
       validationCandidates = data.candidates;
       const select = $('validation-candidate-select');
@@ -3382,7 +3393,10 @@ async function refreshLiveValidation(reset = false) {
     for (const update of (data.updates || [])) {
       const id=Number(update.candidate_id);
       const previous=validationValues.get(id);
-      if (previous && Number(previous.value)!==Number(update.value)) {
+      if (validationActivityWindowActive && previous &&
+          Number(previous.value)!==Number(update.value) &&
+          Number.isFinite(Date.parse(update.timestamp)) &&
+          Date.parse(update.timestamp)>=validationActivityWindowStartedAt) {
         validationActivity.set(id,{frame_id:Number(update.frame_id),timestamp:update.timestamp});
       }
       validationValues.set(id,update);
@@ -3455,7 +3469,7 @@ function renderSignalActivityList() {
     const attribution=validationAttributions.get(id);
     const classification=attribution?.classification||'insufficient_evidence';
     if(validationManuallyHidden.has(id)) return false;
-    if(hideInactiveCandidates && !validationActivity.has(id)) return false;
+    if(hideInactiveCandidates && (!validationActivityWindowStarted || !validationActivity.has(id))) return false;
     if(hideBackground && (classification==='background_confounded'||attribution?.baseline_active===true)) return false;
     const searchable=[candidate.can_id,'byte '+Math.floor(candidate.start_bit/8),
       'bit '+candidate.start_bit,candidate.locked_label,classification].join(' ').toLowerCase();
@@ -3472,13 +3486,23 @@ function renderSignalActivityList() {
   const restoreButton=$('signal-activity-restore-hidden');
   if(restoreButton){restoreButton.hidden=hiddenCount===0;restoreButton.textContent='Restore hidden ('+hiddenCount+')';}
   const inactiveButton=$('signal-activity-hide-inactive');
-  if(inactiveButton){inactiveButton.setAttribute('aria-pressed',String(hideInactiveCandidates));inactiveButton.textContent=hideInactiveCandidates?'Show inactive':'Hide inactive';}
+  if(inactiveButton){
+    inactiveButton.disabled=!validationActivityWindowStarted;
+    inactiveButton.setAttribute('aria-pressed',String(hideInactiveCandidates));
+    inactiveButton.textContent=hideInactiveCandidates?'Show inactive':'Hide inactive';
+  }
+  const testWindowButton=$('signal-activity-test-window');
+  if(testWindowButton){
+    testWindowButton.setAttribute('aria-pressed',String(validationActivityWindowActive));
+    testWindowButton.textContent=validationActivityWindowActive?'End testing':validationActivityWindowStarted?'Start new test':'Start testing';
+  }
   setText('activity-candidate-count',candidates.length.toLocaleString());
   setText('activity-changed-count',changedCount.toLocaleString());
   const latest=[...validationActivity.values()].sort((a,b)=>b.frame_id-a.frame_id)[0];
   setText('activity-last-time',latest?new Date(latest.timestamp).toLocaleTimeString():'—');
-  setText('activity-monitor-state',validationInitialised?'Listening for changes':'Waiting');
-  setText('signal-activity-summary',candidates.length.toLocaleString()+' candidates shown · '+changedCount.toLocaleString()+' have changed in this monitor session · '+hiddenCount.toLocaleString()+' manually hidden. Inactive means no decoded value transition has been observed since monitoring began.');
+  setText('activity-monitor-state',validationActivityWindowActive?'Testing · recording':validationActivityWindowStarted?'Testing · ended':validationInitialised?'Ready · not started':'Waiting');
+  const windowDescription=validationActivityWindowActive?'since testing started':validationActivityWindowStarted?'during the completed test':'in the current test window';
+  setText('signal-activity-summary',candidates.length.toLocaleString()+' candidates shown · '+changedCount.toLocaleString()+' changed '+windowDescription+' · '+hiddenCount.toLocaleString()+' manually hidden. Start testing to begin a fresh activity window; End testing freezes its results.');
   list.replaceChildren();
   if(!candidates.length){
     const empty=document.createElement('div'); empty.className='placeholder';
@@ -3540,7 +3564,23 @@ function renderSignalActivityList() {
 }
 $('signal-activity-filter').addEventListener('input',renderSignalActivityList);
 $('signal-activity-hide-background').addEventListener('change',renderSignalActivityList);
-$('signal-activity-hide-inactive').addEventListener('click',()=>{hideInactiveCandidates=!hideInactiveCandidates;renderSignalActivityList();});
+$('signal-activity-test-window').addEventListener('click',()=>{
+  if(validationActivityWindowActive){
+    validationActivityWindowActive=false;
+  } else {
+    validationActivity.clear();
+    hideInactiveCandidates=false;
+    validationActivityWindowStarted=true;
+    validationActivityWindowActive=true;
+    validationActivityWindowStartedAt=Date.now();
+  }
+  renderSignalActivityList();
+});
+$('signal-activity-hide-inactive').addEventListener('click',()=>{
+  if(!validationActivityWindowStarted) return;
+  hideInactiveCandidates=!hideInactiveCandidates;
+  renderSignalActivityList();
+});
 $('signal-activity-restore-hidden').addEventListener('click',()=>{validationManuallyHidden.clear();renderSignalActivityList();});
 
 $('validation-candidate-select').addEventListener('change',()=>loadValidationCandidateSettings(selectedValidationCandidate()));
