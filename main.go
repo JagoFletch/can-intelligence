@@ -3450,7 +3450,7 @@ async function refreshLiveValidation(reset = false) {
       validationValues.clear();
       validationSeenStates.clear();
       validationActivity.clear();
-
+      showHiddenSignals = false;
       hideInactiveCandidates = false;
       validationActivityWindowStarted = false;
       validationActivityWindowActive = false;
