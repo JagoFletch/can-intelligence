@@ -4,7 +4,6 @@ import (
 	"database/sql"
 	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 )
 
@@ -34,69 +33,6 @@ func recoverInterruptedCaptures(db *sql.DB) error {
 	if err != nil {
 		return fmt.Errorf("cannot mark interrupted capture sessions: %w", err)
 	}
-	return nil
-}
-
-func prepareManagedCaptureSource(source captureSource, requestedBitrate int) error {
-	if source.networkType == "virtual" {
-		if source.interfaceName != "vcan0" || !interfaceIsUp("vcan0") {
-			return fmt.Errorf("virtual CAN interface vcan0 is not available and UP")
-		}
-		return nil
-	}
-
-	if source.networkType != "physical" || source.interfaceName != "can0" {
-		return fmt.Errorf("selected capture source is not an approved interface")
-	}
-	if requestedBitrate != 125000 && requestedBitrate != 500000 {
-		return fmt.Errorf("select either 125000 or 500000 bit/s")
-	}
-	if !canAdapterPresent() || !canInterfacePresent() {
-		return fmt.Errorf("CANable adapter or can0 interface not detected")
-	}
-
-	if canInterfaceUp() {
-		details := canInterfaceDetails()
-		bitrate, supported := configuredCANBitrate(details)
-		if !supported || bitrate != requestedBitrate ||
-			!canDetailsAreSafeAtBitrate(details, requestedBitrate) {
-			return fmt.Errorf("can0 is already UP with a different or unverified configuration; stop it in Hardware before starting a session")
-		}
-		return nil
-	}
-
-	if output, err := canCommand("link", "set", "can0", "down"); err != nil {
-		return fmt.Errorf("could not ensure can0 is stopped before configuration: %s", output)
-	}
-
-	output, err := canCommand(
-		"link", "set", "can0", "type", "can",
-		"bitrate", strconv.Itoa(requestedBitrate),
-		"listen-only", "on",
-	)
-	if err != nil {
-		_, _ = canCommand("link", "set", "can0", "down")
-		return fmt.Errorf("could not configure can0 in listen-only mode: %s", output)
-	}
-
-	details := canInterfaceDetails()
-	if !canDetailsAreSafeAtBitrate(details, requestedBitrate) {
-		_, _ = canCommand("link", "set", "can0", "down")
-		return fmt.Errorf("listen-only mode and requested bitrate could not be verified; can0 has been left DOWN")
-	}
-
-	output, err = canCommand("link", "set", "can0", "up")
-	if err != nil {
-		_, _ = canCommand("link", "set", "can0", "down")
-		return fmt.Errorf("could not bring can0 UP: %s", output)
-	}
-
-	details = canInterfaceDetails()
-	if !canDetailsAreSafeAtBitrate(details, requestedBitrate) {
-		_, _ = canCommand("link", "set", "can0", "down")
-		return fmt.Errorf("listen-only verification failed after starting; can0 has been stopped")
-	}
-
 	return nil
 }
 
