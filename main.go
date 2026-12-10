@@ -3624,8 +3624,8 @@ function renderSignalActivityList() {
     const classification=attribution?.classification||'insufficient_evidence';
     const isHidden=hiddenSignalIdentities.has(signalActivityIdentity(candidate));
     if(isHidden && !showHiddenSignals) return false;
-    if(hideInactiveCandidates && (!validationActivityWindowStarted || !validationActivity.has(id))) return false;
-    if(hideBackground && (classification==='background_confounded'||attribution?.baseline_active===true)) return false;
+    if(!isHidden && hideInactiveCandidates && (!validationActivityWindowStarted || !validationActivity.has(id))) return false;
+    if(!isHidden && hideBackground && (classification==='background_confounded'||attribution?.baseline_active===true)) return false;
     const searchable=[candidate.can_id,'byte '+Math.floor(candidate.start_bit/8),
       'bit '+candidate.start_bit,candidate.locked_label,classification].join(' ').toLowerCase();
     return searchable.includes(filter);
