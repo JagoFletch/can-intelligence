@@ -18,7 +18,6 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 	ticker := time.NewTicker(receiverRetryInterval)
 	defer ticker.Stop()
 
-	activeInterface := ""
 	for {
 		if ctx.Err() != nil {
 			return
@@ -30,7 +29,6 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 			if a.capture.hasActiveSession() {
 				_ = a.capture.stopAndWait()
 			}
-			activeInterface = ""
 		} else {
 			status := a.capture.getStatus()
 			if status.Running && status.Interface != source.interfaceName {
@@ -45,7 +43,6 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 						log.Printf("Could not stop old HS-CAN interface: %s (%v)", output, err)
 					}
 				}
-				activeInterface = ""
 			}
 
 			status = a.capture.getStatus()
@@ -70,11 +67,9 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 				if configErr != nil {
 					a.capture.setCaptureError(configErr)
 				} else {
-					activeInterface = source.interfaceName
 					log.Printf("Automatic receive pipeline running on %s", source.interfaceName)
 				}
 			} else {
-				activeInterface = status.Interface
 			}
 		}
 
@@ -165,20 +160,8 @@ func interfaceIsPresent(name string) bool {
 	return err == nil
 }
 
-func interruptTrainingForCapture(dbCaptureID int64, reason string) error {
-	// A zero ID cannot own a training session.
-	if dbCaptureID <= 0 {
-		return nil
-	}
-	return interruptTrainingCapture(defaultTrainingDB(), dbCaptureID, reason)
-}
-
-// defaultTrainingDB is intentionally not used; the App-owned database is
-// passed through the method below to keep all writes on the configured DB.
-func defaultTrainingDB() interface{ Exec(string, ...any) (interface{}, error) } { return nil }
-
 func (a *App) interruptTrainingForCapture(captureID int64, reason string) error {
-	if captureID <= 0 || a.db == nil {
+	if captureID <= 0 || a.db == nil || a.training == nil {
 		return nil
 	}
 	a.training.mu.Lock()
