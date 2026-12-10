@@ -1795,7 +1795,7 @@ async function refreshCAN() {
     const adapterReady = s.adapter_connected && s.interface_exists;
     const running = s.interface_up === true;
     const protectedMode = s.listen_only === true;
-    const bitrateMatch = (s.interface_details || "").match(/\\bbitrate\\s+(\\d+)/);
+    const bitrateMatch = (s.interface_details || "").match(/\bbitrate\s+(\d+)/);
     const configuredBitrate = bitrateMatch ? Number(bitrateMatch[1]) : 0;
 
     setText('can-mode-notice',
