@@ -37,7 +37,6 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 		"application": map[string]interface{}{
 			"health": "ok",
 			"capture": a.capture.getStatus(),
-			"analysis": a.analysis.Status(),
 		},
 		"commands": map[string]diagnosticCommandResult{},
 		"database": map[string]interface{}{},
