@@ -629,6 +629,7 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 .signal-activity-fill { display:block; height:100%; background:linear-gradient(90deg,#377d76,#65d6bd); }
 .signal-activity-state { color:var(--accent); font-size:12px; }
 .signal-activity-summary { margin:7px 0; font-size:11px; }
+body.validation-open { overflow:hidden; }
 .validation-popover[hidden] { display:none; }
 .validation-popover { position:fixed; inset:0; z-index:1000; display:grid; place-items:center; padding:18px; }
 .validation-popover-scrim { position:absolute; inset:0; background:#0009; backdrop-filter:blur(3px); }
@@ -1347,10 +1348,7 @@ body.training-open { overflow:hidden; }
   <div id="validation-popover" class="validation-popover" hidden role="dialog" aria-modal="true" aria-label="Signal validation">
     <div class="validation-popover-scrim"></div>
 <div class="validation-popover-panel">
-        <div class="validation-popover-head"><strong>Signal validation</strong><button type="button" class="validation-popover-close" aria-label="Close validation">×</button></div><div class="panel-head" hidden>
-          <strong>Watch a candidate respond to real vehicle activity</strong>
-          <span class="metric-note" id="validation-live-status">Waiting for CAN data</span>
-        </div>
+        <div class="validation-popover-head"><div><strong>Signal validation</strong><div class="metric-note" id="validation-live-status">Waiting for CAN data</div></div><button type="button" class="validation-popover-close" aria-label="Close validation">×</button></div>
         <div class="panel-body">
           
           <div class="validation-controls">
