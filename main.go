@@ -109,6 +109,7 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
+	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/can/status", app.handleCANStatus)
 	mux.HandleFunc("/api/can/configure", app.handleCANConfigure)
@@ -1724,6 +1725,13 @@ input,select,textarea { accent-color:var(--accent); }
           Run bitrate sweep
         </button>
         <pre id="bitrate-sweep-results">No sweep run yet.</pre>
+      </div>
+    </div>
+    <div class="panel">
+      <div class="panel-head"><strong>System diagnostic report</strong><span class="metric-note">Read-only · no CAN transmission</span></div>
+      <div class="panel-body">
+        <p class="metric-note">Generate a report containing adapter, interface, receiver, database and service health information. Raw CAN frame payloads are never included.</p>
+        <a class="action-button primary" href="/api/diagnostics/report" style="display:inline-flex;align-items:center;text-decoration:none">Generate diagnostic report</a>
       </div>
     </div>
     <div class="notice" id="can-mode-notice">
