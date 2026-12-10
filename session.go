@@ -107,54 +107,18 @@ func (a *App) handleSessionStart(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 		return
 	}
-
-	canControlMutex.Lock()
-	defer canControlMutex.Unlock()
-
-	if a.capture.hasActiveSession() {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "A capture session is already running"})
+	if a.capture == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Automatic receiver is unavailable"})
 		return
 	}
-
-	source, err := selectedCaptureSource()
-	if err != nil {
-		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
-		return
-	}
-
-	var request sessionStartRequest
-	if r.Body != nil {
-		r.Body = http.MaxBytesReader(w, r.Body, 1024)
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil && err != io.EOF {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid session start request"})
-			return
-		}
-	}
-
-	if source.networkType == "physical" {
-		if err := requireVANMode(); err != nil {
-			writeJSON(w, http.StatusForbidden, map[string]string{"error": err.Error()})
-			return
-		}
-	}
-
-	if err := prepareManagedCaptureSource(source, request.Bitrate); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-		return
-	}
-
-	if err := a.capture.start(); err != nil {
-		if source.interfaceName == "can0" {
-			_, _ = canCommand("link", "set", "can0", "down")
-		}
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-		return
-	}
-
 	status := a.capture.getStatus()
+	if !status.Running {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "The automatic receiver is not ready: " + status.Error})
+		return
+	}
 	writeJSON(w, http.StatusOK, map[string]interface{}{
 		"success": true,
-		"message": "Capture session started. Physical CAN is operating in verified listen-only mode.",
+		"message": "The continuous receive pipeline is already running. No separate capture session needs to be started.",
 		"session": status,
 	})
 }
@@ -164,40 +128,7 @@ func (a *App) handleSessionStop(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 		return
 	}
-
-	canControlMutex.Lock()
-	defer canControlMutex.Unlock()
-
-	status := a.capture.getStatus()
-	if !status.Running {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "No capture session is running"})
-		return
-	}
-
-	if err := a.capture.stopAndWait(); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
-		return
-	}
-
-	analysisStarted := false
-	var analysisRunID int64
-	analysisMessage := "Capture saved. Automatic analysis was not started."
-	if a.analysis != nil {
-		if runID, analysisErr := a.analysis.Start(); analysisErr == nil {
-			analysisStarted = true
-			analysisRunID = runID
-			analysisMessage = "Capture saved. Stored CAN evidence is being analysed automatically."
-		} else {
-			analysisMessage = "Capture saved. Automatic analysis could not start: " + analysisErr.Error()
-		}
-	}
-
-	writeJSON(w, http.StatusOK, map[string]interface{}{
-		"success": true,
-		"message": "Capture session stopped and finalised.",
-		"session": a.capture.getStatus(),
-		"analysis_started": analysisStarted,
-		"analysis_run_id": analysisRunID,
-		"analysis_message": analysisMessage,
+	writeJSON(w, http.StatusConflict, map[string]string{
+		"error": "The CAN receiver runs continuously and cannot be stopped from the Live Monitor. Only Signal Activity has a routine start/stop control.",
 	})
 }
