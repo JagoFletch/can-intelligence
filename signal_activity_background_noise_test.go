@@ -74,4 +74,15 @@ func TestBackgroundNoiseSessionStoresObservedCandidatesWithoutDeletingFrames(t *
 	if err:=db.QueryRow(`SELECT COUNT(*) FROM can_frames`).Scan(&frameCount);err!=nil {t.Fatal(err)}
 	if err:=db.QueryRow(`SELECT COUNT(*) FROM signal_activity_background_noise`).Scan(&noiseCount);err!=nil {t.Fatal(err)}
 	if frameCount!=3 || noiseCount!=1 {t.Fatalf("restore altered raw evidence or failed to remove classification: frames=%d noise=%d",frameCount,noiseCount)}
+	body,_ = json.Marshal(map[string]bool{"all":true})
+	req=httptest.NewRequest(http.MethodDelete,"/api/signal-activity/background-noise",bytes.NewReader(body))
+	rec=httptest.NewRecorder()
+	app.handleSignalActivityBackgroundNoise(rec,req)
+	if rec.Code!=http.StatusOK {t.Fatalf("reset status=%d body=%s",rec.Code,rec.Body.String())}
+	var resetResult struct { Reset bool `json:"reset"`; Restored int64 `json:"restored"`; RawFramesRetained bool `json:"raw_frames_retained"` }
+	if err:=json.Unmarshal(rec.Body.Bytes(),&resetResult);err!=nil {t.Fatal(err)}
+	if !resetResult.Reset || resetResult.Restored!=1 || !resetResult.RawFramesRetained {t.Fatalf("unexpected reset result: %+v",resetResult)}
+	if err:=db.QueryRow(`SELECT COUNT(*) FROM can_frames`).Scan(&frameCount);err!=nil {t.Fatal(err)}
+	if err:=db.QueryRow(`SELECT COUNT(*) FROM signal_activity_background_noise`).Scan(&noiseCount);err!=nil {t.Fatal(err)}
+	if frameCount!=3 || noiseCount!=0 {t.Fatalf("global reset altered raw evidence or left classifications: frames=%d noise=%d",frameCount,noiseCount)}
 }
