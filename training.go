@@ -910,18 +910,8 @@ func (a *App) handleTrainingFinish(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
 		return
 	}
-	var analysisRunID int64
-	analysisStarted := false
-	var analysisMessage string
-	if finalStatus == "completed" && a.analysis != nil {
-		if runID, analysisErr := a.analysis.Start(); analysisErr == nil {
-			analysisRunID = runID
-			analysisStarted = true
-			analysisMessage = "Stored CAN evidence is being reanalysed automatically."
-		} else {
-			analysisMessage = "Training was saved; automatic analysis could not start: " + analysisErr.Error()
-		}
-	}
+	// Signal analysis is intentionally not triggered by training completion.
+	// Raw CAN frames remain stored for future manual inspection.
 	result, err := a.training.Status()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
@@ -930,8 +920,7 @@ func (a *App) handleTrainingFinish(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, map[string]any{
 		"success": true,
 		"session": result,
-		"analysis_started": analysisStarted,
-		"analysis_run_id": analysisRunID,
-		"analysis_message": analysisMessage,
+		"analysis_started": false,
+		"analysis_message": "Automatic signal analysis is disabled; captured CAN evidence has been preserved.",
 	})
 }
