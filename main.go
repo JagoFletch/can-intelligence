@@ -869,7 +869,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
         <div id="manual-activity-list" class="signal-activity-list" aria-live="polite"></div>
         <details style="margin-top:14px">
           <summary>Registered background-noise exclusions</summary>
-          <div id="manual-noise-list" class="metric-note" style="margin-top:10px">Loading exclusions…</div>
+          <div id="manual-noise-list" class="metric-note" style="margin-top:10px" aria-live="polite">Loading exclusions…</div>
         </details>
       </div>
     </div>
@@ -1033,6 +1033,7 @@ function addFieldDiscoveryEditor(container,message,startBit,bitLength) {
   const wrap=document.createElement('div');wrap.style.cssText='margin-top:7px';
   const open=document.createElement('button');open.type='button';open.className='signal-activity-filter-button';
   open.textContent=existing?'Edit field discovery':'Name this '+(bitLength===8?'byte':'bit');
+  open.setAttribute('aria-expanded','false');
   const editor=document.createElement('div');editor.hidden=true;editor.style.cssText='padding:8px 0';
   const name=document.createElement('input');name.type='text';name.maxLength=120;name.placeholder='Field name';name.value=existing?.name||'';
   name.style.cssText='display:block;width:100%;margin:5px 0;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:inherit';
@@ -1050,7 +1051,7 @@ function addFieldDiscoveryEditor(container,message,startBit,bitLength) {
       setText('manual-session-status','Registered '+(bitLength===8?'byte '+Math.floor(startBit/8):'bit '+startBit)+' as '+name.value.trim()+'.');
     }catch(error){setText('manual-session-status','Could not register field: '+error.message);save.disabled=false;}
   });
-  open.addEventListener('click',()=>{editor.hidden=!editor.hidden;});
+  open.addEventListener('click',()=>{editor.hidden=!editor.hidden;open.setAttribute('aria-expanded',editor.hidden?'false':'true');});
   editor.append(name,category,description,save);wrap.append(open,editor);container.appendChild(wrap);
 }
 
