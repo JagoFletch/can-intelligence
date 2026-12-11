@@ -37,7 +37,7 @@ cleanup() {
 trap cleanup EXIT
 
 SNAPSHOT_DB="$STAGE/source-snapshot.db"
-printf 'Taking a consistent SQLite snapshot (live CAN reception continues)...\\n'
+printf 'Taking a consistent SQLite snapshot (live CAN reception continues)...\n'
 sqlite3 -readonly "$SOURCE_DB" ".backup '$SNAPSHOT_DB'" || fail "Could not create a consistent SQLite snapshot"
 DB="$SNAPSHOT_DB"
 
