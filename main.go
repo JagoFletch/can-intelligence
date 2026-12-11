@@ -779,6 +779,15 @@ input,select,textarea { accent-color:var(--accent); }
 <script>
 const $ = id => document.getElementById(id);
 
+// Explicit state for the manual Signal Activity workflow.
+let manualSelectedSessionID = 0;
+let manualActivityBusy = false;
+let manualActivityPayload = null;
+let manualNoiseRecords = [];
+let manualDiscoveries = [];
+let manualFieldDiscoveries = [];
+let manualSessionStatus = '';
+
 // Keep the three primary sections navigable. The controls are rendered in the
 // page, but must be wired explicitly because this application has no framework.
 document.querySelectorAll('nav [data-view]').forEach(button => {
