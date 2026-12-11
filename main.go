@@ -3349,6 +3349,7 @@ let manualSessionStatus='';
 let manualActivityPayload=null;
 let manualNoiseRecords=[];
 let manualDiscoveries=[];
+let manualFieldDiscoveries=[];
 let manualActivityBusy=false;
 
 function manualMessageIdentity(message) {
@@ -3377,11 +3378,62 @@ function renderManualDiscoveries() {
     });
     row.append(detail,remove);list.appendChild(row);
   }
+  for(const item of manualFieldDiscoveries){
+    const row=document.createElement('div');
+    row.style.cssText='display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)';
+    const detail=document.createElement('div');detail.style.minWidth='0';
+    const field=item.bit_length===8?'Byte '+Math.floor(item.start_bit/8):'Bit '+item.start_bit;
+    const heading=document.createElement('strong');heading.textContent=item.name+' · '+item.category;
+    const meta=document.createElement('div');meta.className='metric-note';
+    meta.textContent='0x'+Number(item.can_id).toString(16).toUpperCase()+' · '+field+' · '+(item.extended?'extended':'standard')+' · network '+item.network_id+' · session #'+item.source_session_id;
+    detail.append(heading,meta);
+    if(item.description){const note=document.createElement('div');note.className='metric-note';note.textContent=item.description;detail.appendChild(note);}
+    const remove=document.createElement('button');remove.type='button';remove.className='signal-activity-filter-button';remove.textContent='Remove';
+    remove.addEventListener('click',async()=>{
+      try{await manualJSON('/api/discoveries/manual-fields',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id})});await refreshManualDiscoveries();if(manualActivityPayload)renderManualActivity();}
+      catch(error){setText('manual-discovery-count','Could not remove field: '+error.message);}
+    });
+    row.append(detail,remove);list.appendChild(row);
+  }
 }
 async function refreshManualDiscoveries() {
-  const data=await manualJSON('/api/discoveries/manual-messages');
-  manualDiscoveries=data.discoveries||[];
+  const [messages,fields]=await Promise.all([
+    manualJSON('/api/discoveries/manual-messages'),
+    manualJSON('/api/discoveries/manual-fields')
+  ]);
+  manualDiscoveries=messages.discoveries||[];
+  manualFieldDiscoveries=fields.discoveries||[];
   renderManualDiscoveries();
+}
+function manualFieldIdentity(message,startBit,bitLength) {
+  return [Number(message.network_id),Number(message.can_id),message.extended?1:0,
+    Number(startBit),Number(bitLength),'little_endian'].join(':');
+}
+function addFieldDiscoveryEditor(container,message,startBit,bitLength) {
+  const existing=manualFieldDiscoveries.find(item=>manualFieldIdentity(item,item.start_bit,item.bit_length)===
+    manualFieldIdentity(message,startBit,bitLength));
+  const wrap=document.createElement('div');wrap.style.cssText='margin-top:7px';
+  const open=document.createElement('button');open.type='button';open.className='signal-activity-filter-button';
+  open.textContent=existing?'Edit field discovery':'Name this '+(bitLength===8?'byte':'bit');
+  const editor=document.createElement('div');editor.hidden=true;editor.style.cssText='padding:8px 0';
+  const name=document.createElement('input');name.type='text';name.maxLength=120;name.placeholder='Field name';name.value=existing?.name||'';
+  name.style.cssText='display:block;width:100%;margin:5px 0;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:inherit';
+  const category=document.createElement('input');category.type='text';category.maxLength=80;category.placeholder='Category';category.value=existing?.category||'';category.style.cssText=name.style.cssText;
+  const description=document.createElement('textarea');description.rows=2;description.maxLength=500;description.placeholder='Optional notes';description.value=existing?.description||'';description.style.cssText=name.style.cssText+';resize:vertical';
+  const save=document.createElement('button');save.type='button';save.className='signal-activity-filter-button';save.textContent='Save field discovery';
+  save.addEventListener('click',async()=>{
+    save.disabled=true;
+    try{
+      await manualJSON('/api/discoveries/manual-fields',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({session_id:manualSelectedSessionID,network_id:message.network_id,can_id:message.can_id,
+          extended:message.extended,start_bit:startBit,bit_length:bitLength,byte_order:'little_endian',
+          name:name.value,category:category.value,description:description.value})});
+      await refreshManualDiscoveries();renderManualActivity();
+      setText('manual-session-status','Registered '+(bitLength===8?'byte '+Math.floor(startBit/8):'bit '+startBit)+' as '+name.value.trim()+'.');
+    }catch(error){setText('manual-session-status','Could not register field: '+error.message);save.disabled=false;}
+  });
+  open.addEventListener('click',()=>{editor.hidden=!editor.hidden;});
+  editor.append(name,category,description,save);wrap.append(open,editor);container.appendChild(wrap);
 }
 
 function manualNoiseIdentity(item) {
@@ -3502,6 +3554,7 @@ function renderManualActivity() {
       byteLabel.textContent=excludedBits?'Byte '+byte.index+' · aggregate hidden ('+excludedBits+' excluded bits)':'Byte '+byte.index+' · '+byte.samples+' samples · '+byte.changes+' changes · '+byte.unique_values+' distinct values';
       byteHead.appendChild(byteLabel);
       if(!excludedBits && byte.changes>0){
+        addFieldDiscoveryEditor(byteRow,message,byte.start_bit,8);
         const markByte=document.createElement('button');markByte.type='button';markByte.className='signal-activity-filter-button';
         markByte.textContent=activeNoise.has(byteKey)?'Already background':'Mark active byte as background';
         markByte.disabled=activeNoise.has(byteKey);
@@ -3522,7 +3575,7 @@ function renderManualActivity() {
         const bitStats=document.createElement('div');bitStats.className='metric-note';
         bitStats.textContent='0: '+bit.zero_count+' · 1: '+bit.one_count+' · changes: '+bit.transitions;
         bitCell.append(bitLabel,bitStats);
-        if(bit.transitions>0){
+        if(bit.transitions>0){addFieldDiscoveryEditor(bitCell,message,bit.start_bit,1);}
           const markBit=document.createElement('button');markBit.type='button';markBit.className='signal-activity-filter-button';
           markBit.style.cssText='margin-top:5px;width:100%;font-size:11px;padding:5px';
           markBit.textContent=activeNoise.has(bitKey)?'Background':'Mark active bit';
