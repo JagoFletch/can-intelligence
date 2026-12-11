@@ -7,7 +7,6 @@ import (
 	"fmt"
 	"log"
 	"net/http"
-	"net/url"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -86,21 +85,8 @@ func main() {
 		log.Fatalf("Cannot recover interrupted activity sessions: %v", err)
 	}
 
-	readerURL := url.URL{Scheme: "file", Path: dbPath}
-	readerDSN := readerURL.String() + "?mode=ro&_busy_timeout=5000&_query_only=1"
-	readerDB, err := sql.Open("sqlite3", readerDSN)
-	if err != nil {
-		log.Fatalf("Cannot open read-only analysis database: %v", err)
-	}
-	defer readerDB.Close()
-	readerDB.SetMaxOpenConns(1)
-	if err := readerDB.Ping(); err != nil {
-		log.Fatalf("Cannot access read-only analysis database: %v", err)
-	}
-
 	captureManager := NewCaptureManager(db)
-	analysisManager := NewSignalAnalysisManager(db, readerDB)
-	app := &App{db: db, capture: captureManager, analysis: analysisManager}
+	app := &App{db: db, capture: captureManager}
 
 	receiverContext, receiverCancel := context.WithCancel(context.Background())
 	receiverDone := make(chan struct{})
@@ -126,17 +112,6 @@ func main() {
 	mux.HandleFunc("/api/database/summary", app.handleDatabaseSummary)
 	mux.HandleFunc("/api/database/captures", app.handleDatabaseCaptures)
 	mux.HandleFunc("/api/database/frames", app.handleDatabaseFrames)
-	mux.HandleFunc("/api/discoveries/messages", app.handleDiscoveredMessages)
-	mux.HandleFunc("/api/analysis/start", app.handleAnalysisStart)
-	mux.HandleFunc("/api/analysis/status", app.handleAnalysisStatus)
-	mux.HandleFunc("/api/discoveries/candidates", app.handleSignalCandidates)
-	mux.HandleFunc("/api/analysis/signal-context", app.handleSignalContext)
-	mux.HandleFunc("/api/validation/live", app.handleValidationLive)
-	mux.HandleFunc("/api/validation/lock", app.handleValidationLock)
-	mux.HandleFunc("/api/validation/unlock", app.handleValidationUnlock)
-	mux.HandleFunc("/api/signal-activity/hidden", app.handleSignalActivityHidden)
-	mux.HandleFunc("/api/signal-activity/background-noise", app.handleSignalActivityBackgroundNoise)
-	mux.HandleFunc("/api/analysis/baseline", app.handleBaselineAnalysis)
 
 	server := &http.Server{
 		Addr:              listenAddress,
