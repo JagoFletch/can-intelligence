@@ -3,6 +3,8 @@ const assert = require('node:assert/strict');
 
 const main = fs.readFileSync('main.go', 'utf8');
 const sessions = fs.readFileSync('activity_sessions.go', 'utf8');
+const capture = fs.readFileSync('capture.go', 'utf8');
+const exporter = fs.readFileSync('scripts/export-dataset.sh', 'utf8');
 
 function requireText(source, text, description) {
   assert.ok(source.includes(text), `Missing UI/API contract: ${description}`);
@@ -25,4 +27,10 @@ requireText(sessions, 'SessionID int64 `json:"session_id"`', 'end endpoint reque
 requireText(sessions, 'WHERE id = ? AND status = \'active\'', 'end endpoint only closes requested active session');
 requireText(sessions, 'no session was ended', 'mismatched session is rejected without side effects');
 
-console.log('Manual activity UI/API contract checks passed.');
+requireText(capture, 'catalogueUpdatesDisabled', 'derived catalogue failures do not stop raw capture');
+requireText(capture, 'raw frames were retained', 'raw-frame retention warning on catalogue failure');
+requireText(exporter, 'SOURCE_DB=', 'exporter reads the configured live database');
+requireText(exporter, '.backup', 'exporter creates a consistent SQLite snapshot');
+assert.ok(!exporter.includes('A capture is still running. Stop it before exporting.'), 'export must not require stopping the automatic receiver');
+
+console.log('Manual activity UI/API and raw-data safety contract checks passed.');
