@@ -930,7 +930,6 @@ input,select,textarea { accent-color:var(--accent); }
         </details>
       </div>
     </div>
-    </div>
   </section>
 
   
@@ -939,31 +938,6 @@ input,select,textarea { accent-color:var(--accent); }
 
 <script>
 const $ = id => document.getElementById(id);
-let validationCandidates = [];
-let validationCursor = 0;
-let validationRunID = 0;
-let validationValues = new Map();
-let validationSeenStates = new Map();
-let validationActivity = new Map();
-let validationObservedInWindow = new Map();
-let hiddenSignalIdentities = new Set();
-let showHiddenSignals = false;
-let hiddenSignalRequestRunning = false;
-let backgroundNoiseIdentities = new Map();
-let showBackgroundNoise = false;
-let backgroundNoiseRequestRunning = false;
-let validationActivityWindowStarted = false;
-let validationActivityWindowActive = false;
-let validationActivityWindowStartFrameID = 0;
-let validationActivityWindowEndFrameID = 0;
-let validationActivityWindowRunID = 0;
-let validationActivityWindowMarkedBackground = false;
-let validationAttributions = new Map();
-let validationPollInFlight = false;
-let validationInitialised = false;
-
-
-
 function setText(id, value) {
   const element = $(id);
   if (element) element.textContent = value;
@@ -976,6 +950,8 @@ async function refresh() {
     const s = await response.json();
 
 
+    setText('selected-mode',s.network_type==='virtual'?'HOME':s.network_type==='physical'?'VAN':'Unavailable');
+    setText('selected-capture-source',s.capture_interface||'Unavailable');
     setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
     setText('adapter-note', s.adapter_connected ? 'CANable V2 · gs_usb' : 'USB adapter not detected');
     setText('interface', s.interface_exists ? s.interface_state.toUpperCase() : 'Missing');
@@ -985,6 +961,7 @@ async function refresh() {
     setText('messages', s.database_messages.toLocaleString());
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
     setText('can-detail', s.interface_exists ? s.interface_state : 'Not present');
+    setText('clock',new Date(s.server_time).toLocaleTimeString());
     setText('updated', 'Updated ' + new Date(s.server_time).toLocaleTimeString());
     setText('refresh-state', 'Live · refreshes every 3 seconds');
   } catch (error) {
