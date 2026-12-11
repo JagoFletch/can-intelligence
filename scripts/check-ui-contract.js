@@ -30,6 +30,10 @@ requireText(sessions, 'no session was ended', 'mismatched session is rejected wi
 
 requireText(capture, 'catalogueUpdatesDisabled', 'derived catalogue failures do not stop raw capture');
 requireText(capture, 'raw frames were retained', 'raw-frame retention warning on catalogue failure');
+requireText(capture, 'frame.canID&0x20000000', 'SocketCAN error-frame flag detection');
+requireText(capture, 'frame.error', 'SocketCAN error-frame storage and catalogue exclusion');
+requireText(capture, 'errorFrame', 'raw CAN error flag persisted to SQLite');
+
 requireText(exporter, 'SOURCE_DB=', 'exporter reads the configured live database');
 requireText(exporter, '.backup', 'exporter creates a consistent SQLite snapshot');
 assert.ok(!exporter.includes('A capture is still running. Stop it before exporting.'), 'export must not require stopping the automatic receiver');
