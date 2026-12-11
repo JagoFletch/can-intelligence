@@ -49,6 +49,12 @@ export_csv() {
 
 printf 'Exporting capture and network metadata...\n'
 
+export_csv "schema-versions.csv" "
+SELECT version, applied_at
+FROM schema_version
+ORDER BY version;
+"
+
 export_csv "networks.csv" "
 SELECT id, name, interface, bitrate, description, created_at,
        network_type, network_key
@@ -303,6 +309,7 @@ frames-*.csv.gz
   CAN IDs are represented as hexadecimal strings (for example, 0x123).
   Frame IDs are retained so the chunks can be reassembled in order.
 
+schema-versions.csv
 networks.csv
 captures.csv
 activity-sessions.csv
