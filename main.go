@@ -149,6 +149,7 @@ func main() {
 	mux.HandleFunc("/api/validation/lock", app.handleValidationLock)
 	mux.HandleFunc("/api/validation/unlock", app.handleValidationUnlock)
 	mux.HandleFunc("/api/signal-activity/hidden", app.handleSignalActivityHidden)
+	mux.HandleFunc("/api/signal-activity/background-noise", app.handleSignalActivityBackgroundNoise)
 	mux.HandleFunc("/api/analysis/baseline", app.handleBaselineAnalysis)
 	mux.HandleFunc("/api/training/protocol", app.handleTrainingProtocol)
 	mux.HandleFunc("/api/training/status", app.handleTrainingStatus)
@@ -655,6 +656,8 @@ footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
 .signal-activity-state { color:var(--accent); font-size:12px; }
 .signal-activity-summary { margin:7px 0; font-size:11px; }
 .signal-activity-row.hidden-signal { opacity:.58; }
+.signal-activity-row.background-noise { opacity:.58; }
+.signal-activity-row.background-noise .signal-activity-row-name::after { content:" · BACKGROUND"; color:var(--muted); font-size:9px; letter-spacing:.4px; }
 .signal-activity-hide-one.is-hidden { width:auto; padding:0 5px; border:1px solid var(--line); border-radius:5px; font-size:9px; letter-spacing:.4px; cursor:default; }
 body.validation-open { overflow:hidden; }
 .validation-popover[hidden] { display:none; }
@@ -1443,6 +1446,8 @@ input,select,textarea { accent-color:var(--accent); }
     <div class="signal-activity-toolbar">
       <input id="signal-activity-filter" type="search" placeholder="Filter by CAN ID, field or interpretation…" autocomplete="off">
       <button id="signal-activity-test-window" class="signal-activity-filter-button" type="button" aria-pressed="false">Start test window</button>
+      <button id="signal-activity-mark-background" class="signal-activity-filter-button" type="button" hidden>Mark session as background noise</button>
+      <button id="signal-activity-toggle-background" class="signal-activity-filter-button" type="button" aria-pressed="false" hidden>Show background noise (0)</button>
       <button id="signal-activity-toggle-hidden" class="signal-activity-filter-button" type="button" aria-pressed="false">Show hidden (0)</button>
       <label class="signal-activity-toggle"><input id="signal-activity-hide-background" type="checkbox" checked> Hide baseline / background candidates</label>
     </div>
@@ -1727,9 +1732,15 @@ let validationObservedInWindow = new Map();
 let hiddenSignalIdentities = new Set();
 let showHiddenSignals = false;
 let hiddenSignalRequestRunning = false;
+let backgroundNoiseIdentities = new Map();
+let showBackgroundNoise = false;
+let backgroundNoiseRequestRunning = false;
 let validationActivityWindowStarted = false;
 let validationActivityWindowActive = false;
 let validationActivityWindowStartFrameID = 0;
+let validationActivityWindowEndFrameID = 0;
+let validationActivityWindowRunID = 0;
+let validationActivityWindowMarkedBackground = false;
 let validationAttributions = new Map();
 let validationPollInFlight = false;
 let validationInitialised = false;
@@ -3445,6 +3456,68 @@ async function refreshHiddenSignalIdentities() {
   }
 }
 
+async function refreshBackgroundNoiseIdentities() {
+  try {
+    const response=await fetch('/api/signal-activity/background-noise',{cache:'no-store'});
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'Could not load background-noise records');
+    backgroundNoiseIdentities=new Map((data.background_noise||[]).map(item=>[
+      [Number(item.network_id||0),Number(item.can_id),item.extended?1:0,
+       Number(item.start_bit),Number(item.bit_length),String(item.byte_order||'')].join(':'),
+      Number(item.id)
+    ]));
+    renderSignalActivityList();
+  } catch(error) {
+    setText('validation-live-status','Background-noise records unavailable: '+error.message);
+  }
+}
+async function restoreBackgroundNoise(candidate) {
+  if(backgroundNoiseRequestRunning) return;
+  const recordID=backgroundNoiseIdentities.get(signalActivityIdentity(candidate));
+  if(!recordID) return;
+  backgroundNoiseRequestRunning=true;
+  try {
+    const response=await fetch('/api/signal-activity/background-noise',{
+      method:'DELETE',cache:'no-store',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({id:recordID})
+    });
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'Could not restore signal');
+    await refreshBackgroundNoiseIdentities();
+    setText('validation-live-status','Signal restored from background-noise exclusions.');
+  } catch(error) {
+    setText('validation-live-status','Could not restore signal: '+error.message);
+  } finally { backgroundNoiseRequestRunning=false; }
+}
+async function markSessionAsBackgroundNoise() {
+  const button=$('signal-activity-mark-background');
+  if(backgroundNoiseRequestRunning || !validationActivityWindowRunID ||
+     validationActivityWindowEndFrameID<=validationActivityWindowStartFrameID) return;
+  if(!window.confirm('Permanently classify every candidate signal observed during this completed test window as background noise? Raw CAN frames and analysis evidence will be kept.')) return;
+  backgroundNoiseRequestRunning=true;
+  if(button) button.disabled=true;
+  try {
+    const response=await fetch('/api/signal-activity/background-noise',{
+      method:'POST',cache:'no-store',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({run_id:validationActivityWindowRunID,
+        start_frame_id:validationActivityWindowStartFrameID,end_frame_id:validationActivityWindowEndFrameID})
+    });
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'Could not save background-noise session');
+    validationActivityWindowMarkedBackground=true;
+    await refreshBackgroundNoiseIdentities();
+    setText('validation-live-status',(data.added||0).toLocaleString()+
+      ' signals added to permanent background noise; '+(data.already_present||0).toLocaleString()+
+      ' were already classified. Raw CAN data retained.');
+  } catch(error) {
+    setText('validation-live-status','Could not save background-noise session: '+error.message);
+  } finally {
+    backgroundNoiseRequestRunning=false;
+    if(button) button.disabled=false;
+    renderSignalActivityList();
+  }
+}
+
 async function setSignalActivityHidden(candidate, hidden) {
   if(hiddenSignalRequestRunning) return;
   hiddenSignalRequestRunning=true;
@@ -3474,10 +3547,13 @@ function renderSignalActivityList() {
     const id=Number(candidate.candidate_id);
     const attribution=validationAttributions.get(id);
     const classification=attribution?.classification||'insufficient_evidence';
-    const isHidden=hiddenSignalIdentities.has(signalActivityIdentity(candidate));
+    const identity=signalActivityIdentity(candidate);
+    const isHidden=hiddenSignalIdentities.has(identity);
+    const isBackground=backgroundNoiseIdentities.has(identity);
     if(isHidden && !showHiddenSignals) return false;
+    if(isBackground && !showBackgroundNoise) return false;
     if(!validationActivityWindowStarted || !validationObservedInWindow.has(id)) return false;
-    if(!isHidden && hideBackground && (classification==='background_confounded'||attribution?.baseline_active===true)) return false;
+    if(!isHidden && !isBackground && hideBackground && (classification==='background_confounded'||attribution?.baseline_active===true)) return false;
     const searchable=[candidate.can_id,'byte '+Math.floor(candidate.start_bit/8),
       'bit '+candidate.start_bit,candidate.locked_label,classification].join(' ').toLowerCase();
     return searchable.includes(filter);
@@ -3492,6 +3568,14 @@ function renderSignalActivityList() {
   const hiddenCount=validationCandidates.filter(candidate=>validationObservedInWindow.has(Number(candidate.candidate_id)) && hiddenSignalIdentities.has(signalActivityIdentity(candidate))).length;
   const hiddenToggle=$('signal-activity-toggle-hidden');
   if(hiddenToggle){hiddenToggle.hidden=hiddenCount===0;hiddenToggle.textContent=(showHiddenSignals?'Hide hidden':'Show hidden')+' ('+hiddenCount+')';hiddenToggle.setAttribute('aria-pressed',String(showHiddenSignals));}
+  const backgroundToggle=$('signal-activity-toggle-background');
+  if(backgroundToggle){backgroundToggle.hidden=backgroundNoiseIdentities.size===0;backgroundToggle.textContent=(showBackgroundNoise?'Hide background noise':'Show background noise')+' ('+backgroundNoiseIdentities.size+')';backgroundToggle.setAttribute('aria-pressed',String(showBackgroundNoise));}
+  const markBackgroundButton=$('signal-activity-mark-background');
+  if(markBackgroundButton){
+    markBackgroundButton.hidden=!validationActivityWindowStarted||validationActivityWindowActive||
+      validationActivityWindowEndFrameID<=validationActivityWindowStartFrameID||validationActivityWindowMarkedBackground;
+    markBackgroundButton.textContent='Mark session as background noise';
+  }
   const testWindowButton=$('signal-activity-test-window');
   if(testWindowButton){
     testWindowButton.setAttribute('aria-pressed',String(validationActivityWindowActive));
@@ -3516,7 +3600,8 @@ function renderSignalActivityList() {
     const value=live&&Number.isFinite(live.receivedAt)&&performance.now()-live.receivedAt<=3000?Number(live.value):null, activity=validationActivity.get(id);
     const row=document.createElement('div');
     const isHidden=hiddenSignalIdentities.has(signalActivityIdentity(candidate));
-    row.className='signal-activity-row'+(activity?' recent':'')+(isHidden?' hidden-signal':'');
+    const isBackground=backgroundNoiseIdentities.has(signalActivityIdentity(candidate));
+    row.className='signal-activity-row'+(activity?' recent':'')+(isHidden?' hidden-signal':'')+(isBackground?' background-noise':'');
     row.tabIndex=0; row.setAttribute('role','button');
     row.setAttribute('aria-label','Open '+(candidate.locked_label||candidate.can_id)+' signal validation');
     row.addEventListener('click',()=>openSignalValidation(candidate));
@@ -3541,9 +3626,11 @@ function renderSignalActivityList() {
       const state=document.createElement('span'); state.className='signal-activity-state'; state.textContent=value===null?'—':'●'; visual.appendChild(state);
     }
     const hide=document.createElement('button'); hide.type='button'; hide.className='signal-activity-hide-one';
-    hide.textContent=isHidden?'HIDDEN':'×'; hide.title=isHidden?'Excluded from Signal Activity':'Hide signal in future Signal Activity sessions';
-    hide.setAttribute('aria-label',isHidden?'Signal is hidden from normal activity view':'Hide '+candidate.can_id+' bit '+candidate.start_bit);
-    if(isHidden){hide.disabled=true;hide.classList.add('is-hidden');}
+    hide.textContent=isBackground?'BG':isHidden?'HIDDEN':'×';
+    hide.title=isBackground?'Restore signal from background-noise exclusions':isHidden?'Excluded from Signal Activity':'Hide signal in future Signal Activity sessions';
+    hide.setAttribute('aria-label',isBackground?'Restore '+candidate.can_id+' from background noise':isHidden?'Signal is hidden from normal activity view':'Hide '+candidate.can_id+' bit '+candidate.start_bit);
+    if(isBackground) hide.addEventListener('click',event=>{event.stopPropagation();restoreBackgroundNoise(candidate);});
+    else if(isHidden){hide.disabled=true;hide.classList.add('is-hidden');}
     else hide.addEventListener('click',event=>{event.stopPropagation();setSignalActivityHidden(candidate,true);});
     row.append(name,visual,hide); list.appendChild(row);
   }
@@ -3556,6 +3643,15 @@ document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('validat
 $('signal-activity-hide-background').addEventListener('change',renderSignalActivityList);
 $('signal-activity-test-window').addEventListener('click',async()=>{
   if(validationActivityWindowActive){
+    try {
+      const response=await fetch('/api/validation/live?boundary=1',{cache:'no-store'});
+      const data=await response.json();
+      if(!response.ok) throw new Error(data.error||'Could not close test-window boundary');
+      validationActivityWindowEndFrameID=Number(data.window_start_frame_id||validationCursor);
+    } catch(error) {
+      validationActivityWindowEndFrameID=validationCursor;
+      setText('validation-live-status','Test window ended using the latest received frame boundary.');
+    }
     validationActivityWindowActive=false;
     renderSignalActivityList();
     return;
@@ -3572,11 +3668,17 @@ $('signal-activity-test-window').addEventListener('click',async()=>{
   validationActivity.clear();
   validationObservedInWindow.clear();
   showHiddenSignals=false;
+  showBackgroundNoise=false;
   validationActivityWindowStarted=true;
   validationActivityWindowActive=true;
   validationActivityWindowStartFrameID=boundary;
+  validationActivityWindowEndFrameID=0;
+  validationActivityWindowRunID=validationRunID;
+  validationActivityWindowMarkedBackground=false;
   renderSignalActivityList();
 });
+$('signal-activity-mark-background').addEventListener('click',markSessionAsBackgroundNoise);
+$('signal-activity-toggle-background').addEventListener('click',()=>{showBackgroundNoise=!showBackgroundNoise;renderSignalActivityList();});
 $('signal-activity-toggle-hidden').addEventListener('click',()=>{showHiddenSignals=!showHiddenSignals;renderSignalActivityList();});
 
 $('validation-candidate-select').addEventListener('change',()=>loadValidationCandidateSettings(selectedValidationCandidate()));
@@ -3600,6 +3702,7 @@ $('validation-set-maximum').addEventListener('click',()=>{
 
 refreshLiveValidation(true);
 refreshHiddenSignalIdentities();
+refreshBackgroundNoiseIdentities();
 setInterval(() => {
   refreshLiveValidation(false);
   if (!$('signal-activity').hidden) {
