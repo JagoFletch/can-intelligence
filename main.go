@@ -1172,6 +1172,7 @@ function renderManualActivity() {
     return [message.can_id_hex,'0x'+Number(message.can_id).toString(16).toUpperCase(),
       message.extended?'extended':'standard',message.frames,message.network_id].join(' ').toLowerCase().includes(manualMessageFilter);
   });
+  if(manualSelectedMessageKey&&!filtered.some(message=>keyFor(message)===manualSelectedMessageKey))manualSelectedMessageKey='';
   const workspace=document.createElement('div');workspace.className='activity-workspace';
   workspace.dataset.mobileState=manualSelectedMessageKey?'detail':'list';
   const browser=document.createElement('section');browser.className='message-browser';
