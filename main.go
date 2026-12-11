@@ -82,6 +82,9 @@ func main() {
 	if err := recoverInterruptedCaptures(db); err != nil {
 		log.Fatalf("Cannot recover interrupted capture sessions: %v", err)
 	}
+	if err := recoverInterruptedActivitySessions(db); err != nil {
+		log.Fatalf("Cannot recover interrupted activity sessions: %v", err)
+	}
 	if err := recoverInterruptedTrainingSessions(db); err != nil {
 		log.Fatalf("Cannot recover interrupted guided training sessions: %v", err)
 	}
@@ -118,6 +121,9 @@ func main() {
 	mux.HandleFunc("/api/can/status", app.handleCANStatus)
 	mux.HandleFunc("/api/capture/status", app.capture.handleCaptureStatus)
 	mux.HandleFunc("/api/capture/frames", app.capture.handleRecentFrames)
+	mux.HandleFunc("/api/activity-sessions", app.handleActivitySessions)
+	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
+	mux.HandleFunc("/api/activity-sessions/end", app.handleActivitySessionEnd)
 	mux.HandleFunc("/api/database/summary", app.handleDatabaseSummary)
 	mux.HandleFunc("/api/database/captures", app.handleDatabaseCaptures)
 	mux.HandleFunc("/api/database/frames", app.handleDatabaseFrames)
