@@ -900,6 +900,8 @@ function manualFieldIdentity(message,startBit,bitLength) {
     Number(startBit),Number(bitLength),'little_endian'].join(':');
 }
 function addFieldDiscoveryEditor(container,message,startBit,bitLength) {
+  const canAnnotate=!!manualActivityPayload&&
+    (manualActivityPayload.session.status==='completed'||manualActivityPayload.session.status==='interrupted');
   const existing=manualFieldDiscoveries.find(item=>manualFieldIdentity(item,item.start_bit,item.bit_length)===
     manualFieldIdentity(message,startBit,bitLength));
   const wrap=document.createElement('div');wrap.style.cssText='margin-top:7px';
