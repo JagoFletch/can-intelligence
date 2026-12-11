@@ -1,6 +1,9 @@
 package main
 
 import (
+	"database/sql"
+	"encoding/json"
+	"net/http/httptest"
 	"testing"
 )
 
@@ -32,4 +35,24 @@ func TestValidationLockUsesStableFieldIdentityAcrossAnalysisRuns(t *testing.T) {
 	if lockKeyForCandidate(first)==lockKeyForCandidate(reanalysed) {
 		t.Fatal("a different field position must not inherit the previous candidate lock")
 	}
+}
+
+
+func TestValidationLiveBoundaryUsesLatestStoredFrameIDWithoutAnalysis(t *testing.T) {
+	db, err := sql.Open("sqlite3", ":memory:")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	if _, err := db.Exec("CREATE TABLE can_frames (id INTEGER PRIMARY KEY)"); err != nil { t.Fatal(err) }
+	if _, err := db.Exec("INSERT INTO can_frames(id) VALUES (17), (23), (41)"); err != nil { t.Fatal(err) }
+
+	app := &App{db: db}
+	request := httptest.NewRequest("GET", "/api/validation/live?boundary=1", nil)
+	response := httptest.NewRecorder()
+	app.handleValidationLive(response, request)
+	if response.Code != 200 { t.Fatalf("boundary status = %d, body = %s", response.Code, response.Body.String()) }
+	var result struct {
+			WindowStartFrameID int64 `json:"window_start_frame_id"`
+	}
+	if err := json.Unmarshal(response.Body.Bytes(), &result); err != nil { t.Fatal(err) }
+	if result.WindowStartFrameID != 41 { t.Fatalf("window boundary = %d, want 41", result.WindowStartFrameID) }
 }
