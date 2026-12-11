@@ -164,6 +164,38 @@ func TestCaptureManagerHasActiveSession(t *testing.T) {
 	}
 }
 
+func TestWaitForSavedFramesWaitsForAlreadyReceivedFrames(t *testing.T) {
+	manager := NewCaptureManager(nil)
+	manager.mu.Lock()
+	manager.status = CaptureStatus{Running: true, FramesReceived: 10, FramesSaved: 0}
+	manager.mu.Unlock()
+
+	go func() {
+		time.Sleep(30 * time.Millisecond)
+		manager.mu.Lock()
+		manager.status.FramesSaved = 10
+		manager.mu.Unlock()
+	}()
+
+	started := time.Now()
+	if err := manager.waitForSavedFrames(time.Second); err != nil {
+		t.Fatalf("waitForSavedFrames returned an error: %v", err)
+	}
+	if time.Since(started) < 20*time.Millisecond {
+		t.Fatal("waitForSavedFrames returned before received frames were marked saved")
+	}
+}
+
+func TestWaitForSavedFramesReturnsWhenReceiverHasStopped(t *testing.T) {
+	manager := NewCaptureManager(nil)
+	manager.mu.Lock()
+	manager.status = CaptureStatus{Running: false, FramesReceived: 10, FramesSaved: 0}
+	manager.mu.Unlock()
+	if err := manager.waitForSavedFrames(time.Second); err != nil {
+		t.Fatalf("stopped receiver should not block activity session finalisation: %v", err)
+	}
+}
+
 func TestCaptureManagerStopAndWaitWaitsForFinalisation(t *testing.T) {
 	manager := NewCaptureManager(nil)
 	ctx, cancel := context.WithCancel(context.Background())
