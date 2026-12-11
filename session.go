@@ -14,6 +14,7 @@ func recoverInterruptedCaptures(db *sql.DB) error {
 	_, err := db.Exec(
 		`UPDATE captures
 		 SET ended_at = ?,
+		     frame_count = (SELECT COUNT(*) FROM can_frames WHERE capture_id = captures.id),
 		     description = CASE
 		       WHEN COALESCE(description, '') = '' THEN ?
 		       WHEN instr(description, ?) > 0 THEN description
