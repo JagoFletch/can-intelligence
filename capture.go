@@ -371,6 +371,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	}()
 
 	batch := make([]parsedCANFrame, 0, 100)
+	catalogueUpdatesDisabled := false
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 
@@ -422,16 +423,6 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				m.setCaptureError(err)
 				return false
 			}
-			if err := updateMessageDiscovery(tx, session.networkID, frame); err != nil {
-				_ = stmt.Close()
-				_ = tx.Rollback()
-				m.setCaptureError(fmt.Errorf(
-					"message discovery failed for CAN ID 0x%X: %w",
-					frame.canID, err,
-				))
-				return false
-			}
-
 		}
 
 		_ = stmt.Close()
@@ -451,9 +442,32 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			return false
 		}
 
+		// Raw frames are the primary evidence. Commit them before updating the
+		// derived factual message catalogue so a catalogue/schema problem can
+		// never roll back already received CAN frames or stop raw capture.
 		m.mu.Lock()
 		m.status.FramesSaved += int64(len(batch))
 		m.mu.Unlock()
+
+		if !catalogueUpdatesDisabled {
+			catalogueTx, catalogueErr := m.db.Begin()
+			if catalogueErr == nil {
+				for _, frame := range batch {
+					if catalogueErr = updateMessageDiscovery(catalogueTx, session.networkID, frame); catalogueErr != nil {
+						break
+					}
+				}
+				if catalogueErr == nil {
+					catalogueErr = catalogueTx.Commit()
+				} else {
+					_ = catalogueTx.Rollback()
+				}
+			}
+			if catalogueErr != nil {
+				catalogueUpdatesDisabled = true
+				log.Printf("CAN message catalogue update disabled for capture %d; raw frames were retained: %v", session.id, catalogueErr)
+			}
+		}
 
 		batch = batch[:0]
 		return true
