@@ -141,7 +141,9 @@ func ensureAutomaticCaptureSource(source captureSource) error {
 		}
 		if !interfaceIsUp("vcan0") {
 			if !canInterfaceNamedPresent("vcan0") {
-				_, _ = exec.Command("modprobe", "vcan").CombinedOutput()
+				modprobeContext, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+				_, _ = exec.CommandContext(modprobeContext, "modprobe", "vcan").CombinedOutput()
+				cancel()
 				if output, err := canCommand("link", "add", "dev", "vcan0", "type", "vcan"); err != nil {
 					return fmt.Errorf("cannot create local vcan0 interface: %s (%w)", output, err)
 				}
