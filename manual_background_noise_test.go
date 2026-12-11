@@ -170,7 +170,7 @@ func TestManualBackgroundNoisePersistsAcrossActivitySessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("insert second-session frames: %v", err)
 	}
-	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", bytes.NewBufferString(`{"session_id":1}`))
+	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", bytes.NewBufferString(`{"session_id":2}`))
 	endResult := httptest.NewRecorder()
 	app.handleActivitySessionEnd(endResult, end)
 	if endResult.Code != http.StatusOK {
