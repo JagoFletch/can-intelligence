@@ -199,7 +199,9 @@ func interfaceIsUp(name string) bool {
 		return false
 	}
 
-	output, err := exec.Command("ip", "-o", "link", "show", "dev", name).CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "ip", "-o", "link", "show", "dev", name).CombinedOutput()
 	if err != nil {
 		return false
 	}
