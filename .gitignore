@@ -19,3 +19,8 @@
 *.db-shm
 *.sqlite
 *.sqlite3
+
+# CAN telemetry exports contain vehicle-specific data
+/.can-export.*/
+transit-can-export-*/
+*.csv.gz
