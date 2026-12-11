@@ -26,6 +26,8 @@ requireText(main, "s.capture_interface_state", 'dashboard reports selected captu
 requireText(main, 'data-mobile-state="detail"', 'mobile message inspector state');
 requireText(main, 'aria-current', 'accessible primary navigation state');
 requireText(main, 'prefers-reduced-motion:reduce', 'reduced-motion accessibility support');
+requireText(main, 'scroll-behavior:auto!important', 'reduced-motion scroll behaviour');
+if (main.includes('scroll-behaviour')) throw new Error('Invalid CSS spelling in reduced-motion rules');
 requireText(main, "Session #'+createdSessionID+' started, but the session list could not be refreshed", 'start success separated from follow-up refresh failure');
 
 const htmlIDs=new Set([...main.matchAll(/\bid="([^"]+)"/g)].map(match=>match[1]));
