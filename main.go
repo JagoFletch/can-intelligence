@@ -921,7 +921,7 @@ input,select,textarea { accent-color:var(--accent); }
       <div class="card"><div class="metric-label">USB adapter</div><div class="metric-value" id="adapter">Checking</div><div class="metric-note" id="adapter-note">CANable V2</div></div>
       <div class="card"><div class="metric-label">CAN interface</div><div class="metric-value" id="interface">Checking</div><div class="metric-note" id="interface-note">can0</div></div>
       <div class="card"><div class="metric-label">Recorded frames</div><div class="metric-value" id="frames">—</div><div class="metric-note">Permanent database</div></div>
-      <div class="card"><div class="metric-label">Discovered signals</div><div class="metric-value" id="signals">—</div><div class="metric-note">Identified candidates</div></div>
+      <div class="card"><div class="metric-label">Manual discoveries</div><div class="metric-value" id="manual-overview-discoveries">0</div><div class="metric-note">Named and categorised by you</div></div>
     </div>
     <div class="section-title">Hardware and recording</div>
     <div class="panel">
@@ -1492,7 +1492,6 @@ async function refresh() {
     setText('interface', s.interface_exists ? s.interface_state.toUpperCase() : 'Missing');
     setText('interface-note', s.interface_exists ? 'Linux interface can0' : 'can0 not present');
     setText('frames', s.database_frames.toLocaleString());
-    setText('signals', s.database_signals.toLocaleString());
     setText('captures', s.database_captures.toLocaleString());
     setText('messages', s.database_messages.toLocaleString());
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
@@ -1610,12 +1609,7 @@ async function refreshCapture() {
       setCaptureMessage('The automatic receiver is waiting to reconnect. Stored frames remain in the database.', 'error');
     }
 
-    if (!captureDisplayPaused) {
-      await refreshCaptureFrames();
-    }
-    if (receiverWasRunning !== captureIsRunning && !$('training').hidden) {
-      refreshTraining();
-    }
+    // The receiver and raw-frame storage run independently of the manual activity UI.
   } catch (error) {
     setCaptureMessage('Unable to read capture status: ' + error.message, 'error');
   }
@@ -3399,6 +3393,7 @@ function renderManualDiscoveries() {
   if(!list)return;
   list.replaceChildren();
   $('manual-discovery-count').textContent=manualDiscoveries.length+' registered';
+  setText('manual-overview-discoveries',manualDiscoveries.length.toLocaleString());
   if(!manualDiscoveries.length){list.textContent='No messages have been named or categorised yet. Open a message in Signal Activity to register one.';return;}
   for(const item of manualDiscoveries){
     const row=document.createElement('div');
