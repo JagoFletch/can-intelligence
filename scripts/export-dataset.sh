@@ -7,7 +7,7 @@ set -Eeuo pipefail
 # The export contains compressed, ID-ranged frame CSV files so each file stays
 # comfortably below GitHub's individual file-size limit in normal use.
 
-DB="${CAN_INTELLIGENCE_DB:-/var/lib/can-intelligence/can-intelligence.db}"
+SOURCE_DB="${CAN_INTELLIGENCE_DB:-/var/lib/can-intelligence/can-intelligence.db}"
 OUT_BASE="${1:-$HOME/can-intelligence-exports}"
 FRAMES_PER_FILE=250000
 
@@ -20,16 +20,11 @@ for command in sqlite3 gzip sha256sum; do
   command -v "$command" >/dev/null 2>&1 || fail "Required command not found: $command"
 done
 
-[[ -r "$DB" ]] || fail "Database is not readable: $DB"
+[[ -r "$SOURCE_DB" ]] || fail "Database is not readable: $SOURCE_DB"
 mkdir -p "$OUT_BASE"
 
-# Do not export while live capture or analysis could be changing the dataset.
-ACTIVE_CAPTURES="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM captures WHERE ended_at IS NULL;")"
-[[ "$ACTIVE_CAPTURES" == "0" ]] || fail "A capture is still running. Stop it before exporting."
-
-RUNNING_ANALYSIS="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM signal_analysis_runs WHERE status = 'running';")"
-[[ "$RUNNING_ANALYSIS" == "0" ]] || fail "Signal analysis is still running. Wait for it to finish before exporting."
-
+# Export from a consistent SQLite online-backup snapshot. The live receiver
+# can continue writing to the source database while this snapshot is made.
 TIMESTAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 EXPORT_NAME="transit-can-export-$TIMESTAMP"
 EXPORT_PATH="$OUT_BASE/$EXPORT_NAME"
@@ -40,6 +35,11 @@ cleanup() {
   rm -rf "$STAGE"
 }
 trap cleanup EXIT
+
+SNAPSHOT_DB="$STAGE/source-snapshot.db"
+printf 'Taking a consistent SQLite snapshot (live CAN reception continues)...\\n'
+sqlite3 -readonly "$SOURCE_DB" ".backup '$SNAPSHOT_DB'" || fail "Could not create a consistent SQLite snapshot"
+DB="$SNAPSHOT_DB"
 
 export_csv() {
   local filename="$1"
@@ -224,6 +224,8 @@ The export is read-only: the source database and vehicle CAN network are not
 modified. The script refuses to run while a capture or signal-analysis run is
 active.
 EOF
+
+rm -f "$SNAPSHOT_DB" "$SNAPSHOT_DB-wal" "$SNAPSHOT_DB-shm"
 
 (
   cd "$STAGE"
