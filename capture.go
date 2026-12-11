@@ -62,6 +62,7 @@ type parsedCANFrame struct {
 	canID       uint32
 	extended    bool
 	remote      bool
+	error       bool
 	dlc         int
 	data        []byte
 }
@@ -125,6 +126,19 @@ func parseCandumpLine(line string, expectedInterface string) (parsedCANFrame, er
 		iface:       expectedInterface,
 		canID:       uint32(id),
 		extended:    len(idText) == 8,
+	}
+	// candump prints the SocketCAN CAN_ERR_FLAG in the identifier's high
+	// bits. Do not misclassify an error frame as an extended data message.
+	if frame.canID&0x20000000 != 0 {
+		frame.error = true
+		frame.extended = false
+		frame.canID &= 0x1fffffff
+	} else if frame.extended {
+		if frame.canID > 0x1fffffff {
+			return parsedCANFrame{}, fmt.Errorf("extended CAN identifier exceeds 29 bits")
+		}
+	} else if frame.canID > 0x7ff {
+		return parsedCANFrame{}, fmt.Errorf("standard CAN identifier exceeds 11 bits")
 	}
 
 	payload := parts[1]
@@ -392,7 +406,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			INSERT INTO can_frames
 				(capture_id, timestamp, interface, can_id,
 				 is_extended, is_remote, is_error, dlc, data)
-			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`)
 		if err != nil {
 			_ = tx.Rollback()
@@ -403,11 +417,15 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		for _, frame := range batch {
 			extended := 0
 			remote := 0
+			errorFrame := 0
 			if frame.extended {
 				extended = 1
 			}
 			if frame.remote {
 				remote = 1
+			}
+			if frame.error {
+				errorFrame = 1
 			}
 
 			if _, err := stmt.Exec(
@@ -417,6 +435,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				frame.canID,
 				extended,
 				remote,
+				errorFrame,
 				frame.dlc,
 				frame.data,
 			); err != nil {
