@@ -1165,16 +1165,22 @@ $('manual-session-start').addEventListener('click',async()=>{
   const startButton=$('manual-session-start');
   if(startButton.disabled)return;
   startButton.disabled=true;
-  let createdSessionID=0;
+  let data;
   try {
-    const data=await manualJSON('/api/activity-sessions/start',{method:'POST'});
-    createdSessionID=Number(data.session.id);
-    manualSelectedSessionID=createdSessionID;manualSelectedSessionStatus='active';manualActivityPayload=null;
-    await refreshManualSessions(createdSessionID);
+    data=await manualJSON('/api/activity-sessions/start',{method:'POST'});
   } catch(error) {
     try {await refreshManualSessions(manualSelectedSessionID);} catch(refreshError) {}
-    setText('manual-session-status','Start request was not confirmed: '+error.message+'. Check the session list before trying again.');
+    setText('manual-session-status','Start request failed or was not confirmed: '+error.message+'. Check the session list before trying again.');
     updateManualSessionControls();return;
+  }
+  const createdSessionID=Number(data.session.id);
+  manualSelectedSessionID=createdSessionID;manualSelectedSessionStatus='active';
+  manualActiveSessionID=createdSessionID;manualActivityPayload=null;
+  updateManualSessionControls();
+  try {
+    await refreshManualSessions(createdSessionID);
+  } catch(error) {
+    setText('manual-session-status','Session #'+createdSessionID+' started, but the session list could not be refreshed: '+error.message);
   }
   await loadManualActivity();
   if(createdSessionID===manualSelectedSessionID)
