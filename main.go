@@ -831,7 +831,7 @@ async function refresh() {
     setText('messages', s.database_messages.toLocaleString());
     setText('receiver-status',s.receiver_running?'Running':'Waiting');
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
-    setText('can-detail', s.interface_exists ? s.interface_state : 'Not present');
+    setText('can-detail', s.capture_interface_exists ? s.capture_interface_state : 'Not present');
     setText('clock',new Date(s.server_time).toLocaleTimeString());
     setText('updated', 'Updated ' + new Date(s.server_time).toLocaleTimeString());
     setText('refresh-state', 'Live · refreshes every 3 seconds');
@@ -992,7 +992,9 @@ async function refreshManualSessions(selectID=manualSelectedSessionID) {
   manualSessionStatus=manualSelectedSessionStatus;
   updateManualSessionControls();
   setText('manual-session-status',active
-    ? 'Session #'+active.id+' is recording activity; receiver remains running.'
+    ? (selected&&Number(selected.id)===Number(active.id)
+      ? 'Session #'+active.id+' is recording activity; receiver remains running.'
+      : 'Session #'+active.id+' is active. Select it before ending the session.')
     : selected?'Viewing '+selected.status+' session #'+selected.id+'.':'No session selected; receiver remains available.');
 }
 function renderManualActivity() {
