@@ -406,6 +406,51 @@ func TestCaptureRetainsRawFramesWhenMessageCatalogueUpdateFails(t *testing.T) {
 	}
 }
 
+func TestCaptureStoresCANErrorFramesWithoutCatalogueEntry(t *testing.T) {
+	app := newActivitySessionTestApp(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", "printf '%s\\n' '(1730000000.123456) vcan0 20000004#01020304'")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("open frame source output: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start frame source: %v", err)
+	}
+	manager := app.capture
+	session := &captureSession{
+		id: 1, networkID: 1, interfaceName: "vcan0",
+		ctx: ctx, cancel: cancel, done: make(chan struct{}),
+	}
+	manager.mu.Lock()
+	manager.session = session
+	manager.status = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
+	manager.mu.Unlock()
+	go manager.runCapture(session, cmd, stdout)
+	select {
+	case <-session.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("capture did not finish the simulated error-frame source")
+	}
+
+	var canID int64
+	var extended, isError int
+	if err := app.db.QueryRow(`SELECT can_id,is_extended,is_error FROM can_frames WHERE id>1`).Scan(&canID,&extended,&isError); err != nil {
+		t.Fatal(err)
+	}
+	if canID != 4 || extended != 0 || isError != 1 {
+		t.Fatalf("stored error frame = id 0x%X extended=%d error=%d; want id 0x4, standard, error",canID,extended,isError)
+	}
+	var catalogueCount int
+	if err := app.db.QueryRow(`SELECT COUNT(*) FROM can_messages`).Scan(&catalogueCount); err != nil {
+		t.Fatal(err)
+	}
+	if catalogueCount != 0 {
+		t.Fatalf("CAN error frame created %d catalogue entries, want 0",catalogueCount)
+	}
+}
+
 func TestCaptureDoesNotOwnInterfaceShutdown(t *testing.T) {
 	for _, interfaceName := range []string{"can0", "vcan0"} {
 		if captureNeedsInterfaceShutdown(&captureSession{interfaceName: interfaceName}, false) {
