@@ -908,12 +908,8 @@ input,select,textarea { accent-color:var(--accent); }
 </header>
 <nav>
   <button class="active" data-view="dashboard">Overview</button>
-  <button data-view="monitor">Live monitor</button>
-  <button data-view="signal-activity">Signal activity</button>
-  <button data-view="database">Database</button>
+  <button data-view="signal-activity">Signal Activity</button>
   <button data-view="discoveries">Discoveries</button>
-  <button data-view="training">Guided training</button>
-  <button data-view="hardware">Hardware</button>
 </nav>
 </div>
 <main>
@@ -1129,313 +1125,14 @@ input,select,textarea { accent-color:var(--accent); }
   </section>
 
   <section id="discoveries" hidden>
-    <div class="eyebrow">LEARNING SYSTEM</div>
-    <h2>Discoveries and interpretations</h2>
-    <p class="intro">Review the strongest vehicle-function hypotheses, then open the evidence when you need detail.</p>
-
+    <div class="eyebrow">USER-REGISTERED FINDINGS</div>
+    <h2>Discoveries</h2>
+    <p class="intro">Messages and fields you have personally identified and named from Signal Activity. Nothing is automatically interpreted or categorised.</p>
     <div class="panel" style="margin:14px 0">
-      <div class="panel-head"><strong>Manually named CAN messages</strong><span class="metric-note" id="manual-discovery-count">Loading…</span></div>
+      <div class="panel-head"><strong>Registered CAN messages</strong><span class="metric-note" id="manual-discovery-count">Loading…</span></div>
       <div class="panel-body" id="manual-discovery-list"><div class="metric-note">Loading manually registered discoveries…</div></div>
     </div>
-
-
-    <div class="grid">
-      <div class="card">
-        <div class="metric-label">Discovered messages</div>
-        <div class="metric-value" id="discovery-message-count">0</div>
-      </div>
-      <div class="card">
-        <div class="metric-label">Associated signals</div>
-        <div class="metric-value" id="discovery-signal-count">0</div>
-      </div>
-    </div>
-
-    
-
-    <h3 class="section-title">Vehicle function overview</h3>
-    <div id="vehicle-function-cards" class="grid function-grid">
-      <div class="placeholder" style="grid-column:1/-1">Loading function evidence…</div>
-    </div>
-    <div id="vehicle-function-evidence" class="panel" hidden style="margin-top:14px">
-      <div class="panel-head"><strong id="vehicle-function-evidence-title">Signal evidence</strong><button type="button" class="action-button" id="vehicle-function-evidence-close">Close</button></div>
-      <div class="panel-body" id="vehicle-function-evidence-body"></div>
-    </div>
-
-    <details class="discovery-group"><summary>Behaviour overview</summary>
-<details class="discovery-details" open><summary>Unified vehicle behaviour hypotheses</summary>
-      <div class="panel">
-        <div class="panel-head">
-          <strong>Evidence-fused behavioural roles</strong>
-          <span class="metric-note" id="vehicle-behaviour-count">Awaiting analysis</span>
-        </div>
-        <div class="panel-body">
-          <p class="metric-note">These hypotheses combine baseline specificity, repeatable state changes, pulse and periodic behaviour, multi-state encodings and cross-signal timing. Strong means strong association with a controlled action, not proof of a direct switch input or causal source.</p>
-          <div style="overflow-x:auto">
-            <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
-              <thead><tr>
-                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Signal</th>
-                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Hypothesis</th>
-                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Evidence tier</th>
-                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Controlled exercises</th>
-                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Evidence flags</th>
-                <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Reasoning</th>
-              </tr></thead>
-              <tbody id="vehicle-behaviour-rows">
-                <tr><td colspan="6" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build combined behaviour hypotheses.</td></tr>
-              </tbody>
-            </table>
-          </div>
-        </div>
-      </div>
-    </details>
-
-    
-</details>
-
-<details class="discovery-group"><summary>Signal evidence</summary>
-<details class="discovery-details"><summary>Historical signal analysis</summary>
-    <div class="panel">
-      <div class="panel-head">
-        <strong>Analyse stored CAN frames</strong>
-        <span class="metric-note" id="analysis-status-label">Not yet run</span>
-      </div>
-      <div class="panel-body">
-        <p class="metric-note">Analysis works through the stored history one message at a time. It uses a fixed frame snapshot, leaves live capture running, and resumes an interrupted run after an application restart. Analysis examines every payload bit independently, alongside byte and adjacent 16-bit fields. Behaviour classifications are evidence-based and do not automatically identify physical functions.</p>
-        <div class="status-row">
-          <span id="analysis-progress-text">No analysis has been run.</span>
-          <span id="analysis-candidate-count">0 candidates</span>
-        </div>
-        <progress id="analysis-progress" value="0" max="100" style="width:100%;height:12px"></progress>
-        <div class="control-grid" style="margin-top:12px">
-          <button type="button" class="action-button primary" id="analysis-start-button" onclick="startSignalAnalysis()">Analyse stored frames</button>
-        </div>
-        <div id="analysis-control-message" class="control-message" role="status" aria-live="polite">Analysis has not started.</div>
-      </div>
-    </div>
-
-    </details>
-
-<details class="discovery-details"><summary>Signal candidates</summary>
-    <div class="panel">
-      <div class="panel-head">
-        <strong>Fields showing variation</strong>
-        <span class="metric-note" id="analysis-result-count">No candidates yet</span>
-      </div>
-      <div class="panel-body" style="overflow-x:auto">
-        <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap">
-          <thead>
-            <tr>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Network</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">CAN ID</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Byte offset / field</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Samples</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Unique values</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Observed range</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Change rate</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Evidence score</th>
-            </tr>
-          </thead>
-          <tbody id="analysis-candidate-rows">
-            <tr><td colspan="8" style="padding:18px 8px;color:var(--muted)">Run analysis to identify changing fields.</td></tr>
-          </tbody>
-        </table>
-      </div>
-      <div class="panel-body">
-        <div class="metric-note">Evidence score measures sample quantity, observed variation and value diversity. It is not confidence in a signal's meaning.</div>
-      </div>
-    </div>
-
-    </details>
-
-<details class="discovery-details"><summary>Baseline-informed signal context</summary>
-    <div class="panel">
-      <div class="panel-head">
-        <strong>Signal behaviour by ignition state and test phase</strong>
-        <span class="metric-note" id="signal-context-count">Awaiting analysis</span>
-      </div>
-      <div class="panel-body">
-        <p class="metric-note">Each candidate is measured separately in the saved ignition baseline and in compatible completed test phases. New values are differences from the matching baseline state, not proof of a control signal. Supporting sessions count independent completed training sessions.</p>
-        <div style="overflow-x:auto">
-          <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
-            <thead><tr>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">CAN ID</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Field</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Observation</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Ignition state</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Phase</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Samples</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Change rate</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Baseline values</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Test values</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">New / shared</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Supporting sessions</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Periodic behaviour</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Estimated cycle</th>
-            </tr></thead>
-            <tbody id="signal-context-rows">
-              <tr><td colspan="13" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build baseline context.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-
-    </details>
-
-<details class="discovery-details"><summary>Interpreted signal states</summary>
-    <div class="panel">
-      <div class="panel-head">
-        <strong>Repeatable numeric state transitions found during controlled exercises</strong>
-        <span class="metric-note" id="signal-state-interpretation-count">Awaiting analysis</span>
-      </div>
-      <div class="panel-body">
-        <p class="metric-note">A mapping is promoted only when both action/return repetitions show stable states and the same numeric transition is reproduced in at least two independent sessions. Values are associated with the guided exercise, not assigned an assumed physical meaning.</p>
-        <div style="overflow-x:auto">
-          <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
-            <thead><tr>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Signal</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Controlled exercise</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Assessment</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Baseline state</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Action-associated state</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Independent sessions</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Interpretation</th>
-            </tr></thead>
-            <tbody id="signal-state-interpretation-rows">
-              <tr><td colspan="7" style="padding:18px 8px;color:var(--muted)">Run signal analysis to interpret repeated state transitions.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-</details>
-
-
-</details>
-
-<details class="discovery-group"><summary>Relationships and attribution</summary>
-<details class="discovery-details"><summary>Event attribution and specificity</summary>
-    <div class="panel">
-      <div class="panel-head">
-        <strong>How selectively each signal responds to controlled events</strong>
-        <span class="metric-note" id="signal-attribution-count">Awaiting analysis</span>
-      </div>
-      <div class="panel-body">
-        <p class="metric-note">A signal is only called event-specific when it repeats in at least two independent sessions, remains stable in the ignition baseline, and remains stable in at least two other controlled protocols with repeated observations. Other classifications deliberately remain cautious.</p>
-        <div style="overflow-x:auto">
-          <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
-            <thead><tr>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Signal</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Assessment</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Controlled protocols</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Baseline activity</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Relationship/group context</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Reason</th>
-            </tr></thead>
-            <tbody id="signal-event-attribution-rows">
-              <tr><td colspan="6" style="padding:18px 8px;color:var(--muted)">Run signal analysis to assess event specificity.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-</details>
-
-<details class="discovery-details"><summary>Discovered signal groups</summary>
-    <div class="panel">
-      <div class="panel-head">
-        <strong>Signals repeatedly involved in the same controlled event</strong>
-        <span class="metric-note" id="signal-group-count">Awaiting analysis</span>
-      </div>
-      <div class="panel-body">
-        <p class="metric-note">Groups require at least three signals connected by repeatable relationships, with every link supported by at least two of the same independent sessions in the same test phase. These are event-related clusters, not confirmed vehicle functions.</p>
-        <div id="signal-group-list">
-          <p class="metric-note">Run signal analysis to discover event-related signal groups.</p>
-        </div>
-      </div>
-    </div>
-</details>
-
-<details class="discovery-details"><summary>Cross-signal relationships</summary>
-    <div class="panel">
-      <div class="panel-head">
-        <strong>Signals that change together or in sequence</strong>
-        <span class="metric-note" id="signal-relationship-count">Awaiting analysis</span>
-      </div>
-      <div class="panel-body">
-        <p class="metric-note">Relationships are calculated from timestamped transitions within the same controlled test phase. Repeated timing associations are useful evidence, but do not prove causation or identify which ECU or module generated a signal.</p>
-        <div style="overflow-x:auto">
-          <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap;font-size:12px">
-            <thead><tr>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Signal A</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Signal B</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Observed relationship</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Independent sessions</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Matched transitions</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Average delay</th>
-              <th style="padding:9px 7px;border-bottom:1px solid var(--line)">Interpretation</th>
-            </tr></thead>
-            <tbody id="signal-relationship-rows">
-              <tr><td colspan="7" style="padding:18px 8px;color:var(--muted)">Run signal analysis to build cross-signal relationships.</td></tr>
-            </tbody>
-          </table>
-        </div>
-      </div>
-    </div>
-</details>
-
-
-</details>
-
-<details class="discovery-group"><summary>Message catalogue and reference</summary>
-<details class="discovery-details"><summary>Discovered message catalogue</summary>
-    <div class="panel">
-      <div class="panel-head">
-        <strong>Observed CAN messages</strong>
-        <span class="metric-note" id="discovery-result-count">Loading…</span>
-      </div>
-      <div class="panel-body">
-        <input id="discovery-filter" type="search" placeholder="Filter by CAN ID, network or interface…" style="width:100%;max-width:460px;padding:11px;border-radius:8px;border:1px solid var(--line);background:var(--bg);color:var(--text);font:inherit">
-      </div>
-      <div class="panel-body" style="overflow-x:auto">
-        <table style="width:100%;border-collapse:collapse;text-align:left;white-space:nowrap">
-          <thead>
-            <tr>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Network</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">CAN ID</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Format</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Frames</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">First seen</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Last seen</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">DLC distribution</th>
-              <th style="padding:10px 8px;border-bottom:1px solid var(--line)">Interpretation</th>
-            </tr>
-          </thead>
-          <tbody id="discovery-message-rows">
-            <tr><td colspan="8" style="padding:18px 8px;color:var(--muted)">Loading discovered messages…</td></tr>
-          </tbody>
-        </table>
-      </div>
-    </div>
-
-    </details>
-
-<details class="discovery-details"><summary>How interpretations are handled</summary>
-    <div class="panel">
-      <div class="panel-body">
-        <div class="status-row"><span>Raw CAN frames</span><span>Retained independently</span></div>
-        <div class="status-row"><span>Message catalogue</span><span>Updated as frames arrive</span></div>
-        <div class="status-row"><span>Signal identification</span><span>Requires further analysis</span></div>
-        <div class="status-row"><span>Confidence</span><span>Not assessed until evidence supports it</span></div>
-        <div class="status-row"><span>Previous interpretations</span><span>Must remain traceable</span></div>
-      </div>
-    </div>
-  </details>
-
-
-</details>
-
-</section>
+  </section>
 
   <section id="signal-activity" hidden>
     <div class="panel" style="margin-bottom:14px">
@@ -3214,26 +2911,14 @@ document.querySelectorAll('nav button').forEach(button => {
 
     $(button.dataset.view).hidden = false;
 
-    if (button.dataset.view === 'monitor') {
-      refreshCapture();
-    }
-    if (button.dataset.view === "database") {
-      refreshDatabase();
-    }
-
     if (button.dataset.view === "discoveries") {
-      refreshDiscoveries();
-    }
       refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
+    }
     if (button.dataset.view === "signal-activity") {
-      refreshSignalContext().then(()=>renderSignalActivityList());
-      refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();}).catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
-refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
-refreshManualDiscoveries().catch(error=>setText('manual-session-status','Could not load discoveries: '+error.message));
-refreshLiveValidation(true);
-      }
-    if (button.dataset.view === "training") {
-      refreshTraining();
+      refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();})
+        .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
+      refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
+      refreshManualDiscoveries().catch(error=>setText('manual-session-status','Could not load discoveries: '+error.message));
     }
   });
 });
@@ -3241,19 +2926,14 @@ refreshLiveValidation(true);
 refresh();
 refreshCAN();
 refreshCapture();
-refreshTraining();
-refreshTrainingProtocolPreview();
+refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();})
+  .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
+refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
+refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
 
 setInterval(refresh, 3000);
 setInterval(refreshCAN, 3000);
 setInterval(refreshCapture, 1500);
-setInterval(tickTrainingCountdown, 250);
-
-setInterval(() => {
-  if (!$("database").hidden) refreshDatabase();
-  if (!$("discoveries").hidden) refreshDiscoveries();
-  if (!$("training").hidden) refreshTraining();
-}, 10000);
 
 function selectedValidationCandidate() {
   const id = Number($('validation-candidate-select')?.value || 0);
@@ -4017,16 +3697,7 @@ $('validation-set-maximum').addEventListener('click',()=>{
   renderValidationIndicator();
 });
 
-refreshLiveValidation(true);
-refreshHiddenSignalIdentities();
-refreshBackgroundNoiseIdentities();
-setInterval(() => {
-  refreshLiveValidation(false);
-  if (!$('signal-activity').hidden) {
-    renderSignalActivityList();
-  }
-  if (!$('validation-popover')?.hidden) renderValidationIndicator();
-},1000);
+// Legacy candidate validation is intentionally not started in the manual workflow.
 </script>
 </body>
 </html>`
