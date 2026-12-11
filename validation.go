@@ -120,6 +120,18 @@ func (a *App) handleValidationLive(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error":"GET required"})
 		return
 	}
+
+	// Test windows use the database frame sequence rather than wall-clock time.
+	// This remains reliable when the Pi is offline or its clock is adjusted.
+	if r.URL.Query().Get("boundary") == "1" {
+		var frameID int64
+		if err := a.db.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM can_frames`).Scan(&frameID); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"Cannot establish test-window boundary: "+err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"window_start_frame_id":frameID})
+		return
+	}
 	afterID := int64(0)
 	if raw := r.URL.Query().Get("after_id"); raw != "" {
 		parsed, err := strconv.ParseInt(raw, 10, 64)
