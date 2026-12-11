@@ -78,9 +78,12 @@ func (a *App) handleSignalActivityBackgroundNoise(w http.ResponseWriter, r *http
 			writeJSON(w, http.StatusConflict, map[string]string{"error":"The analysis run must be completed before learning background noise"})
 			return
 		}
+		// Evaluate every candidate field against its own decoded values. A stable
+		// field is eligible only after at least three valid observations; a changing
+		// field sharing the same CAN message is never classified as background noise.
 		rows, err := a.db.Query(`
-			SELECT DISTINCT COALESCE(m.network_id,0), m.can_id, m.is_extended,
-				sc.start_bit, sc.bit_length, sc.byte_order
+			SELECT COALESCE(m.network_id,0), m.can_id, m.is_extended,
+				sc.start_bit, sc.bit_length, sc.byte_order, f.data
 			FROM can_frames f
 			LEFT JOIN captures c ON c.id=f.capture_id
 			JOIN can_messages m ON m.can_id=f.can_id
@@ -88,31 +91,67 @@ func (a *App) handleSignalActivityBackgroundNoise(w http.ResponseWriter, r *http
 				AND COALESCE(m.network_id,0)=COALESCE(c.network_id,0)
 			JOIN signal_candidates sc ON sc.message_id=m.id AND sc.run_id=?
 			WHERE f.id>? AND f.id<=? AND f.is_remote=0 AND f.is_error=0
-			ORDER BY COALESCE(m.network_id,0), m.can_id, m.is_extended, sc.start_bit`,
+			ORDER BY COALESCE(m.network_id,0), m.can_id, m.is_extended, sc.start_bit, f.id`,
 			request.RunID, request.StartFrameID, request.EndFrameID)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"Cannot identify signals observed during the test window: "+err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"Cannot inspect signal values during the test window: "+err.Error()})
 			return
 		}
-		items := make([]backgroundNoiseSignal, 0)
+		type fieldIdentity struct {
+			networkID int64
+			canID int64
+			extended bool
+			startBit int
+			bitLength int
+			byteOrder string
+		}
+		type fieldStats struct {
+			observations int
+			firstValue uint64
+			stable bool
+			hasValue bool
+		}
+		stats := make(map[fieldIdentity]*fieldStats)
 		for rows.Next() {
-			var item backgroundNoiseSignal
+			var key fieldIdentity
 			var extended int
-			if err := rows.Scan(&item.NetworkID, &item.CANID, &extended,
-				&item.StartBit, &item.BitLength, &item.ByteOrder); err != nil {
+			var data []byte
+			if err := rows.Scan(&key.networkID, &key.canID, &extended,
+				&key.startBit, &key.bitLength, &key.byteOrder, &data); err != nil {
 				_ = rows.Close()
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"Cannot read observed signal identity: "+err.Error()})
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"Cannot read signal observation: "+err.Error()})
 				return
 			}
-			item.Extended = extended != 0
-			items = append(items, item)
+			key.extended = extended != 0
+			value, ok := signalValue(data, signalCandidate{StartBit:key.startBit, BitLength:key.bitLength, ByteOrder:key.byteOrder})
+			if !ok { continue }
+			field := stats[key]
+			if field == nil {
+				field = &fieldStats{stable:true}
+				stats[key] = field
+			}
+			if !field.hasValue {
+				field.firstValue = value
+				field.hasValue = true
+			} else if field.firstValue != value {
+				field.stable = false
+			}
+			field.observations++
 		}
 		if err := rows.Err(); err != nil {
 			_ = rows.Close()
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"Cannot finish identifying observed signals: "+err.Error()})
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"Cannot finish reading signal observations: "+err.Error()})
 			return
 		}
 		_ = rows.Close()
+		items := make([]backgroundNoiseSignal, 0, len(stats))
+		for key, field := range stats {
+			if !field.stable || field.observations < 3 { continue }
+			items = append(items, backgroundNoiseSignal{
+				NetworkID:key.networkID, CANID:key.canID, Extended:key.extended,
+				StartBit:key.startBit, BitLength:key.bitLength, ByteOrder:key.byteOrder,
+			})
+		}
 		tx, err := a.db.Begin()
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"Cannot begin background-noise save: "+err.Error()})
