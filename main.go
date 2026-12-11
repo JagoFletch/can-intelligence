@@ -42,10 +42,8 @@ type Status struct {
 	InterfaceExists        bool   `json:"interface_exists"`
 	InterfaceState         string `json:"interface_state"`
 	InterfaceDetails       string `json:"interface_details"`
-	CaptureStatus          string `json:"capture_status"`
 	DatabaseFrames         int64  `json:"database_frames"`
 	DatabaseCaptures       int64  `json:"database_captures"`
-	DatabaseSignals        int64  `json:"database_signals"`
 	DatabaseMessages       int64  `json:"database_messages"`
 	ServerTime             string `json:"server_time"`
 	Mode                   string `json:"mode"`
@@ -331,7 +329,6 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	status := Status{
 		AdapterName:   "CANable V2 (gs_usb)",
-		CaptureStatus: "Not running",
 		ServerTime:    time.Now().Format(time.RFC3339),
 	}
 
@@ -381,7 +378,6 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}{
 		{"SELECT COUNT(*) FROM can_frames", &status.DatabaseFrames},
 		{"SELECT COUNT(*) FROM captures", &status.DatabaseCaptures},
-		{"SELECT COUNT(*) FROM signals", &status.DatabaseSignals},
 		{"SELECT COUNT(*) FROM can_messages", &status.DatabaseMessages},
 	}
 
