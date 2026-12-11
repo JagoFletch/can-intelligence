@@ -778,6 +778,24 @@ input,select,textarea { accent-color:var(--accent); }
 
 <script>
 const $ = id => document.getElementById(id);
+
+// Keep the three primary sections navigable. The controls are rendered in the
+// page, but must be wired explicitly because this application has no framework.
+document.querySelectorAll('nav [data-view]').forEach(button => {
+  button.addEventListener('click', () => {
+    const view = button.dataset.view;
+    const target = $(view);
+    if (!target) return;
+
+    document.querySelectorAll('main > section').forEach(section => {
+      section.hidden = section !== target;
+    });
+
+    document.querySelectorAll('nav [data-view]').forEach(item => {
+      item.classList.toggle('active', item === button);
+    });
+  });
+});
 function setText(id, value) {
   const element = $(id);
   if (element) element.textContent = value;
