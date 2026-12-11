@@ -109,6 +109,7 @@ func main() {
 	mux.HandleFunc("/api/activity-sessions/activity", app.handleRawActivity)
 	mux.HandleFunc("/api/activity-sessions/background-noise", app.handleManualBackgroundNoise)
 	mux.HandleFunc("/api/discoveries/manual-messages", app.handleManualMessageDiscoveries)
+	mux.HandleFunc("/api/discoveries/manual-fields", app.handleManualFieldDiscoveries)
 	mux.HandleFunc("/api/database/summary", app.handleDatabaseSummary)
 	mux.HandleFunc("/api/database/captures", app.handleDatabaseCaptures)
 	mux.HandleFunc("/api/database/frames", app.handleDatabaseFrames)
