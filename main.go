@@ -3359,8 +3359,9 @@ function renderManualDiscoveries() {
   const list=$('manual-discovery-list');
   if(!list)return;
   list.replaceChildren();
-  $('manual-discovery-count').textContent=manualDiscoveries.length+' registered';
-  setText('manual-overview-discoveries',manualDiscoveries.length.toLocaleString());
+  const totalManualDiscoveries=manualDiscoveries.length+manualFieldDiscoveries.length;
+  $('manual-discovery-count').textContent=totalManualDiscoveries+' registered';
+  setText('manual-overview-discoveries',totalManualDiscoveries.toLocaleString());
   if(!manualDiscoveries.length){list.textContent='No messages have been named or categorised yet. Open a message in Signal Activity to register one.';return;}
   for(const item of manualDiscoveries){
     const row=document.createElement('div');
