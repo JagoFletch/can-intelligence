@@ -80,9 +80,11 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 		"captures": "SELECT COUNT(*) FROM captures",
 		"open_captures": "SELECT COUNT(*) FROM captures WHERE ended_at IS NULL",
 		"messages": "SELECT COUNT(*) FROM can_messages",
-		"signals": "SELECT COUNT(*) FROM signals",
-		"training_sessions": "SELECT COUNT(*) FROM training_sessions",
-		"running_training_sessions": "SELECT COUNT(*) FROM training_sessions WHERE status='running'",
+		"activity_sessions": "SELECT COUNT(*) FROM activity_sessions",
+		"active_activity_sessions": "SELECT COUNT(*) FROM activity_sessions WHERE status='active'",
+		"background_noise_exclusions": "SELECT COUNT(*) FROM activity_background_noise",
+		"manual_message_discoveries": "SELECT COUNT(*) FROM manual_message_discoveries",
+		"manual_field_discoveries": "SELECT COUNT(*) FROM manual_field_discoveries",
 		"schema_version": "SELECT COALESCE(MAX(version),0) FROM schema_version",
 	}
 	database := map[string]interface{}{}
@@ -93,12 +95,6 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 		} else {
 			database[key] = value
 		}
-	}
-	var hiddenSignals int64
-	if err := a.db.QueryRowContext(ctx, "SELECT COUNT(*) FROM signal_activity_hidden").Scan(&hiddenSignals); err != nil {
-		database["hidden_signals"] = map[string]string{"error": err.Error()}
-	} else {
-		database["hidden_signals"] = hiddenSignals
 	}
 	var integrity string
 	if err := a.db.QueryRowContext(ctx, "PRAGMA quick_check").Scan(&integrity); err != nil {
