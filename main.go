@@ -448,7 +448,7 @@ const pageHTML = `<!DOCTYPE html>
   font-synthesis:none;
 }
 * { box-sizing:border-box; }
-html { min-width:320px; background:var(--bg); scroll-behaviour:smooth; }
+html { min-width:320px; background:var(--bg); scroll-behavior:smooth; }
 body {
   margin:0; min-width:320px; min-height:100vh;
   background:var(--bg); color:var(--text);
@@ -802,7 +802,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="logo">⌁</div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
-  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot"></span>LOCAL SYSTEM<br><span id="clock">Connecting…</span></div>
+  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><span id="clock">Connecting…</span></div>
 </header>
 <nav aria-label="Primary navigation">
   <button class="active" data-view="dashboard" aria-current="page">Overview</button>
@@ -939,8 +939,8 @@ async function refresh() {
     setText('captures', s.database_captures.toLocaleString());
     setText('messages', s.database_messages.toLocaleString());
     setText('receiver-status',s.receiver_running?'Running':'Waiting');
-    const headerStatus=$('system-header-status');
-    if(headerStatus){const dot=headerStatus.querySelector('.dot');if(dot)dot.className='dot '+(s.receiver_running?'good':'warn');}
+    const statusDot=$('system-status-dot');
+    if(statusDot)statusDot.className='dot '+(s.receiver_running?'good':'warn');
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
     setText('can-detail', s.capture_interface_exists ? s.capture_interface_state : 'Not present');
     setText('clock',new Date(s.server_time).toLocaleTimeString());
@@ -949,8 +949,8 @@ async function refresh() {
   } catch (error) {
     setText('refresh-state', 'Connection lost');
     setText('clock', 'Offline');
-    const headerStatus=$('system-header-status');
-    if(headerStatus){const dot=headerStatus.querySelector('.dot');if(dot)dot.className='dot bad';}
+    const statusDot=$('system-status-dot');
+    if(statusDot)statusDot.className='dot bad';
   }
 }
 
@@ -1357,6 +1357,7 @@ $('manual-session-start').addEventListener('click',async()=>{
     updateManualSessionControls();return;
   }
   const createdSessionID=Number(data.session.id);
+  manualSelectedMessageKey='';
   manualSelectedSessionID=createdSessionID;manualSelectedSessionStatus='active';
   manualActiveSessionID=createdSessionID;manualActivityPayload=null;
   updateManualSessionControls();
