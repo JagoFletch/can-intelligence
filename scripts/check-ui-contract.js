@@ -33,6 +33,15 @@ requireText(capture, 'raw frames were retained', 'raw-frame retention warning on
 requireText(exporter, 'SOURCE_DB=', 'exporter reads the configured live database');
 requireText(exporter, '.backup', 'exporter creates a consistent SQLite snapshot');
 assert.ok(!exporter.includes('A capture is still running. Stop it before exporting.'), 'export must not require stopping the automatic receiver');
+for (const filename of [
+  'activity-sessions.csv','activity-background-noise.csv',
+  'manual-message-discoveries.csv','manual-field-discoveries.csv',
+  'training-sessions.csv','training-phases.csv','vehicle-baselines.csv',
+  'bitrate-sweeps.csv','bitrate-sweep-results.csv',
+  'signal-context-observations.csv','legacy-signal-activity-hidden.csv',
+  'legacy-signal-activity-background-noise.csv'
+]) requireText(exporter, filename, 'export includes '+filename);
+
 
 
 requireText(main.slice(main.indexOf('function addFieldDiscoveryEditor'), main.indexOf('function manualNoiseIdentity')),
