@@ -1431,6 +1431,27 @@ input,select,textarea { accent-color:var(--accent); }
 </section>
 
   <section id="signal-activity" hidden>
+    <div class="panel" style="margin-bottom:14px">
+      <div class="panel-body">
+        <div class="eyebrow">MANUAL INVESTIGATION</div>
+        <h2 style="margin:4px 0 10px">Raw CAN activity</h2>
+        <p class="metric-note">Sessions mark a section of the continuous capture. They do not start or stop the receiver. Only bytes and individual bits that actually changed in the selected session can be registered as background noise.</p>
+        <div class="signal-activity-toolbar">
+          <button id="manual-session-start" class="signal-activity-filter-button" type="button">Start session</button>
+          <button id="manual-session-end" class="signal-activity-filter-button" type="button" disabled>End session</button>
+          <button id="manual-session-refresh" class="signal-activity-filter-button" type="button">Refresh activity</button>
+          <select id="manual-session-select" aria-label="Activity session" style="min-width:190px"><option value="">Select a session</option></select>
+          <span id="manual-session-status" class="metric-note">Loading sessions…</span>
+        </div>
+        <div id="manual-session-summary" class="metric-note" style="margin:10px 0">Choose or start a session to inspect raw CAN activity.</div>
+        <div id="manual-activity-list" class="signal-activity-list"></div>
+        <details style="margin-top:14px">
+          <summary>Registered background-noise exclusions</summary>
+          <div id="manual-noise-list" class="metric-note" style="margin-top:10px">Loading exclusions…</div>
+        </details>
+      </div>
+    </div>
+    <div id="legacy-signal-activity" hidden>
     <div class="signal-activity-heading"><div><div class="eyebrow">LIVE DISCOVERY</div><h2>Signal activity</h2></div><span class="signal-activity-live-state" id="activity-monitor-state">Waiting</span></div>
     <div class="signal-activity-toolbar">
       <input id="signal-activity-filter" type="search" placeholder="Filter by CAN ID, field or interpretation…" autocomplete="off">
@@ -1444,6 +1465,7 @@ input,select,textarea { accent-color:var(--accent); }
     <div class="metric-note signal-activity-summary" id="signal-activity-summary">Waiting for signal analysis.</div>
     <div id="signal-activity-list" class="signal-activity-list" style="margin-top:12px">
       <div class="placeholder"><strong>Waiting for signal candidates</strong>Complete signal analysis to populate the live activity monitor.</div>
+    </div>
     </div>
   </section>
 
@@ -3197,7 +3219,9 @@ document.querySelectorAll('nav button').forEach(button => {
     }
     if (button.dataset.view === "signal-activity") {
       refreshSignalContext().then(()=>renderSignalActivityList());
-      refreshLiveValidation(true);
+      refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();}).catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
+refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
+refreshLiveValidation(true);
       }
     if (button.dataset.view === "training") {
       refreshTraining();
@@ -3670,6 +3694,189 @@ function renderSignalActivityList() {
   }
 }
 $('signal-activity-filter').addEventListener('input',renderSignalActivityList);
+
+let manualSelectedSessionID=0;
+let manualSessionStatus='';
+let manualActivityPayload=null;
+let manualNoiseRecords=[];
+let manualActivityBusy=false;
+
+function manualNoiseIdentity(item) {
+  return [Number(item.network_id),Number(item.can_id),item.extended?1:0,
+    Number(item.start_bit),Number(item.bit_length),String(item.byte_order)].join(':');
+}
+async function manualJSON(url, options={}) {
+  const response=await fetch(url,{cache:'no-store',...options});
+  const data=await response.json();
+  if(!response.ok) throw new Error(data.error||'Request failed');
+  return data;
+}
+async function refreshManualNoise() {
+  const data=await manualJSON('/api/activity-sessions/background-noise');
+  manualNoiseRecords=data.background_noise||[];
+  const list=$('manual-noise-list');
+  if(!list) return;
+  list.replaceChildren();
+  if(!manualNoiseRecords.length){list.textContent='No manual background-noise exclusions registered.';return;}
+  for(const item of manualNoiseRecords){
+    const row=document.createElement('div');
+    row.style.cssText='display:flex;gap:10px;align-items:center;justify-content:space-between;padding:6px 0;border-bottom:1px solid var(--line)';
+    const label=document.createElement('span');
+    label.textContent='0x'+Number(item.can_id).toString(16).toUpperCase()+
+      ' · '+(item.bit_length===8?'byte '+Math.floor(item.start_bit/8):'bit '+item.start_bit)+
+      ' · '+(item.extended?'extended':'standard');
+    const remove=document.createElement('button');
+    remove.type='button';remove.className='signal-activity-filter-button';remove.textContent='Restore';
+    remove.addEventListener('click',async()=>{
+      try {
+        await manualJSON('/api/activity-sessions/background-noise',{method:'DELETE',
+          headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id})});
+        await refreshManualNoise();renderManualActivity();
+      } catch(error) { setText('manual-session-status','Could not restore exclusion: '+error.message); }
+    });
+    row.append(label,remove);list.appendChild(row);
+  }
+}
+async function refreshManualSessions(selectID=manualSelectedSessionID) {
+  const data=await manualJSON('/api/activity-sessions');
+  const select=$('manual-session-select');
+  const active=(data.sessions||[]).find(item=>item.status==='active');
+  select.replaceChildren();
+  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select a session';select.appendChild(placeholder);
+  for(const session of data.sessions||[]){
+    const option=document.createElement('option');option.value=String(session.id);
+    option.textContent='#'+session.id+' · '+session.status+' · '+new Date(session.started_at).toLocaleString();
+    select.appendChild(option);
+  }
+  if(selectID && (data.sessions||[]).some(item=>Number(item.id)===Number(selectID))) {
+    select.value=String(selectID);manualSelectedSessionID=Number(selectID);
+  } else if(active) {
+    select.value=String(active.id);manualSelectedSessionID=Number(active.id);
+  } else {
+    manualSelectedSessionID=Number(select.value||0);
+  }
+  manualSessionStatus=active?'active':'';
+  $('manual-session-end').disabled=!active;
+  $('manual-session-start').disabled=!!active;
+  setText('manual-session-status',active?'Session #'+active.id+' is recording activity; receiver remains running.':'No session currently active.');
+}
+function renderManualActivity() {
+  const list=$('manual-activity-list');
+  if(!list)return;
+  list.replaceChildren();
+  const payload=manualActivityPayload;
+  if(!payload){list.textContent='Select a session and refresh its activity.';return;}
+  const activeNoise=new Set(manualNoiseRecords.map(manualNoiseIdentity));
+  const messages=payload.messages||[];
+  setText('manual-session-summary',(payload.frame_count||0).toLocaleString()+' frames · '+
+    messages.length.toLocaleString()+' CAN messages · '+(payload.measurement_only?'raw measurements only':''));
+  if(!messages.length){list.textContent='No valid CAN data frames were captured in this session.';return;}
+  for(const message of messages){
+    const card=document.createElement('details');card.open=true;
+    card.style.cssText='border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0';
+    const summary=document.createElement('summary');
+    summary.textContent=message.can_id_hex+(message.extended?' · extended':' · standard')+
+      ' · '+message.frames+' frames · '+message.bytes.length+' bytes observed';
+    card.appendChild(summary);
+    for(const byte of message.bytes){
+      const byteKey=[message.network_id,message.can_id,message.extended?1:0,byte.start_bit,8,'little_endian'].join(':');
+      const byteRow=document.createElement('div');
+      byteRow.style.cssText='padding:10px 4px;border-top:1px solid var(--line);margin-top:8px';
+      const byteHead=document.createElement('div');
+      byteHead.style.cssText='display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap';
+      const byteLabel=document.createElement('strong');
+      byteLabel.textContent='Byte '+byte.index+' · '+byte.samples+' samples · '+byte.changes+' changes · '+byte.unique_values+' distinct values';
+      byteHead.appendChild(byteLabel);
+      if(byte.changes>0){
+        const markByte=document.createElement('button');markByte.type='button';markByte.className='signal-activity-filter-button';
+        markByte.textContent=activeNoise.has(byteKey)?'Already background':'Mark active byte as background';
+        markByte.disabled=activeNoise.has(byteKey);
+        markByte.addEventListener('click',()=>markManualNoise(message,byte.start_bit,8,markByte));
+        byteHead.appendChild(markByte);
+      } else {
+        const inactive=document.createElement('span');inactive.className='metric-note';inactive.textContent='No byte activity';byteHead.appendChild(inactive);
+      }
+      byteRow.appendChild(byteHead);
+      const bitGrid=document.createElement('div');
+      bitGrid.style.cssText='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px';
+      for(const bit of byte.bits){
+        const bitKey=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
+        const bitCell=document.createElement('div');
+        bitCell.style.cssText='border:1px solid var(--line);border-radius:7px;padding:6px;min-width:0';
+        const bitLabel=document.createElement('div');bitLabel.style.fontWeight='600';
+        bitLabel.textContent='Bit '+bit.start_bit;
+        const bitStats=document.createElement('div');bitStats.className='metric-note';
+        bitStats.textContent='0: '+bit.zero_count+' · 1: '+bit.one_count+' · changes: '+bit.transitions;
+        bitCell.append(bitLabel,bitStats);
+        if(bit.transitions>0){
+          const markBit=document.createElement('button');markBit.type='button';markBit.className='signal-activity-filter-button';
+          markBit.style.cssText='margin-top:5px;width:100%;font-size:11px;padding:5px';
+          markBit.textContent=activeNoise.has(bitKey)?'Background':'Mark active bit';
+          markBit.disabled=activeNoise.has(bitKey);
+          markBit.addEventListener('click',()=>markManualNoise(message,bit.start_bit,1,markBit));
+          bitCell.appendChild(markBit);
+        } else {
+          const quiet=document.createElement('div');quiet.className='metric-note';quiet.textContent='No bit activity';bitCell.appendChild(quiet);
+        }
+        bitGrid.appendChild(bitCell);
+      }
+      byteRow.appendChild(bitGrid);card.appendChild(byteRow);
+    }
+    list.appendChild(card);
+  }
+}
+async function loadManualActivity() {
+  if(!manualSelectedSessionID || manualActivityBusy)return;
+  manualActivityBusy=true;
+  try {
+    manualActivityPayload=await manualJSON('/api/activity-sessions/activity?session_id='+manualSelectedSessionID);
+    await refreshManualNoise();
+    renderManualActivity();
+    setText('manual-session-status','Showing session #'+manualSelectedSessionID+' · '+manualActivityPayload.session.status);
+  } catch(error) {
+    setText('manual-session-status','Could not load raw activity: '+error.message);
+  } finally {manualActivityBusy=false;}
+}
+async function markManualNoise(message,startBit,bitLength,button) {
+  if(!manualSelectedSessionID || button.disabled)return;
+  button.disabled=true;
+  try {
+    const data=await manualJSON('/api/activity-sessions/background-noise',{method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({session_id:manualSelectedSessionID,network_id:message.network_id,
+        can_id:message.can_id,extended:message.extended,start_bit:startBit,
+        bit_length:bitLength,byte_order:'little_endian'})});
+    await refreshManualNoise();
+    renderManualActivity();
+    setText('manual-session-status',(data.added?'Registered':'Already registered')+
+      ' '+(bitLength===8?'byte '+Math.floor(startBit/8):'bit '+startBit)+
+      ' from '+message.can_id_hex+' ('+data.changes+' observed changes).');
+  } catch(error) {
+    button.disabled=false;
+    setText('manual-session-status','Selection not registered: '+error.message);
+  }
+}
+$('manual-session-start').addEventListener('click',async()=>{
+  try {
+    const data=await manualJSON('/api/activity-sessions/start',{method:'POST'});
+    manualSelectedSessionID=Number(data.session.id);
+    await refreshManualSessions(manualSelectedSessionID);
+    await loadManualActivity();
+  } catch(error) {setText('manual-session-status','Could not start session: '+error.message);}
+});
+$('manual-session-end').addEventListener('click',async()=>{
+  try {
+    await manualJSON('/api/activity-sessions/end',{method:'POST'});
+    await refreshManualSessions(manualSelectedSessionID);
+    await loadManualActivity();
+  } catch(error) {setText('manual-session-status','Could not end session: '+error.message);}
+});
+$('manual-session-refresh').addEventListener('click',loadManualActivity);
+$('manual-session-select').addEventListener('change',async event=>{
+  manualSelectedSessionID=Number(event.target.value||0);
+  manualActivityPayload=null;
+  await loadManualActivity();
+});
 $('validation-popover')?.querySelector('.validation-popover-close')?.addEventListener('click',closeSignalValidation);
 $('validation-popover')?.querySelector('.validation-popover-scrim')?.addEventListener('click',closeSignalValidation);
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('validation-popover')?.hidden)closeSignalValidation();});
