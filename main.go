@@ -787,6 +787,9 @@ let manualNoiseRecords = [];
 let manualDiscoveries = [];
 let manualFieldDiscoveries = [];
 let manualSessionStatus = '';
+let manualActiveSessionID = 0;
+let manualSelectedSessionStatus = '';
+let manualActivityRequestID = 0;
 
 // Keep the three primary sections navigable. The controls are rendered in the
 // page, but must be wired explicitly because this application has no framework.
@@ -821,8 +824,8 @@ async function refresh() {
     setText('selected-capture-source',s.capture_interface||'Unavailable');
     setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
     setText('adapter-note', s.adapter_connected ? 'CANable V2 · gs_usb' : 'USB adapter not detected');
-    setText('interface', s.interface_exists ? s.interface_state.toUpperCase() : 'Missing');
-    setText('interface-note', s.interface_exists ? 'Linux interface can0' : 'can0 not present');
+    setText('interface', s.capture_interface_exists ? (s.capture_interface_up ? 'UP' : (s.capture_interface_state || 'Unknown').toUpperCase()) : 'Missing');
+    setText('interface-note', s.capture_interface ? 'Selected capture interface ' + s.capture_interface : 'Selected capture interface unavailable');
     setText('frames', s.database_frames.toLocaleString());
     setText('captures', s.database_captures.toLocaleString());
     setText('messages', s.database_messages.toLocaleString());
@@ -907,7 +910,7 @@ function addFieldDiscoveryEditor(container,message,startBit,bitLength) {
   name.style.cssText='display:block;width:100%;margin:5px 0;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:inherit';
   const category=document.createElement('input');category.type='text';category.maxLength=80;category.placeholder='Category';category.value=existing?.category||'';category.style.cssText=name.style.cssText;
   const description=document.createElement('textarea');description.rows=2;description.maxLength=500;description.placeholder='Optional notes';description.value=existing?.description||'';description.style.cssText=name.style.cssText+';resize:vertical';
-  const save=document.createElement('button');save.type='button';save.className='signal-activity-filter-button';save.textContent='Save field discovery';
+  const save=document.createElement('button');save.type='button';save.className='signal-activity-filter-button';save.textContent='Save field discovery';save.disabled=!canAnnotate;open.disabled=!canAnnotate;
   save.addEventListener('click',async()=>{
     save.disabled=true;
     try{
@@ -933,11 +936,9 @@ async function manualJSON(url, options={}) {
   if(!response.ok) throw new Error(data.error||'Request failed');
   return data;
 }
-async function refreshManualNoise() {
-  const data=await manualJSON('/api/activity-sessions/background-noise');
-  manualNoiseRecords=data.background_noise||[];
+function renderManualNoiseList() {
   const list=$('manual-noise-list');
-  if(!list) return;
+  if(!list)return;
   list.replaceChildren();
   if(!manualNoiseRecords.length){list.textContent='No manual background-noise exclusions registered.';return;}
   for(const item of manualNoiseRecords){
@@ -959,35 +960,49 @@ async function refreshManualNoise() {
     row.append(label,remove);list.appendChild(row);
   }
 }
+async function refreshManualNoise() {
+  const data=await manualJSON('/api/activity-sessions/background-noise');
+  manualNoiseRecords=data.background_noise||[];
+  renderManualNoiseList();
+}
+function updateManualSessionControls() {
+  const selectedIsActive=manualSelectedSessionID>0 &&
+    manualSelectedSessionID===manualActiveSessionID &&
+    manualSelectedSessionStatus==='active';
+  $('manual-session-end').disabled=!selectedIsActive;
+  $('manual-session-start').disabled=manualActiveSessionID>0;
+}
 async function refreshManualSessions(selectID=manualSelectedSessionID) {
   const data=await manualJSON('/api/activity-sessions');
+  const sessions=data.sessions||[];
   const select=$('manual-session-select');
-  const active=(data.sessions||[]).find(item=>item.status==='active');
+  const active=sessions.find(item=>item.status==='active')||null;
+  manualActiveSessionID=active?Number(active.id):0;
   select.replaceChildren();
   const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select a session';select.appendChild(placeholder);
-  for(const session of data.sessions||[]){
+  for(const session of sessions){
     const option=document.createElement('option');option.value=String(session.id);
     option.textContent='#'+session.id+' · '+session.status+' · '+new Date(session.started_at).toLocaleString();
     select.appendChild(option);
   }
-  if(selectID && (data.sessions||[]).some(item=>Number(item.id)===Number(selectID))) {
-    select.value=String(selectID);manualSelectedSessionID=Number(selectID);
-  } else if(active) {
-    select.value=String(active.id);manualSelectedSessionID=Number(active.id);
-  } else {
-    manualSelectedSessionID=Number(select.value||0);
-  }
-  manualSessionStatus=active?'active':'';
-  $('manual-session-end').disabled=!active;
-  $('manual-session-start').disabled=!!active;
-  setText('manual-session-status',active?'Session #'+active.id+' is recording activity; receiver remains running.':'No session currently active.');
+  const selected=sessions.find(item=>Number(item.id)===Number(selectID))||active;
+  manualSelectedSessionID=selected?Number(selected.id):0;
+  manualSelectedSessionStatus=selected?selected.status:'';
+  select.value=selected?String(selected.id):'';
+  manualSessionStatus=manualSelectedSessionStatus;
+  updateManualSessionControls();
+  setText('manual-session-status',active
+    ? 'Session #'+active.id+' is recording activity; receiver remains running.'
+    : selected?'Viewing '+selected.status+' session #'+selected.id+'.':'No session selected; receiver remains available.');
 }
 function renderManualActivity() {
   const list=$('manual-activity-list');
   if(!list)return;
   list.replaceChildren();
   const payload=manualActivityPayload;
-  if(!payload){list.textContent='Select a session and refresh its activity.';return;}
+  const canAnnotate=!!payload&&(payload.session.status==='completed'||payload.session.status==='interrupted');
+  if(!payload){list.textContent='Select a session and refresh its activity.';setText('manual-session-summary','Choose a session to inspect raw CAN activity.');return;}
+  if(!canAnnotate)setText('manual-session-summary','Session is still recording. End this session before registering background noise or discoveries.');
   const activeNoise=new Set(manualNoiseRecords.map(manualNoiseIdentity));
   const messages=payload.messages||[];
   let changedBits=0;
@@ -1028,7 +1043,7 @@ function renderManualActivity() {
     categoryInput.style.cssText=nameInput.style.cssText;
     const descriptionInput=document.createElement('textarea');descriptionInput.maxLength=500;descriptionInput.rows=2;descriptionInput.placeholder='Optional notes about this message';descriptionInput.value=existing?.description||'';
     descriptionInput.style.cssText=nameInput.style.cssText+';resize:vertical';
-    const save=document.createElement('button');save.type='button';save.className='signal-activity-filter-button';save.style.marginTop='8px';save.textContent=existing?'Update discovery':'Save discovery';
+    const save=document.createElement('button');save.type='button';save.className='signal-activity-filter-button';save.style.marginTop='8px';save.textContent=existing?'Update discovery':'Save discovery';save.disabled=!canAnnotate;
     save.addEventListener('click',async()=>{
       save.disabled=true;
       try {
@@ -1056,7 +1071,7 @@ function renderManualActivity() {
         addFieldDiscoveryEditor(byteRow,message,byte.start_bit,8);
         const markByte=document.createElement('button');markByte.type='button';markByte.className='signal-activity-filter-button';
         markByte.textContent=activeNoise.has(byteKey)?'Already background':'Mark active byte as background';
-        markByte.disabled=activeNoise.has(byteKey);
+        markByte.disabled=!canAnnotate||activeNoise.has(byteKey);
         markByte.addEventListener('click',()=>markManualNoise(message,byte.start_bit,8,markByte));
         byteHead.appendChild(markByte);
       } else {
@@ -1079,7 +1094,7 @@ function renderManualActivity() {
           const markBit=document.createElement('button');markBit.type='button';markBit.className='signal-activity-filter-button';
           markBit.style.cssText='margin-top:5px;width:100%;font-size:11px;padding:5px';
           markBit.textContent=activeNoise.has(bitKey)?'Background':'Mark active bit';
-          markBit.disabled=activeNoise.has(bitKey);
+          markBit.disabled=!canAnnotate||activeNoise.has(bitKey);
           markBit.addEventListener('click',()=>markManualNoise(message,bit.start_bit,1,markBit));
           bitCell.appendChild(markBit);
         } else {
@@ -1094,20 +1109,41 @@ function renderManualActivity() {
   if(!list.children.length)list.textContent='All observed bytes and bits in this session are currently excluded as background noise.';
 }
 async function loadManualActivity() {
-  if(!manualSelectedSessionID || manualActivityBusy)return;
+  const sessionID=manualSelectedSessionID;
+  const requestID=++manualActivityRequestID;
+  if(!sessionID){
+    manualActivityBusy=false;manualActivityPayload=null;manualSelectedSessionStatus='';
+    renderManualActivity();
+    setText('manual-session-summary','Choose a session to inspect raw CAN activity.');
+    setText('manual-session-status','No session selected.');
+    updateManualSessionControls();
+    return;
+  }
   manualActivityBusy=true;
   try {
-    manualActivityPayload=await manualJSON('/api/activity-sessions/activity?session_id='+manualSelectedSessionID);
-    await refreshManualNoise();
-    await refreshManualDiscoveries();
-    renderManualActivity();
-    setText('manual-session-status','Showing session #'+manualSelectedSessionID+' · '+manualActivityPayload.session.status);
+    const [activity,noise,messages,fields]=await Promise.all([
+      manualJSON('/api/activity-sessions/activity?session_id='+sessionID),
+      manualJSON('/api/activity-sessions/background-noise'),
+      manualJSON('/api/discoveries/manual-messages'),
+      manualJSON('/api/discoveries/manual-fields')
+    ]);
+    if(requestID!==manualActivityRequestID||sessionID!==manualSelectedSessionID)return;
+    manualActivityPayload=activity;
+    manualNoiseRecords=noise.background_noise||[];
+    manualDiscoveries=messages.discoveries||[];
+    manualFieldDiscoveries=fields.discoveries||[];
+    manualSelectedSessionStatus=activity.session.status;
+    renderManualDiscoveries();renderManualActivity();renderManualNoiseList();updateManualSessionControls();
+    setText('manual-session-status','Showing session #'+sessionID+' · '+activity.session.status);
   } catch(error) {
-    setText('manual-session-status','Could not load raw activity: '+error.message);
-  } finally {manualActivityBusy=false;}
+    if(requestID===manualActivityRequestID&&sessionID===manualSelectedSessionID)
+      setText('manual-session-status','Could not load raw activity: '+error.message);
+  } finally {
+    if(requestID===manualActivityRequestID)manualActivityBusy=false;
+  }
 }
 async function markManualNoise(message,startBit,bitLength,button) {
-  if(!manualSelectedSessionID || button.disabled)return;
+  if(!manualSelectedSessionID || !['completed','interrupted'].includes(manualSelectedSessionStatus) || button.disabled)return;
   button.disabled=true;
   try {
     const data=await manualJSON('/api/activity-sessions/background-noise',{method:'POST',
@@ -1126,25 +1162,44 @@ async function markManualNoise(message,startBit,bitLength,button) {
   }
 }
 $('manual-session-start').addEventListener('click',async()=>{
+  const startButton=$('manual-session-start');
+  if(startButton.disabled)return;
+  startButton.disabled=true;
+  let createdSessionID=0;
   try {
     const data=await manualJSON('/api/activity-sessions/start',{method:'POST'});
-    manualSelectedSessionID=Number(data.session.id);
-    await refreshManualSessions(manualSelectedSessionID);
-    await loadManualActivity();
-  } catch(error) {setText('manual-session-status','Could not start session: '+error.message);}
+    createdSessionID=Number(data.session.id);
+    manualSelectedSessionID=createdSessionID;manualSelectedSessionStatus='active';manualActivityPayload=null;
+    await refreshManualSessions(createdSessionID);
+  } catch(error) {
+    try {await refreshManualSessions(manualSelectedSessionID);} catch(refreshError) {}
+    setText('manual-session-status','Start request was not confirmed: '+error.message+'. Check the session list before trying again.');
+    updateManualSessionControls();return;
+  }
+  await loadManualActivity();
+  if(createdSessionID===manualSelectedSessionID)
+    setText('manual-session-status','Session #'+createdSessionID+' started. Receiver remains running.');
 });
 $('manual-session-end').addEventListener('click',async()=>{
+  const sessionID=manualSelectedSessionID;
+  if(!sessionID||sessionID!==manualActiveSessionID||manualSelectedSessionStatus!=='active')return;
+  $('manual-session-end').disabled=true;
   try {
-    await manualJSON('/api/activity-sessions/end',{method:'POST'});
-    await refreshManualSessions(manualSelectedSessionID);
-    await loadManualActivity();
-  } catch(error) {setText('manual-session-status','Could not end session: '+error.message);}
+    await manualJSON('/api/activity-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({session_id:sessionID})});
+  } catch(error) {
+    setText('manual-session-status','Could not end session #'+sessionID+': '+error.message);
+    try {await refreshManualSessions(sessionID);} catch(refreshError) {}
+    return;
+  }
+  try {await refreshManualSessions(sessionID);await loadManualActivity();}
+  catch(error){setText('manual-session-status','Session #'+sessionID+' ended, but its view could not be refreshed: '+error.message);}
 });
 $('manual-session-refresh').addEventListener('click',loadManualActivity);
-$('manual-session-select').addEventListener('change',async event=>{
+$('manual-session-select').addEventListener('change',event=>{
   manualSelectedSessionID=Number(event.target.value||0);
-  manualActivityPayload=null;
-  await loadManualActivity();
+  manualSelectedSessionStatus='';manualActivityPayload=null;
+  loadManualActivity();
 });
 
 refresh();
