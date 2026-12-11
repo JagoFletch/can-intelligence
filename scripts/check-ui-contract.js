@@ -4,6 +4,7 @@ const vm = require('node:vm');
 
 const main = fs.readFileSync('main.go', 'utf8');
 const sessions = fs.readFileSync('activity_sessions.go', 'utf8');
+const recovery = fs.readFileSync('session.go', 'utf8');
 const capture = fs.readFileSync('capture.go', 'utf8');
 const exporter = fs.readFileSync('scripts/export-dataset.sh', 'utf8');
 
@@ -29,6 +30,9 @@ requireText(sessions, 'WHERE id = ? AND status = \'active\'', 'end endpoint only
 requireText(sessions, 'no session was ended', 'mismatched session is rejected without side effects');
 
 requireText(capture, 'catalogueUpdatesDisabled', 'derived catalogue failures do not stop raw capture');
+requireText(capture, 'captureMetadataUpdatesDisabled', 'capture metadata failures do not roll back raw capture');
+requireText(recovery, 'frame_count = (SELECT COUNT(*) FROM can_frames WHERE capture_id = captures.id)', 'interrupted capture frame counts are reconciled');
+
 requireText(capture, 'raw frames were retained', 'raw-frame retention warning on catalogue failure');
 requireText(capture, 'frame.canID&0x20000000', 'SocketCAN error-frame flag detection');
 requireText(capture, 'frame.error', 'SocketCAN error-frame storage and catalogue exclusion');
