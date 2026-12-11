@@ -110,6 +110,24 @@ func TestManualBackgroundNoiseMarksOnlySelectedActiveByte(t *testing.T) {
 	}
 }
 
+func TestManualBackgroundNoiseRejectsInactiveByte(t *testing.T) {
+	app, sessionID := completedNoiseTestSession(t)
+	res := postNoiseSelection(t, app, markBackgroundNoiseRequest{
+		SessionID: sessionID, NetworkID: 1, CANID: 291,
+		StartBit: 8, BitLength: 8, ByteOrder: "little_endian",
+	})
+	if res.Code != http.StatusConflict {
+		t.Fatalf("inactive byte status = %d, want conflict; body %s", res.Code, res.Body.String())
+	}
+	var count int
+	if err := app.db.QueryRow(`SELECT COUNT(*) FROM activity_background_noise`).Scan(&count); err != nil {
+		t.Fatal(err)
+	}
+	if count != 0 {
+		t.Fatalf("inactive byte created %d exclusions; want none", count)
+	}
+}
+
 func TestManualBackgroundNoiseRequiresCompletedSession(t *testing.T) {
 	app := newActivitySessionTestApp(t)
 	start := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/start", nil)
