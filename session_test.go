@@ -5,6 +5,31 @@ import (
 	"testing"
 )
 
+func TestRecoverInterruptedCapturesReconcilesFrameCount(t *testing.T) {
+	db := newDatabaseHandlerTestDB(t)
+	_, err := db.Exec(`
+		INSERT INTO captures (id,started_at,interface,mode,frame_count,network_id)
+		VALUES (2,'2026-12-01T10:00:00Z','can0','listen-only',99,1);
+		INSERT INTO can_frames (id,capture_id,timestamp,interface,can_id,dlc,data)
+		VALUES
+			(2,2,'2026-12-01T10:00:01Z','can0',291,1,X'01'),
+			(3,2,'2026-12-01T10:00:02Z','can0',291,1,X'02');
+	`)
+	if err != nil {
+		t.Fatalf("insert interrupted capture frames: %v", err)
+	}
+	if err := recoverInterruptedCaptures(db); err != nil {
+		t.Fatalf("recover interrupted captures: %v", err)
+	}
+	var frameCount int64
+	if err := db.QueryRow(`SELECT frame_count FROM captures WHERE id=2`).Scan(&frameCount); err != nil {
+		t.Fatal(err)
+	}
+	if frameCount != 2 {
+		t.Fatalf("recovered frame_count = %d, want 2 persisted raw frames", frameCount)
+	}
+}
+
 func TestRecoverInterruptedCaptures(t *testing.T) {
 	db := newDatabaseHandlerTestDB(t)
 
