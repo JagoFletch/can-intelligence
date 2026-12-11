@@ -39,7 +39,9 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 - Preserve historical analysis, training, interpretation and baseline tables/records. Do not drop or rewrite them as part of UI/source retirement.
 - Keep every historical schema migration required to upgrade existing databases. Current application schema version is 18; migration v13 was moved into its own migration file when the old candidate-based hidden-signal implementation was retired.
 - Do not delete data merely because its former UI or analysis code has been retired.
-- Automatic factual CAN-message catalogue maintenance in `discovery.go` is not semantic interpretation and may remain.
+- Automatic factual CAN-message catalogue maintenance in `discovery.go` is not semantic interpretation and may remain. It is best-effort and runs in a separate transaction after raw-frame commits; catalogue errors must never roll back raw frames or stop the receiver.
+- SocketCAN error frames must retain `is_error=1` and must not be catalogued as ordinary CAN messages.
+- `scripts/export-dataset.sh` must use a consistent SQLite online-backup snapshot so it can run while the receiver is active. Include current manual activity/noise/discovery records and retained historical training, baseline and analysis records.
 - Do not upload raw CAN data or access `JagoFletch/transit-can-data`; the user explicitly prohibited access.
 
 ## Repository and operating boundaries
