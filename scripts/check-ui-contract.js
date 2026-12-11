@@ -81,6 +81,7 @@ const bitSamples=Array.from({length:8},(_,index)=>({
   start_bit:index,transitions:index===0?1:0,zero_count:1,one_count:1,
   samples:2,first_value:0,last_value:index===0?1:0
 }));
+let delaySessionOne=false;
 const apiData={
   '/api/status':{
     network_type:'virtual',capture_interface:'vcan0',capture_interface_exists:true,
@@ -95,11 +96,19 @@ const apiData={
       bytes:[{index:0,start_bit:0,bit_length:8,samples:2,changes:1,unique_values:2,
         bits:bitSamples}]}]
   },
+  '/api/activity-sessions/activity?session_id=2':{
+    session:{id:2,status:'completed'},frame_count:2,measurement_only:true,
+    messages:[{network_id:1,can_id:292,can_id_hex:'0x124',extended:false,frames:2,
+      bytes:[{index:0,start_bit:0,bit_length:8,samples:2,changes:1,unique_values:2,
+        bits:bitSamples}]}]
+  },
   '/api/activity-sessions/background-noise':{background_noise:[]},
   '/api/discoveries/manual-messages':{discoveries:[]},
   '/api/discoveries/manual-fields':{discoveries:[]}
 };
 const fakeFetch=async url=>{
+  if(delaySessionOne&&String(url)==='/api/activity-sessions/activity?session_id=1')
+    await new Promise(resolve=>setTimeout(resolve,25));
   const data=apiData[String(url)];
   if(!data)throw new Error('Unexpected test API request: '+url);
   return {ok:true,json:async()=>data};
@@ -124,6 +133,28 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   select.listeners.change({target:select});
   await wait();
   assert.equal(getElement('manual-activity-list').textContent,'Select a session and refresh its activity.','clearing the selection must clear stale activity');
+
+  // Completed sessions should enable user annotation controls.
+  apiData['/api/activity-sessions'].sessions=[
+    {id:1,status:'completed',started_at:'2026-12-11T12:00:00Z'},
+    {id:2,status:'completed',started_at:'2026-12-11T12:01:00Z'}
+  ];
+  apiData['/api/activity-sessions/activity?session_id=1'].session.status='completed';
+  select.value='1';select.listeners.change({target:select});
+  await wait();await wait();
+  const completedEditors=[];
+  const collectEditors=node=>{for(const child of node.children){if(child.textContent==='Name this byte'||child.textContent==='Name this bit')completedEditors.push(child);collectEditors(child);}};
+  collectEditors(getElement('manual-activity-list'));
+  assert.ok(completedEditors.length>0,'completed session should show field naming controls');
+  assert.ok(completedEditors.every(button=>!button.disabled),'field naming controls should be enabled after session completion');
+
+  // A delayed response for a previously selected session must not overwrite
+  // the response for the session selected afterwards.
+  delaySessionOne=true;
+  select.value='1';select.listeners.change({target:select});
+  select.value='2';select.listeners.change({target:select});
+  await new Promise(resolve=>setTimeout(resolve,40));
+  assert.ok(getElement('manual-session-status').textContent.includes('Showing session #2'),'stale session response overwrote the latest selection');
   console.log('Manual activity browser runtime checks passed.');
   console.log('Manual activity UI/API and raw-data safety contract checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
