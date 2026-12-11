@@ -1443,7 +1443,6 @@ input,select,textarea { accent-color:var(--accent); }
     <div class="signal-activity-toolbar">
       <input id="signal-activity-filter" type="search" placeholder="Filter by CAN ID, field or interpretation…" autocomplete="off">
       <button id="signal-activity-test-window" class="signal-activity-filter-button" type="button" aria-pressed="false">Start test window</button>
-      <button id="signal-activity-hide-inactive" class="signal-activity-filter-button" type="button" aria-pressed="false" disabled>Hide inactive</button>
       <button id="signal-activity-toggle-hidden" class="signal-activity-filter-button" type="button" aria-pressed="false">Show hidden (0)</button>
       <label class="signal-activity-toggle"><input id="signal-activity-hide-background" type="checkbox" checked> Hide baseline / background candidates</label>
     </div>
@@ -1724,10 +1723,10 @@ let validationRunID = 0;
 let validationValues = new Map();
 let validationSeenStates = new Map();
 let validationActivity = new Map();
+let validationObservedInWindow = new Map();
 let hiddenSignalIdentities = new Set();
 let showHiddenSignals = false;
 let hiddenSignalRequestRunning = false;
-let hideInactiveCandidates = false;
 let validationActivityWindowStarted = false;
 let validationActivityWindowActive = false;
 let validationActivityWindowStartFrameID = 0;
@@ -3306,12 +3305,10 @@ async function refreshLiveValidation(reset = false) {
       validationSeenStates.clear();
       validationActivity.clear();
       showHiddenSignals = false;
-      hideInactiveCandidates = false;
+      validationObservedInWindow.clear();
       validationActivityWindowStarted = false;
       validationActivityWindowActive = false;
       validationActivityWindowStartFrameID = 0;
-      $('signal-activity-hide-inactive')?.setAttribute('aria-pressed','false');
-      $('signal-activity-hide-inactive')?.classList.remove('active');
       validationInitialised = false;
     }
     const response = await fetch('/api/validation/live?after_id=' + validationCursor + '&run_id=' + validationRunID,{cache:'no-store'});
@@ -3324,7 +3321,7 @@ async function refreshLiveValidation(reset = false) {
         validationSeenStates.clear();
         validationActivity.clear();
 
-        hideInactiveCandidates = false;
+        validationObservedInWindow.clear();
         validationActivityWindowStarted = false;
         validationActivityWindowActive = false;
         validationActivityWindowStartFrameID = 0;
@@ -3350,10 +3347,11 @@ async function refreshLiveValidation(reset = false) {
     for (const update of (data.updates || [])) {
       const id=Number(update.candidate_id);
       const previous=validationValues.get(id);
-      if (validationActivityWindowActive && previous &&
-          Number(previous.value)!==Number(update.value) &&
-          Number(update.frame_id)>validationActivityWindowStartFrameID) {
-        validationActivity.set(id,{frame_id:Number(update.frame_id),timestamp:update.timestamp});
+      if (validationActivityWindowActive && Number(update.frame_id)>validationActivityWindowStartFrameID) {
+        validationObservedInWindow.set(id,{frame_id:Number(update.frame_id),timestamp:update.timestamp});
+        if (previous && Number(previous.value)!==Number(update.value)) {
+          validationActivity.set(id,{frame_id:Number(update.frame_id),timestamp:update.timestamp});
+        }
       }
       validationValues.set(id,{...update,receivedAt:performance.now()});
       if (!validationSeenStates.has(id)) validationSeenStates.set(id,new Set());
@@ -3478,14 +3476,14 @@ function renderSignalActivityList() {
     const classification=attribution?.classification||'insufficient_evidence';
     const isHidden=hiddenSignalIdentities.has(signalActivityIdentity(candidate));
     if(isHidden && !showHiddenSignals) return false;
-    if(!isHidden && hideInactiveCandidates && (!validationActivityWindowStarted || !validationActivity.has(id))) return false;
+    if(!validationActivityWindowStarted || !validationObservedInWindow.has(id)) return false;
     if(!isHidden && hideBackground && (classification==='background_confounded'||attribution?.baseline_active===true)) return false;
     const searchable=[candidate.can_id,'byte '+Math.floor(candidate.start_bit/8),
       'bit '+candidate.start_bit,candidate.locked_label,classification].join(' ').toLowerCase();
     return searchable.includes(filter);
   }).sort((a,b)=>{
-    const aa=validationActivity.get(Number(a.candidate_id));
-    const bb=validationActivity.get(Number(b.candidate_id));
+    const aa=validationObservedInWindow.get(Number(a.candidate_id));
+    const bb=validationObservedInWindow.get(Number(b.candidate_id));
     const af=aa?aa.frame_id:0, bf=bb?bb.frame_id:0;
     if(af!==bf) return bf-af;
     return Number(b.confidence||0)-Number(a.confidence||0);
@@ -3494,12 +3492,6 @@ function renderSignalActivityList() {
   const hiddenCount=validationCandidates.filter(candidate=>hiddenSignalIdentities.has(signalActivityIdentity(candidate))).length;
   const hiddenToggle=$('signal-activity-toggle-hidden');
   if(hiddenToggle){hiddenToggle.hidden=hiddenCount===0;hiddenToggle.textContent=(showHiddenSignals?'Hide hidden':'Show hidden')+' ('+hiddenCount+')';hiddenToggle.setAttribute('aria-pressed',String(showHiddenSignals));}
-  const inactiveButton=$('signal-activity-hide-inactive');
-  if(inactiveButton){
-    inactiveButton.disabled=!validationActivityWindowStarted;
-    inactiveButton.setAttribute('aria-pressed',String(hideInactiveCandidates));
-    inactiveButton.textContent=hideInactiveCandidates?'Show inactive':'Hide inactive';
-  }
   const testWindowButton=$('signal-activity-test-window');
   if(testWindowButton){
     testWindowButton.setAttribute('aria-pressed',String(validationActivityWindowActive));
@@ -3510,12 +3502,13 @@ function renderSignalActivityList() {
   const latest=[...validationActivity.values()].sort((a,b)=>b.frame_id-a.frame_id)[0];
   setText('activity-last-time',latest?new Date(latest.timestamp).toLocaleTimeString():'—');
   setText('activity-monitor-state',validationActivityWindowActive?'Testing':validationActivityWindowStarted?'Test ended':validationInitialised?'Ready':'Waiting');
-  const windowDescription=validationActivityWindowActive?'changed during this test':validationActivityWindowStarted?'changed in the completed test':'changed in the current monitor';
-  setText('signal-activity-summary',changedCount.toLocaleString()+' signals '+windowDescription+(hiddenCount?' · '+hiddenCount+' hidden':''));
+  const observedCount=validationObservedInWindow.size;
+  const windowDescription=validationActivityWindowActive?'live signals observed during this test':validationActivityWindowStarted?'live signals observed in the completed test':'signals appear here after a test window starts';
+  setText('signal-activity-summary',observedCount.toLocaleString()+' live signals · '+changedCount.toLocaleString()+' changed · '+windowDescription+(hiddenCount?' · '+hiddenCount+' hidden':''));
   list.replaceChildren();
   if(!candidates.length){
     const empty=document.createElement('div'); empty.className='placeholder';
-    empty.textContent='No signals to show.';
+    empty.textContent=validationActivityWindowStarted?'No candidate signals have been read from live frames during this test window yet.':'Start a test window to show only signals actually read from live CAN frames.';
     list.appendChild(empty); return;
   }
   for(const candidate of candidates){
@@ -3577,16 +3570,11 @@ $('signal-activity-test-window').addEventListener('click',async()=>{
     setText('validation-live-status','Using the latest received frame as the test boundary.');
   }
   validationActivity.clear();
-  hideInactiveCandidates=false;
+  validationObservedInWindow.clear();
   showHiddenSignals=false;
   validationActivityWindowStarted=true;
   validationActivityWindowActive=true;
   validationActivityWindowStartFrameID=boundary;
-  renderSignalActivityList();
-});
-$('signal-activity-hide-inactive').addEventListener('click',()=>{
-  if(!validationActivityWindowStarted) return;
-  hideInactiveCandidates=!hideInactiveCandidates;
   renderSignalActivityList();
 });
 $('signal-activity-toggle-hidden').addEventListener('click',()=>{showHiddenSignals=!showHiddenSignals;renderSignalActivityList();});
