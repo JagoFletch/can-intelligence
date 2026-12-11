@@ -100,9 +100,6 @@ func main() {
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
-	mux.HandleFunc("/api/can/status", app.handleCANStatus)
-	mux.HandleFunc("/api/capture/status", app.capture.handleCaptureStatus)
-	mux.HandleFunc("/api/capture/frames", app.capture.handleRecentFrames)
 	mux.HandleFunc("/api/activity-sessions", app.handleActivitySessions)
 	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
 	mux.HandleFunc("/api/activity-sessions/end", app.handleActivitySessionEnd)
@@ -110,9 +107,6 @@ func main() {
 	mux.HandleFunc("/api/activity-sessions/background-noise", app.handleManualBackgroundNoise)
 	mux.HandleFunc("/api/discoveries/manual-messages", app.handleManualMessageDiscoveries)
 	mux.HandleFunc("/api/discoveries/manual-fields", app.handleManualFieldDiscoveries)
-	mux.HandleFunc("/api/database/summary", app.handleDatabaseSummary)
-	mux.HandleFunc("/api/database/captures", app.handleDatabaseCaptures)
-	mux.HandleFunc("/api/database/frames", app.handleDatabaseFrames)
 
 	server := &http.Server{
 		Addr:              listenAddress,
@@ -945,10 +939,6 @@ input,select,textarea { accent-color:var(--accent); }
 
 <script>
 const $ = id => document.getElementById(id);
-let selectedCaptureMode = "Unavailable";
-let selectedCaptureInterface = "";
-let selectedCaptureAvailable = false;
-let captureIsRunning = false;
 let validationCandidates = [];
 let validationCursor = 0;
 let validationRunID = 0;
@@ -985,14 +975,6 @@ async function refresh() {
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const s = await response.json();
 
-    selectedCaptureMode = s.network_type === 'virtual' ? 'HOME' : s.network_type === 'physical' ? 'VAN' : 'Unavailable';
-    selectedCaptureInterface = s.capture_interface || '';
-    selectedCaptureAvailable = s.network_type === "physical"
-      ? s.adapter_connected === true && s.interface_exists === true
-      : s.capture_interface_exists === true && s.capture_interface_up === true;
-
-    setText('selected-mode', selectedCaptureMode);
-    setText('selected-capture-source', selectedCaptureInterface || 'Unavailable');
 
     setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
     setText('adapter-note', s.adapter_connected ? 'CANable V2 · gs_usb' : 'USB adapter not detected');
@@ -1010,86 +992,6 @@ async function refresh() {
     setText('clock', 'Offline');
   }
 }
-
-function setCANMessage(message, type = '') {
-  const element = $('can-control-message');
-  element.textContent = message;
-  element.className = 'control-message' + (type ? ' ' + type : '');
-}
-
-async function refreshCAN() {
-  try {
-    const response = await fetch('/api/can/status', {cache:'no-store'});
-    if (!response.ok) throw new Error('HTTP ' + response.status);
-
-    const s = await response.json();
-    const adapterReady = s.adapter_connected && s.interface_exists;
-    const running = s.interface_up === true;
-    const protectedMode = s.listen_only === true;
-    const bitrateMatch = (s.interface_details || "").match(/\bbitrate\s+(\d+)/);
-    const configuredBitrate = bitrateMatch ? Number(bitrateMatch[1]) : 0;
-
-    setText('can-mode-notice',
-      s.mode === 'HOME'
-        ? 'HOME mode is active. The virtual CAN receiver starts automatically when available.'
-        : s.mode === 'VAN'
-          ? 'VAN mode is active. HS-CAN is configured automatically at 125 kbit/s in verified listen-only mode. The system never transmits CAN messages.'
-          : 'The selected network mode could not be verified; automatic listening is waiting.');
-
-    setText('hardware-adapter', s.adapter_connected ? 'Connected' : 'Not detected');
-    setText('hardware-interface', s.interface_exists ? 'can0 present' : 'Not present');
-    setText('can-bitrate-status', protectedMode && configuredBitrate ? (configuredBitrate / 1000) + ' kbit/s' : 'Not configured');
-    setText('can-mode-status', protectedMode ? 'Verified · listen-only' : 'Not verified');
-    setText('can-running-status', running ? 'Running' : 'Waiting / stopped');
-
-    if (s.mode !== 'VAN') {
-      setCANMessage(s.mode === 'HOME'
-        ? 'HOME mode: the virtual receiver is managed automatically.'
-        : 'Network mode is unavailable. The receiver will retry automatically.', s.mode === 'HOME' ? 'success' : 'error');
-    } else if (!adapterReady) {
-      setCANMessage('CANable adapter or can0 is unavailable. Automatic detection will retry.', 'error');
-    } else if (running && protectedMode && configuredBitrate === 125000) {
-      setCANMessage('HS-CAN is running at 125 kbit/s with verified listen-only protection.', 'success');
-    } else {
-      setCANMessage('CANable detected. Automatic HS-CAN initialisation is in progress or awaiting the receiver.', 'error');
-    }
-  } catch (error) {
-    setCANMessage('Unable to read CAN status: ' + error.message, 'error');
-  }
-}
-
-/* Dashboard navigation */
-
-document.querySelectorAll('nav button').forEach(button => {
-  button.addEventListener('click', () => {
-    document.querySelectorAll('nav button').forEach(item => item.classList.remove('active'));
-    button.classList.add('active');
-
-    document.querySelectorAll('main section').forEach(section => {
-      section.hidden = true;
-    });
-
-    $(button.dataset.view).hidden = false;
-
-    if (button.dataset.view === "discoveries") {
-      refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
-    }
-    if (button.dataset.view === "signal-activity") {
-      refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();})
-        .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
-      refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
-      refreshManualDiscoveries().catch(error=>setText('manual-session-status','Could not load discoveries: '+error.message));
-    }
-  });
-});
-
-let manualSelectedSessionID=0;
-let manualSessionStatus='';
-let manualActivityPayload=null;
-let manualNoiseRecords=[];
-let manualDiscoveries=[];
-let manualFieldDiscoveries=[];
-let manualActivityBusy=false;
 
 function manualMessageIdentity(message) {
   return [Number(message.network_id),Number(message.can_id),message.extended?1:0].join(':');
