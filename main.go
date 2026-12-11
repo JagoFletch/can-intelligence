@@ -495,6 +495,7 @@ h1 { margin:0; font-size:15px; font-weight:700; letter-spacing:-.02em; }
 nav {
   max-width:1280px; margin:0 auto; padding:0 24px;
   display:flex; align-items:center; gap:4px;
+  border-bottom:1px solid var(--line); background:var(--bg);
 }
 nav button {
   min-height:42px; padding:9px 15px; border:0; border-bottom:2px solid transparent;
@@ -713,7 +714,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 }
 @media(max-width:680px) {
   :root { --topbar-height:58px; }
-  .site-top { position:sticky; top:0; }
+  .site-top { position:sticky; top:0; backdrop-filter:none; -webkit-backdrop-filter:none; }
   header { min-height:58px; padding:9px 14px; }
   .logo { width:34px; height:34px; flex-basis:34px; border-radius:9px; }
   h1 { font-size:14px; }
@@ -804,12 +805,12 @@ td,th { border-bottom-color:var(--line-soft)!important; }
   </div>
   <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><span id="clock">Connecting…</span></div>
 </header>
+</div>
 <nav aria-label="Primary navigation">
   <button class="active" data-view="dashboard" aria-current="page">Overview</button>
   <button data-view="signal-activity" aria-current="false">Signal Activity</button>
   <button data-view="discoveries" aria-current="false">Discoveries</button>
 </nav>
-</div>
 <main>
   <section id="dashboard">
     <div class="eyebrow">SYSTEM OVERVIEW</div>
