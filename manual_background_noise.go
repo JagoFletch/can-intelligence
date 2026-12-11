@@ -80,7 +80,7 @@ func (a *App) handleManualBackgroundNoise(w http.ResponseWriter, r *http.Request
 		var sessionNetworkID int64
 		var sessionStatus string
 		err := a.db.QueryRow(`
-			SELECT network_id, start_frame_id, end_frame_id, status
+			SELECT network_id, start_frame_id, COALESCE(end_frame_id, 0), status
 			FROM activity_sessions WHERE id = ?
 		`, request.SessionID).Scan(&sessionNetworkID, &startFrameID, &endFrameID, &sessionStatus)
 		if err == sql.ErrNoRows {
