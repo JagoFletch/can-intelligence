@@ -23,6 +23,9 @@ requireText(main, "manualSelectedSessionID===manualActiveSessionID", 'end button
 requireText(main, 'body:JSON.stringify({session_id:sessionID})', 'end request includes exact session ID');
 requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture interface');
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
+requireText(main, 'data-mobile-state="detail"', 'mobile message inspector state');
+requireText(main, 'aria-current', 'accessible primary navigation state');
+requireText(main, 'prefers-reduced-motion:reduce', 'reduced-motion accessibility support');
 requireText(main, "Session #'+createdSessionID+' started, but the session list could not be refreshed", 'start success separated from follow-up refresh failure');
 
 const htmlIDs=new Set([...main.matchAll(/\bid="([^"]+)"/g)].map(match=>match[1]));
@@ -87,6 +90,7 @@ class FakeElement {
   appendChild(item) { this.append(item); return item; }
   replaceChildren(...items) { this.children=[]; this._text=''; this.append(...items); }
   addEventListener(type, callback) { this.listeners[type]=callback; }
+  setAttribute(name, value) { this[name]=String(value); }
 }
 const elements=new Map();
 const getElement=id=>{
@@ -149,6 +153,12 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   assert.equal(getElement('manual-session-end').disabled,false,'selected active session should be endable');
   assert.equal(getElement('manual-session-start').disabled,true,'a second session must not be startable');
   assert.ok(getElement('manual-activity-list').children.length>0,'activity should render without runtime errors');
+  const workspace=getElement('manual-activity-list').children[0];
+  assert.equal(workspace.dataset.mobileState,'list','mobile activity should start in message-list view');
+  const messageList=workspace.children[0].children[1];
+  assert.equal(messageList.children.length,1,'message browser should render the available CAN message');
+  messageList.children[0].listeners.click();
+  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'detail','selecting a message should open its inspector view');
   const editorButtons=[];
   const visit=node=>{for(const child of node.children){if(child.textContent==='Name this byte'||child.textContent==='Name this bit')editorButtons.push(child);visit(child);}};
   visit(getElement('manual-activity-list'));
@@ -168,6 +178,9 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   apiData['/api/activity-sessions/activity?session_id=1'].session.status='completed';
   select.value='1';select.listeners.change({target:select});
   await wait();await wait();
+  const completedWorkspace=getElement('manual-activity-list').children[0];
+  completedWorkspace.children[0].children[1].children[0].listeners.click();
+  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'detail','completed message should open its inspector');
   const completedEditors=[];
   const collectEditors=node=>{for(const child of node.children){if(child.textContent==='Name this byte'||child.textContent==='Name this bit')completedEditors.push(child);collectEditors(child);}};
   collectEditors(getElement('manual-activity-list'));
