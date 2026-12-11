@@ -22,14 +22,16 @@ func newActivitySessionTestApp(t *testing.T) *App {
 	if err := initialiseDatabase(db); err != nil {
 		t.Fatalf("initialise test database: %v", err)
 	}
+	var networkID int64
+	if err := db.QueryRow(`SELECT id FROM networks WHERE network_key = 'virtual:vcan0'`).Scan(&networkID); err != nil {
+		t.Fatalf("find seeded virtual network: %v", err)
+	}
 	_, err = db.Exec(`
-		INSERT INTO networks (id, name, interface, bitrate, description, created_at, network_type, network_key)
-		VALUES (1, 'Virtual test', 'vcan0', NULL, 'test', '2026-12-11T00:00:00Z', 'virtual', 'virtual:vcan0');
 		INSERT INTO captures (id, started_at, interface, mode, frame_count, network_id)
-		VALUES (1, '2026-12-11T00:00:00Z', 'vcan0', 'virtual', 0, 1);
+		VALUES (1, '2026-12-11T00:00:00Z', 'vcan0', 'virtual', 0, ?);
 		INSERT INTO can_frames (id, capture_id, timestamp, interface, can_id, dlc, data)
 		VALUES (1, 1, '2026-12-11T00:00:00Z', 'vcan0', 291, 1, X'00');
-	`)
+	`, networkID)
 	if err != nil {
 		t.Fatalf("insert activity session fixtures: %v", err)
 	}
