@@ -124,6 +124,7 @@ func main() {
 	mux.HandleFunc("/api/activity-sessions", app.handleActivitySessions)
 	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
 	mux.HandleFunc("/api/activity-sessions/end", app.handleActivitySessionEnd)
+	mux.HandleFunc("/api/activity-sessions/activity", app.handleRawActivity)
 	mux.HandleFunc("/api/database/summary", app.handleDatabaseSummary)
 	mux.HandleFunc("/api/database/captures", app.handleDatabaseCaptures)
 	mux.HandleFunc("/api/database/frames", app.handleDatabaseFrames)
