@@ -1126,7 +1126,6 @@ refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity(
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
 setInterval(refresh,3000);
-// Legacy candidate validation is intentionally not started in the manual workflow.
 </script>
 </body>
 </html>`
