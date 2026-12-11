@@ -1448,6 +1448,7 @@ input,select,textarea { accent-color:var(--accent); }
       <button id="signal-activity-test-window" class="signal-activity-filter-button" type="button" aria-pressed="false">Start test window</button>
       <button id="signal-activity-mark-background" class="signal-activity-filter-button" type="button" hidden>Mark session as background noise</button>
       <button id="signal-activity-toggle-background" class="signal-activity-filter-button" type="button" aria-pressed="false" hidden>Show background noise (0)</button>
+      <button id="signal-activity-reset-background" class="signal-activity-filter-button" type="button" hidden>Reset background-noise exclusions</button>
       <button id="signal-activity-toggle-hidden" class="signal-activity-filter-button" type="button" aria-pressed="false">Show hidden (0)</button>
       <label class="signal-activity-toggle"><input id="signal-activity-hide-background" type="checkbox" checked> Hide baseline / background candidates</label>
     </div>
@@ -3471,6 +3472,32 @@ async function refreshBackgroundNoiseIdentities() {
     setText('validation-live-status','Background-noise records unavailable: '+error.message);
   }
 }
+async function resetAllBackgroundNoise() {
+  if(backgroundNoiseRequestRunning || backgroundNoiseIdentities.size===0) return;
+  const count=backgroundNoiseIdentities.size;
+  if(!window.confirm('Restore all '+count.toLocaleString()+' background-noise signals? This removes only their exclusion classifications. Raw CAN frames, analysis evidence and manually hidden signals will be retained.')) return;
+  backgroundNoiseRequestRunning=true;
+  const button=$('signal-activity-reset-background');
+  if(button) button.disabled=true;
+  try {
+    const response=await fetch('/api/signal-activity/background-noise',{
+      method:'DELETE',cache:'no-store',headers:{'Content-Type':'application/json'},
+      body:JSON.stringify({all:true})
+    });
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'Could not reset background-noise exclusions');
+    showBackgroundNoise=false;
+    await refreshBackgroundNoiseIdentities();
+    setText('validation-live-status',(data.restored||0).toLocaleString()+' background-noise exclusions reset. Raw CAN data and manual exclusions retained.');
+  } catch(error) {
+    setText('validation-live-status','Could not reset background-noise exclusions: '+error.message);
+  } finally {
+    backgroundNoiseRequestRunning=false;
+    if(button) button.disabled=false;
+    renderSignalActivityList();
+  }
+}
+
 async function restoreBackgroundNoise(candidate) {
   if(backgroundNoiseRequestRunning) return;
   const recordID=backgroundNoiseIdentities.get(signalActivityIdentity(candidate));
@@ -3570,6 +3597,8 @@ function renderSignalActivityList() {
   if(hiddenToggle){hiddenToggle.hidden=hiddenCount===0;hiddenToggle.textContent=(showHiddenSignals?'Hide hidden':'Show hidden')+' ('+hiddenCount+')';hiddenToggle.setAttribute('aria-pressed',String(showHiddenSignals));}
   const backgroundToggle=$('signal-activity-toggle-background');
   if(backgroundToggle){backgroundToggle.hidden=backgroundNoiseIdentities.size===0;backgroundToggle.textContent=(showBackgroundNoise?'Hide background noise':'Show background noise')+' ('+backgroundNoiseIdentities.size+')';backgroundToggle.setAttribute('aria-pressed',String(showBackgroundNoise));}
+  const resetBackgroundButton=$('signal-activity-reset-background');
+  if(resetBackgroundButton){resetBackgroundButton.hidden=backgroundNoiseIdentities.size===0;resetBackgroundButton.textContent='Reset background-noise exclusions ('+backgroundNoiseIdentities.size+')';}
   const markBackgroundButton=$('signal-activity-mark-background');
   if(markBackgroundButton){
     markBackgroundButton.hidden=!validationActivityWindowStarted||validationActivityWindowActive||
@@ -3679,6 +3708,7 @@ $('signal-activity-test-window').addEventListener('click',async()=>{
 });
 $('signal-activity-mark-background').addEventListener('click',markSessionAsBackgroundNoise);
 $('signal-activity-toggle-background').addEventListener('click',()=>{showBackgroundNoise=!showBackgroundNoise;renderSignalActivityList();});
+$('signal-activity-reset-background').addEventListener('click',resetAllBackgroundNoise);
 $('signal-activity-toggle-hidden').addEventListener('click',()=>{showHiddenSignals=!showHiddenSignals;renderSignalActivityList();});
 
 $('validation-candidate-select').addEventListener('change',()=>loadValidationCandidateSettings(selectedValidationCandidate()));
