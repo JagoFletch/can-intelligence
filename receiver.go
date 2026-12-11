@@ -13,8 +13,8 @@ const (
 	receiverRetryInterval = 3 * time.Second
 )
 
-// runReceiverSupervisor owns the physical/virtual interface lifecycle. The
-// receiver is independent of Signal Activity and Guided Training.
+// runReceiverSupervisor owns the physical/virtual interface lifecycle.
+// Raw CAN reception is independent of manually started activity sessions.
 func (a *App) runReceiverSupervisor(ctx context.Context) {
 	ticker := time.NewTicker(receiverRetryInterval)
 	defer ticker.Stop()
@@ -29,7 +29,6 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 			a.capture.setCaptureError(sourceErr)
 			if a.capture.hasActiveSession() {
 				status := a.capture.getStatus()
-				_ = a.interruptTrainingForCapture(status.CaptureID, "The selected network mode became unavailable.")
 				_ = a.capture.stopAndWait()
 				if status.Interface == "can0" {
 					_, _ = canCommand("link", "set", "can0", "down")
@@ -38,9 +37,6 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 		} else {
 			status := a.capture.getStatus()
 			if status.Running && status.Interface != source.interfaceName {
-				if err := a.interruptTrainingForCapture(status.CaptureID, "Network mode changed while guided training was running."); err != nil {
-					log.Printf("Could not interrupt training after network change: %v", err)
-				}
 				if err := a.capture.stopAndWait(); err != nil {
 					log.Printf("Could not stop receiver after network change: %v", err)
 				}
@@ -56,9 +52,6 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 				details := canInterfaceDetails()
 				if !canAdapterPresent() || !canInterfacePresent() || !canInterfaceUp() ||
 					!canDetailsAreSafeAtBitrate(details, automaticHSCanBitrate) {
-					if err := a.interruptTrainingForCapture(status.CaptureID, "The CANable adapter or HS-CAN interface became unavailable."); err != nil {
-						log.Printf("Could not interrupt training after adapter loss: %v", err)
-					}
 					_ = a.capture.stopAndWait()
 					if status.Interface == "can0" {
 						_, _ = canCommand("link", "set", "can0", "down")
@@ -68,11 +61,6 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 			}
 
 			if !status.Running {
-				if status.CaptureID > 0 {
-					if err := a.interruptTrainingForCapture(status.CaptureID, "The continuous CAN receiver stopped unexpectedly; this training session was interrupted."); err != nil {
-						log.Printf("Could not interrupt training after receiver failure: %v", err)
-					}
-				}
 				canControlMutex.Lock()
 				if ctx.Err() != nil {
 					canControlMutex.Unlock()
@@ -181,38 +169,4 @@ func interfaceIsPresent(name string) bool {
 	}
 	_, err := canCommand("-o", "link", "show", "dev", name)
 	return err == nil
-}
-
-func (a *App) interruptTrainingForCapture(captureID int64, reason string) error {
-	if captureID <= 0 || a.db == nil || a.training == nil {
-		return nil
-	}
-	a.training.mu.Lock()
-	defer a.training.mu.Unlock()
-	rows, err := a.db.Query("SELECT id FROM training_sessions WHERE capture_id = ? AND status = 'running'", captureID)
-	if err != nil {
-		return err
-	}
-	var ids []int64
-	for rows.Next() {
-		var id int64
-		if err := rows.Scan(&id); err != nil {
-			_ = rows.Close()
-			return err
-		}
-		ids = append(ids, id)
-	}
-	if err := rows.Err(); err != nil {
-		_ = rows.Close()
-		return err
-	}
-	if err := rows.Close(); err != nil {
-		return err
-	}
-	for _, id := range ids {
-		if err := a.training.finishSession(id, "interrupted", reason); err != nil {
-			return err
-		}
-	}
-	return nil
 }
