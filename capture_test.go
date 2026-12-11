@@ -349,7 +349,7 @@ func TestCaptureStopsWhenDatabaseCannotSaveFrames(t *testing.T) {
 	}
 }
 
-func TestCaptureRetainsRawFramesWhenMessageCatalogueUpdateFails(t *testing.T) {
+func TestCaptureRetainsRawFramesWhenDerivedMetadataUpdatesFail(t *testing.T) {
 	app := newActivitySessionTestApp(t)
 	db := app.db
 	if _, err := db.Exec(`
@@ -360,6 +360,16 @@ func TestCaptureRetainsRawFramesWhenMessageCatalogueUpdateFails(t *testing.T) {
 		END
 	`); err != nil {
 		t.Fatalf("create catalogue failure trigger: %v", err)
+	}
+	if _, err := db.Exec(`
+		CREATE TRIGGER reject_capture_counter
+		BEFORE UPDATE OF frame_count ON captures
+		WHEN NEW.ended_at IS NULL
+		BEGIN
+			SELECT RAISE(ABORT, 'simulated capture metadata failure');
+		END
+	`); err != nil {
+		t.Fatalf("create capture metadata failure trigger: %v", err)
 	}
 
 	ctx, cancel := context.WithCancel(context.Background())
@@ -402,7 +412,14 @@ func TestCaptureRetainsRawFramesWhenMessageCatalogueUpdateFails(t *testing.T) {
 		t.Fatal(err)
 	}
 	if rawCount != 1 || catalogueCount != 0 {
-		t.Fatalf("catalogue failure affected raw evidence: raw frames=%d catalogue messages=%d", rawCount, catalogueCount)
+		t.Fatalf("derived metadata failures affected raw evidence: raw frames=%d catalogue messages=%d", rawCount, catalogueCount)
+	}
+	var captureFrameCount int
+	if err := db.QueryRow(`SELECT frame_count FROM captures WHERE id=1`).Scan(&captureFrameCount); err != nil {
+		t.Fatal(err)
+	}
+	if captureFrameCount != 1 {
+		t.Fatalf("final capture frame_count = %d, want 1", captureFrameCount)
 	}
 }
 
