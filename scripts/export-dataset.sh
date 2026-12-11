@@ -220,9 +220,9 @@ reveal when the vehicle was used. Keep this export in a private repository.
 Do not add the live SQLite database, credentials, Wi-Fi details, or unrelated
 personal files.
 
-The export is read-only: the source database and vehicle CAN network are not
-modified. The script refuses to run while a capture or signal-analysis run is
-active.
+The export is read-only: a consistent SQLite online-backup snapshot is taken
+while the live receiver continues running. The source database and vehicle CAN
+network are not modified or paused.
 EOF
 
 rm -f "$SNAPSHOT_DB" "$SNAPSHOT_DB-wal" "$SNAPSHOT_DB-shm"
