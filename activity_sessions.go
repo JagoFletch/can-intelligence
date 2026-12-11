@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"net/http"
 	"time"
@@ -161,8 +162,15 @@ func (a *App) handleActivitySessionEnd(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 		return
 	}
-	// Drain frames already received by candump before fixing the end boundary.
-	// Continuous reception remains active throughout this short wait.
+	var request struct {
+		SessionID int64 `json:"session_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil || request.SessionID <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "A valid session_id is required; no session was ended"})
+		return
+	}
+	// Drain frames already received by candump before fixing this exact session's
+	// end boundary. Continuous reception remains active throughout the wait.
 	if a.capture != nil {
 		if err := a.capture.waitForSavedFrames(3 * time.Second); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
@@ -178,13 +186,14 @@ func (a *App) handleActivitySessionEnd(w http.ResponseWriter, r *http.Request) {
 
 	var id, startFrameID int64
 	if err := tx.QueryRow(`
-		SELECT id, start_frame_id FROM activity_sessions WHERE status = 'active'
-	`).Scan(&id, &startFrameID); err != nil {
+		SELECT id, start_frame_id FROM activity_sessions
+		WHERE id = ? AND status = 'active'
+	`, request.SessionID).Scan(&id, &startFrameID); err != nil {
 		if errors.Is(err, sql.ErrNoRows) {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "There is no active activity session"})
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "The selected session is not the currently active session; no session was ended"})
 			return
 		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot find active activity session: " + err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot verify selected activity session: " + err.Error()})
 		return
 	}
 	var endFrameID int64
