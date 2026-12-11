@@ -12,7 +12,6 @@ import (
 	"os/signal"
 	"strconv"
 	"strings"
-	"sync"
 	"syscall"
 	"time"
 
@@ -27,13 +26,6 @@ const (
 type App struct {
 	db       *sql.DB
 	capture  *CaptureManager
-	analysis *SignalAnalysisManager
-	training *TrainingManager
-
-	relationshipMu sync.Mutex
-	relationshipCacheRunID int64
-	relationshipCacheValid bool
-	relationshipCache []signalRelationship
 }
 
 type Status struct {
