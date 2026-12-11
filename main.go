@@ -37,6 +37,7 @@ type Status struct {
 	DatabaseFrames         int64  `json:"database_frames"`
 	DatabaseCaptures       int64  `json:"database_captures"`
 	DatabaseMessages       int64  `json:"database_messages"`
+	ReceiverRunning        bool   `json:"receiver_running"`
 	ServerTime             string `json:"server_time"`
 	Mode                   string `json:"mode"`
 	CaptureInterface       string `json:"capture_interface"`
@@ -379,6 +380,9 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	if a.capture != nil {
+		status.ReceiverRunning = a.capture.getStatus().Running
+	}
 	writeJSON(w, http.StatusOK, status)
 }
 
@@ -879,7 +883,7 @@ input,select,textarea { accent-color:var(--accent); }
         <div class="status-row"><span>Linux interface</span><span id="can-detail">—</span></div>
         <div class="status-row"><span>Selected mode</span><span id="selected-mode">Checking</span></div>
         <div class="status-row"><span>Capture source</span><span id="selected-capture-source">Checking</span></div>
-        <div class="status-row"><span>Capture engine</span><span>Implemented</span></div>
+        <div class="status-row"><span>Continuous receiver</span><span id="receiver-status">Checking</span></div>
         <div class="status-row"><span>Database captures</span><span id="captures">—</span></div>
         <div class="status-row"><span>Known CAN IDs</span><span id="messages">—</span></div>
       </div>
@@ -947,6 +951,7 @@ async function refresh() {
     setText('frames', s.database_frames.toLocaleString());
     setText('captures', s.database_captures.toLocaleString());
     setText('messages', s.database_messages.toLocaleString());
+    setText('receiver-status',s.receiver_running?'Running':'Waiting');
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
     setText('can-detail', s.interface_exists ? s.interface_state : 'Not present');
     setText('clock',new Date(s.server_time).toLocaleTimeString());
