@@ -2,7 +2,6 @@ package main
 
 import (
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -71,5 +70,4 @@ func TestRawActivityMeasuresBytesAndBitsWithoutInterpretation(t *testing.T) {
 	if app.capture.getStatus().Running != true {
 		t.Fatal("reading activity measurements must not stop the continuous receiver")
 	}
-	_ = fmt.Sprintf("%d", payload.FrameCount)
 }
