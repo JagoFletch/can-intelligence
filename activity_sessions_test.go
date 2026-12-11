@@ -5,6 +5,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -68,7 +69,7 @@ func TestActivitySessionStartAndEndUseRawFrameBoundaries(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", nil)
+	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", strings.NewReader(`{"session_id":1}`))
 	endResult := httptest.NewRecorder()
 	app.handleActivitySessionEnd(endResult, end)
 	if endResult.Code != http.StatusOK {
@@ -85,6 +86,31 @@ func TestActivitySessionStartAndEndUseRawFrameBoundaries(t *testing.T) {
 	}
 	if !app.capture.getStatus().Running {
 		t.Fatal("ending an activity session must not stop the continuous receiver")
+	}
+}
+
+func TestActivitySessionEndRequiresExactActiveSessionID(t *testing.T) {
+	app := newActivitySessionTestApp(t)
+	start := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/start", nil)
+	startResult := httptest.NewRecorder()
+	app.handleActivitySessionStart(startResult, start)
+	if startResult.Code != http.StatusOK {
+		t.Fatalf("start status = %d, body = %s", startResult.Code, startResult.Body.String())
+	}
+
+	wrongID := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", strings.NewReader(`{"session_id":999}`))
+	wrongResult := httptest.NewRecorder()
+	app.handleActivitySessionEnd(wrongResult, wrongID)
+	if wrongResult.Code != http.StatusConflict {
+		t.Fatalf("wrong session end status = %d, want conflict; body = %s", wrongResult.Code, wrongResult.Body.String())
+	}
+
+	var activeCount int
+	if err := app.db.QueryRow(`SELECT COUNT(*) FROM activity_sessions WHERE status='active'`).Scan(&activeCount); err != nil {
+		t.Fatal(err)
+	}
+	if activeCount != 1 {
+		t.Fatalf("active session count after mismatched end = %d, want 1", activeCount)
 	}
 }
 
