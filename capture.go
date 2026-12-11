@@ -387,6 +387,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	}()
 
 	batch := make([]parsedCANFrame, 0, 100)
+	captureMetadataUpdatesDisabled := false
 	catalogueUpdatesDisabled := false
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
@@ -448,16 +449,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 
 		_ = stmt.Close()
 
-		// Save the frames and update their capture count atomically.
-		if _, err := tx.Exec(
-			`UPDATE captures SET frame_count = frame_count + ? WHERE id = ?`,
-			len(batch), session.id,
-		); err != nil {
-			_ = tx.Rollback()
-			m.setCaptureError(err)
-			return false
-		}
-
+		// Commit raw evidence independently of derived capture metadata.
 		if err := tx.Commit(); err != nil {
 			m.setCaptureError(err)
 			return false
@@ -469,6 +461,25 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		m.mu.Lock()
 		m.status.FramesSaved += int64(len(batch))
 		m.mu.Unlock()
+
+		if !captureMetadataUpdatesDisabled {
+			metadataTx, metadataErr := m.db.Begin()
+			if metadataErr == nil {
+				_, metadataErr = metadataTx.Exec(
+					`UPDATE captures SET frame_count = frame_count + ? WHERE id = ?`,
+					len(batch), session.id,
+				)
+				if metadataErr == nil {
+					metadataErr = metadataTx.Commit()
+				} else {
+					_ = metadataTx.Rollback()
+				}
+			}
+			if metadataErr != nil {
+				captureMetadataUpdatesDisabled = true
+				log.Printf("Capture frame-count updates disabled for capture %d; raw frames were retained: %v", session.id, metadataErr)
+			}
+		}
 
 		if !catalogueUpdatesDisabled {
 			catalogueTx, catalogueErr := m.db.Begin()
