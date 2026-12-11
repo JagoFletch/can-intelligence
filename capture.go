@@ -585,6 +585,37 @@ func (m *CaptureManager) activeCaptureSession() *captureSession {
 	return m.session
 }
 
+// waitForSavedFrames waits until every frame already parsed by the receiver
+// has been committed to SQLite. It does not pause or stop CAN reception.
+func (m *CaptureManager) waitForSavedFrames(timeout time.Duration) error {
+	m.mu.Lock()
+	target := m.status.FramesReceived
+	running := m.status.Running
+	m.mu.Unlock()
+	if !running || target == 0 {
+		return nil
+	}
+
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		m.mu.Lock()
+		saved := m.status.FramesSaved
+		stillRunning := m.status.Running
+		m.mu.Unlock()
+		if saved >= target || !stillRunning {
+			return nil
+		}
+		select {
+		case <-deadline.C:
+			return fmt.Errorf("timed out waiting for %d received CAN frames to be committed", target)
+		case <-ticker.C:
+		}
+	}
+}
+
 func (m *CaptureManager) handleCaptureStatus(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
