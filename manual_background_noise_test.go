@@ -144,3 +144,59 @@ func TestManualBackgroundNoiseRequiresCompletedSession(t *testing.T) {
 		t.Fatalf("active session selection status = %d, want conflict; body %s", res.Code, res.Body.String())
 	}
 }
+
+func TestManualBackgroundNoisePersistsAcrossActivitySessions(t *testing.T) {
+	app, firstSessionID := completedNoiseTestSession(t)
+	res := postNoiseSelection(t, app, markBackgroundNoiseRequest{
+		SessionID: firstSessionID, NetworkID: 1, CANID: 291,
+		StartBit: 1, BitLength: 1, ByteOrder: "little_endian",
+	})
+	if res.Code != http.StatusOK {
+		t.Fatalf("mark first-session bit: status %d body %s", res.Code, res.Body.String())
+	}
+
+	start := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/start", nil)
+	startResult := httptest.NewRecorder()
+	app.handleActivitySessionStart(startResult, start)
+	if startResult.Code != http.StatusOK {
+		t.Fatalf("start second session: status %d body %s", startResult.Code, startResult.Body.String())
+	}
+	_, err := app.db.Exec(`
+		INSERT INTO can_frames (id,capture_id,timestamp,interface,can_id,is_extended,is_remote,is_error,dlc,data)
+		VALUES
+			(6,1,'2026-12-11T00:00:05Z','vcan0',291,0,0,0,2,X'0100'),
+			(7,1,'2026-12-11T00:00:06Z','vcan0',291,0,0,0,2,X'0300')
+	`)
+	if err != nil {
+		t.Fatalf("insert second-session frames: %v", err)
+	}
+	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", nil)
+	endResult := httptest.NewRecorder()
+	app.handleActivitySessionEnd(endResult, end)
+	if endResult.Code != http.StatusOK {
+		t.Fatalf("end second session: status %d body %s", endResult.Code, endResult.Body.String())
+	}
+
+	get := httptest.NewRequest(http.MethodGet, "/api/activity-sessions/background-noise", nil)
+	getResult := httptest.NewRecorder()
+	app.handleManualBackgroundNoise(getResult, get)
+	if getResult.Code != http.StatusOK {
+		t.Fatalf("read persistent exclusions: status %d body %s", getResult.Code, getResult.Body.String())
+	}
+	var payload struct {
+		BackgroundNoise []manualBackgroundNoise `json:"background_noise"`
+	}
+	if err := json.Unmarshal(getResult.Body.Bytes(), &payload); err != nil {
+		t.Fatal(err)
+	}
+	if len(payload.BackgroundNoise) != 1 {
+		t.Fatalf("got %d persistent exclusions, want exactly one", len(payload.BackgroundNoise))
+	}
+	item := payload.BackgroundNoise[0]
+	if item.NetworkID != 1 || item.CANID != 291 || item.StartBit != 1 || item.BitLength != 1 {
+		t.Fatalf("persistent exclusion changed identity: %+v", item)
+	}
+	if item.SessionID != firstSessionID {
+		t.Fatalf("source session changed from %d to %d without re-registering", firstSessionID, item.SessionID)
+	}
+}
