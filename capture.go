@@ -62,6 +62,7 @@ type parsedCANFrame struct {
 	canID       uint32
 	extended    bool
 	remote      bool
+	error       bool
 	dlc         int
 	data        []byte
 }
@@ -125,6 +126,19 @@ func parseCandumpLine(line string, expectedInterface string) (parsedCANFrame, er
 		iface:       expectedInterface,
 		canID:       uint32(id),
 		extended:    len(idText) == 8,
+	}
+	// candump prints the SocketCAN CAN_ERR_FLAG in the identifier's high
+	// bits. Do not misclassify an error frame as an extended data message.
+	if frame.canID&0x20000000 != 0 {
+		frame.error = true
+		frame.extended = false
+		frame.canID &= 0x1fffffff
+	} else if frame.extended {
+		if frame.canID > 0x1fffffff {
+			return parsedCANFrame{}, fmt.Errorf("extended CAN identifier exceeds 29 bits")
+		}
+	} else if frame.canID > 0x7ff {
+		return parsedCANFrame{}, fmt.Errorf("standard CAN identifier exceeds 11 bits")
 	}
 
 	payload := parts[1]
@@ -199,7 +213,9 @@ func interfaceIsUp(name string) bool {
 		return false
 	}
 
-	output, err := exec.Command("ip", "-o", "link", "show", "dev", name).CombinedOutput()
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	output, err := exec.CommandContext(ctx, "ip", "-o", "link", "show", "dev", name).CombinedOutput()
 	if err != nil {
 		return false
 	}
@@ -371,40 +387,46 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	}()
 
 	batch := make([]parsedCANFrame, 0, 100)
+	captureMetadataUpdatesDisabled := false
+	catalogueUpdatesDisabled := false
 	ticker := time.NewTicker(250 * time.Millisecond)
 	defer ticker.Stop()
 
-	flush := func() {
+	flush := func() bool {
 		if len(batch) == 0 {
-			return
+			return true
 		}
 
 		tx, err := m.db.Begin()
 		if err != nil {
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
 		stmt, err := tx.Prepare(`
 			INSERT INTO can_frames
 				(capture_id, timestamp, interface, can_id,
 				 is_extended, is_remote, is_error, dlc, data)
-			VALUES (?, ?, ?, ?, ?, ?, 0, ?, ?)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
 		`)
 		if err != nil {
 			_ = tx.Rollback()
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
 		for _, frame := range batch {
 			extended := 0
 			remote := 0
+			errorFrame := 0
 			if frame.extended {
 				extended = 1
 			}
 			if frame.remote {
 				remote = 1
+			}
+			if frame.error {
+				errorFrame = 1
 			}
 
 			if _, err := stmt.Exec(
@@ -414,57 +436,92 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				frame.canID,
 				extended,
 				remote,
+				errorFrame,
 				frame.dlc,
 				frame.data,
 			); err != nil {
 				_ = stmt.Close()
 				_ = tx.Rollback()
 				m.setCaptureError(err)
-				return
+				return false
 			}
-			if err := updateMessageDiscovery(tx, session.networkID, frame); err != nil {
-				_ = stmt.Close()
-				_ = tx.Rollback()
-				m.setCaptureError(fmt.Errorf(
-					"message discovery failed for CAN ID 0x%X: %w",
-					frame.canID, err,
-				))
-				return
-			}
-
 		}
 
 		_ = stmt.Close()
 
-		// Save the frames and update their capture count atomically.
-		if _, err := tx.Exec(
-			`UPDATE captures SET frame_count = frame_count + ? WHERE id = ?`,
-			len(batch), session.id,
-		); err != nil {
-			_ = tx.Rollback()
-			m.setCaptureError(err)
-			return
-		}
-
+		// Commit raw evidence independently of derived capture metadata.
 		if err := tx.Commit(); err != nil {
 			m.setCaptureError(err)
-			return
+			return false
 		}
 
+		// Raw frames are the primary evidence. Commit them before updating the
+		// derived factual message catalogue so a catalogue/schema problem can
+		// never roll back already received CAN frames or stop raw capture.
 		m.mu.Lock()
 		m.status.FramesSaved += int64(len(batch))
 		m.mu.Unlock()
 
+		if !captureMetadataUpdatesDisabled {
+			metadataTx, metadataErr := m.db.Begin()
+			if metadataErr == nil {
+				_, metadataErr = metadataTx.Exec(
+					`UPDATE captures SET frame_count = frame_count + ? WHERE id = ?`,
+					len(batch), session.id,
+				)
+				if metadataErr == nil {
+					metadataErr = metadataTx.Commit()
+				} else {
+					_ = metadataTx.Rollback()
+				}
+			}
+			if metadataErr != nil {
+				captureMetadataUpdatesDisabled = true
+				log.Printf("Capture frame-count updates disabled for capture %d; raw frames were retained: %v", session.id, metadataErr)
+			}
+		}
+
+		if !catalogueUpdatesDisabled {
+			catalogueTx, catalogueErr := m.db.Begin()
+			if catalogueErr == nil {
+				for _, frame := range batch {
+					if frame.error {
+						continue
+					}
+					if catalogueErr = updateMessageDiscovery(catalogueTx, session.networkID, frame); catalogueErr != nil {
+						break
+					}
+				}
+				if catalogueErr == nil {
+					catalogueErr = catalogueTx.Commit()
+				} else {
+					_ = catalogueTx.Rollback()
+				}
+			}
+			if catalogueErr != nil {
+				catalogueUpdatesDisabled = true
+				log.Printf("CAN message catalogue update disabled for capture %d; raw frames were retained: %v", session.id, catalogueErr)
+			}
+		}
+
 		batch = batch[:0]
+		return true
 	}
 
+	storageFailed := false
 	for lines != nil {
 		select {
 		case <-ticker.C:
-			flush()
+			if !storageFailed && !flush() {
+				storageFailed = true
+				session.cancel()
+			}
 		case line, ok := <-lines:
 			if !ok {
 				lines = nil
+				continue
+			}
+			if storageFailed {
 				continue
 			}
 			frame, err := parseCandumpLine(line, session.interfaceName)
@@ -477,22 +534,34 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			m.status.FramesReceived++
 			m.status.LastFrameAt = frame.timestamp
 			m.mu.Unlock()
-			if len(batch) >= 100 {
-				flush()
+			if len(batch) >= 100 && !flush() {
+				storageFailed = true
+				session.cancel()
 			}
 		}
 	}
 	if err := <-scanErrors; err != nil {
 		m.setCaptureError(err)
+		session.cancel()
 	}
 
-	flush()
+	if !storageFailed {
+		if !flush() {
+			storageFailed = true
+			session.cancel()
+		}
+	}
 	waitErr := cmd.Wait()
 
-	m.mu.Lock()
-	if waitErr != nil && session.ctx.Err() == nil && m.status.Error == "" {
-		m.status.Error = waitErr.Error()
+	if session.ctx.Err() == nil {
+		if waitErr != nil {
+			m.setCaptureError(fmt.Errorf("candump exited unexpectedly: %w", waitErr))
+		} else {
+			m.setCaptureError(fmt.Errorf("candump exited unexpectedly"))
+		}
 	}
+
+	m.mu.Lock()
 	m.status.Running = false
 	m.mu.Unlock()
 
@@ -513,6 +582,12 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	m.mu.Unlock()
 }
 
+// The receiver does not own interface shutdown. Its supervisor keeps the
+// interface available across recording and training windows.
+func captureNeedsInterfaceShutdown(_ *captureSession, _ bool) bool {
+	return false
+}
+
 func (m *CaptureManager) setCaptureError(err error) {
 	if err == nil {
 		return
@@ -524,10 +599,7 @@ func (m *CaptureManager) setCaptureError(err error) {
 }
 
 func (m *CaptureManager) stop() error {
-	m.mu.Lock()
-	session := m.session
-	m.mu.Unlock()
-
+	session := m.activeCaptureSession()
 	if session == nil {
 		return fmt.Errorf("no capture is running")
 	}
@@ -539,6 +611,57 @@ func (m *CaptureManager) stop() error {
 		return nil
 	case <-time.After(5 * time.Second):
 		return fmt.Errorf("capture process did not stop within five seconds")
+	}
+}
+
+// stopAndWait is used during application shutdown. Unlike the HTTP stop
+// handler, shutdown must not proceed while the capture goroutine is still
+// draining candump output or finalising its database transaction.
+func (m *CaptureManager) stopAndWait() error {
+	session := m.activeCaptureSession()
+	if session == nil {
+		return nil
+	}
+
+	session.cancel()
+	<-session.done
+	return nil
+}
+
+func (m *CaptureManager) activeCaptureSession() *captureSession {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.session
+}
+
+// waitForSavedFrames waits until every frame already parsed by the receiver
+// has been committed to SQLite. It does not pause or stop CAN reception.
+func (m *CaptureManager) waitForSavedFrames(timeout time.Duration) error {
+	m.mu.Lock()
+	target := m.status.FramesReceived
+	running := m.status.Running
+	m.mu.Unlock()
+	if !running || target == 0 {
+		return nil
+	}
+
+	deadline := time.NewTimer(timeout)
+	defer deadline.Stop()
+	ticker := time.NewTicker(10 * time.Millisecond)
+	defer ticker.Stop()
+	for {
+		m.mu.Lock()
+		saved := m.status.FramesSaved
+		stillRunning := m.status.Running
+		m.mu.Unlock()
+		if saved >= target || !stillRunning {
+			return nil
+		}
+		select {
+		case <-deadline.C:
+			return fmt.Errorf("timed out waiting for %d received CAN frames to be committed", target)
+		case <-ticker.C:
+		}
 	}
 }
 

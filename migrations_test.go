@@ -233,8 +233,8 @@ func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
 	).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 5 {
-		t.Fatalf("expected schema version 5, found %d", version)
+	if version != 18 {
+		t.Fatalf("expected schema version 18, found %d", version)
 	}
 
 	afterFirstRun := readFrameSnapshots(t, db)
@@ -557,4 +557,183 @@ func TestMigrationV5CreatesAnalysisSchema(t *testing.T) {
 	if err := rows.Err(); err != nil {
 		t.Fatal(err)
 	}
+}
+
+
+func TestMigrationV8CreatesSignalContextSchema(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration-v8.db")
+	db, err := sql.Open("sqlite3", path+"?_foreign_keys=on&_busy_timeout=5000")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+
+	_, err = db.Exec(`
+		CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
+		CREATE TABLE signal_analysis_runs (id INTEGER PRIMARY KEY);
+		CREATE TABLE can_messages (id INTEGER PRIMARY KEY);
+		CREATE TABLE signal_candidates (id INTEGER PRIMARY KEY);
+		CREATE TABLE training_sessions (id INTEGER PRIMARY KEY);
+		CREATE TABLE training_phases (id INTEGER PRIMARY KEY);
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := migrateToV8(db); err != nil {
+		t.Fatalf("migration to version 8 failed: %v", err)
+	}
+	var version int
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil {
+		t.Fatal(err)
+	}
+	if version != 8 {
+		t.Fatalf("expected schema version 8, got %d", version)
+	}
+	for _, column := range []string{
+		"run_id", "candidate_id", "message_id", "context_type",
+		"source_phase_id", "training_session_id", "phase_key",
+		"reference_state", "sample_count", "unique_values",
+		"minimum_value", "maximum_value", "change_rate", "value_counts_json",
+	} {
+		var count int
+		if err := db.QueryRow(`
+			SELECT COUNT(*) FROM pragma_table_info('signal_context_observations') WHERE name = ?
+		`, column).Scan(&count); err != nil {
+			t.Fatal(err)
+		}
+		if count != 1 {
+			t.Errorf("signal_context_observations missing column %q", column)
+		}
+	}
+}
+
+
+func TestMigrationV9AddsOrderedSignalMeasurements(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration-v9.db")
+	db, err := sql.Open("sqlite3", path+"?_foreign_keys=on&_busy_timeout=5000")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`
+		CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
+		CREATE TABLE signal_analysis_runs (id INTEGER PRIMARY KEY);
+		CREATE TABLE can_messages (id INTEGER PRIMARY KEY);
+		CREATE TABLE signal_candidates (id INTEGER PRIMARY KEY);
+		CREATE TABLE training_sessions (id INTEGER PRIMARY KEY);
+		CREATE TABLE training_phases (id INTEGER PRIMARY KEY);
+	`)
+	if err != nil { t.Fatal(err) }
+	if err := migrateToV8(db); err != nil { t.Fatalf("v8 migration failed: %v", err) }
+	_, err = db.Exec(`
+		INSERT INTO signal_analysis_runs (id) VALUES (1);
+		INSERT INTO can_messages (id) VALUES (1);
+		INSERT INTO signal_candidates (id) VALUES (1);
+		INSERT INTO training_sessions (id) VALUES (1);
+		INSERT INTO training_phases (id) VALUES (1);
+		INSERT INTO signal_context_observations (
+			run_id,candidate_id,message_id,context_type,source_phase_id,
+			training_session_id,phase_key,reference_state,sample_count,
+			unique_values,minimum_value,maximum_value,change_rate,value_counts_json,created_at
+		) VALUES (1,1,1,'training',1,1,'brake_observed_repeat_1','position_2',
+			250,2,0,1,0.01,'{"0":100,"1":150}','2026-12-09T00:00:00Z');
+	`)
+	if err != nil { t.Fatalf("could not seed pre-migration observation: %v", err) }
+	if err := migrateToV9(db); err != nil { t.Fatalf("v9 migration failed: %v", err) }
+	var transitionCount int64
+	var firstValue, lastValue int64
+	var leading, trailing float64
+	if err := db.QueryRow(`SELECT transition_count,first_value,last_value,leading_run_fraction,trailing_run_fraction FROM signal_context_observations WHERE id=1`).Scan(&transitionCount,&firstValue,&lastValue,&leading,&trailing); err != nil { t.Fatal(err) }
+	if transitionCount != 0 || firstValue != 0 || lastValue != 0 || leading != 0 || trailing != 0 {
+		t.Fatalf("existing observations should be preserved with neutral temporal defaults: %d %d %d %v %v",transitionCount,firstValue,lastValue,leading,trailing)
+	}
+	for _, column := range []string{"transition_count","first_value","last_value","leading_run_fraction","trailing_run_fraction"} {
+		var count int
+		if err := db.QueryRow(`SELECT COUNT(*) FROM pragma_table_info('signal_context_observations') WHERE name = ?`, column).Scan(&count); err != nil { t.Fatal(err) }
+		if count != 1 { t.Errorf("signal_context_observations missing temporal column %q", column) }
+	}
+	var version int
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil { t.Fatal(err) }
+	if version != 9 { t.Fatalf("expected schema version 9, got %d", version) }
+}
+
+
+func TestMigrationV10VersionsExistingAnalysisRuns(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration-v10.db")
+	db, err := sql.Open("sqlite3", path+"?_foreign_keys=on&_busy_timeout=5000")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	_, err = db.Exec(`
+		CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
+		CREATE TABLE signal_analysis_runs (id INTEGER PRIMARY KEY, status TEXT NOT NULL);
+		INSERT INTO signal_analysis_runs (id,status) VALUES (1,'completed');
+	`)
+	if err != nil { t.Fatal(err) }
+	if err := migrateToV10(db); err != nil { t.Fatalf("v10 migration failed: %v", err) }
+	var version int
+	var engineVersion int
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil { t.Fatal(err) }
+	if err := db.QueryRow(`SELECT engine_version FROM signal_analysis_runs WHERE id=1`).Scan(&engineVersion); err != nil { t.Fatal(err) }
+	if version != 10 || engineVersion != 1 {
+		t.Fatalf("unexpected migration result: schema=%d engine=%d", version, engineVersion)
+	}
+}
+
+
+func TestMigrationV11AddsTimestampIntervalMetrics(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "migration-v11.db")
+	db, err := sql.Open("sqlite3", path+"?_foreign_keys=on&_busy_timeout=5000")
+	if err != nil { t.Fatal(err) }
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_, err = db.Exec(`
+		CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
+		CREATE TABLE signal_context_observations (
+			id INTEGER PRIMARY KEY,
+			transition_count INTEGER NOT NULL DEFAULT 0
+		);
+		INSERT INTO signal_context_observations (id, transition_count) VALUES (1, 7);
+	`)
+	if err != nil { t.Fatal(err) }
+	if err := migrateToV11(db); err != nil { t.Fatalf("v11 migration failed: %v", err) }
+	var transitionCount, intervalCount, timingValid int
+	var meanInterval float64
+	if err := db.QueryRow(`
+		SELECT transition_count, transition_interval_count,
+		       mean_transition_interval_seconds, timing_valid
+		FROM signal_context_observations WHERE id=1
+	`).Scan(&transitionCount, &intervalCount, &meanInterval, &timingValid); err != nil { t.Fatal(err) }
+	if transitionCount != 7 || intervalCount != 0 || meanInterval != 0 || timingValid != 0 {
+		t.Fatalf("existing observation was not preserved with neutral timing defaults: transitions=%d intervals=%d mean=%v valid=%d", transitionCount, intervalCount, meanInterval, timingValid)
+	}
+	var version int
+	if err := db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil { t.Fatal(err) }
+	if version != 11 { t.Fatalf("expected schema version 11, got %d", version) }
+}
+
+
+func TestMigrationV12AddsTransitionEventHistory(t *testing.T) {
+	path:=filepath.Join(t.TempDir(),"migration-v12.db")
+	db,err:=sql.Open("sqlite3",path+"?_foreign_keys=on&_busy_timeout=5000")
+	if err!=nil {t.Fatal(err)}
+	defer db.Close()
+	db.SetMaxOpenConns(1)
+	_,err=db.Exec(`
+		CREATE TABLE schema_version (version INTEGER NOT NULL, applied_at TEXT NOT NULL);
+		CREATE TABLE signal_context_observations (
+			id INTEGER PRIMARY KEY,
+			transition_count INTEGER NOT NULL DEFAULT 0
+		);
+		INSERT INTO signal_context_observations (id,transition_count) VALUES (1,4);
+	`)
+	if err!=nil {t.Fatal(err)}
+	if err:=migrateToV12(db);err!=nil {t.Fatalf("v12 migration failed: %v",err)}
+	var count int
+	var events string
+	var truncated int
+	if err:=db.QueryRow(`SELECT transition_count,transition_events_json,transition_events_truncated FROM signal_context_observations WHERE id=1`).Scan(&count,&events,&truncated);err!=nil {t.Fatal(err)}
+	if count!=4||events!="[]"||truncated!=0 {t.Fatalf("existing evidence not preserved: %d %q %d",count,events,truncated)}
+	var version int
+	if err:=db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version);err!=nil {t.Fatal(err)}
+	if version!=12 {t.Fatalf("expected schema version 12, got %d",version)}
 }

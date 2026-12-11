@@ -178,31 +178,27 @@ func TestMessageDiscoveryCountsAndSeparatesMessages(t *testing.T) {
 	}
 }
 
-func TestMessageDiscoveryFailureCanRollbackRawFrame(t *testing.T) {
+func TestMessageDiscoveryFailureDoesNotRequireRawFrameRollback(t *testing.T) {
 	db := newDiscoveryTestDB(t)
-
 	if _, err := db.Exec(`CREATE TABLE can_frames (id INTEGER PRIMARY KEY, data BLOB)`); err != nil {
 		t.Fatal(err)
 	}
 
-	tx, err := db.Begin()
+	// Commit raw evidence independently before attempting the derived catalogue update.
+	if _, err := db.Exec(`INSERT INTO can_frames (id, data) VALUES (1, X'1122')`); err != nil {
+		t.Fatal(err)
+	}
+
+	catalogueTx, err := db.Begin()
 	if err != nil {
 		t.Fatal(err)
 	}
-
-	if _, err := tx.Exec(`INSERT INTO can_frames (id, data) VALUES (1, X'1122')`); err != nil {
-		tx.Rollback()
-		t.Fatal(err)
-	}
-
-	// Network 999 does not exist, so the foreign-key constraint must fail.
 	frame := discoveryTestFrame(0x123, false, 2, time.Now().UTC())
-	if err := updateMessageDiscovery(tx, 999, frame); err == nil {
-		tx.Rollback()
-		t.Fatal("expected discovery to fail for an unknown network")
+	if err := updateMessageDiscovery(catalogueTx, 999, frame); err == nil {
+		_ = catalogueTx.Rollback()
+		t.Fatal("expected catalogue update to fail for an unknown network")
 	}
-
-	if err := tx.Rollback(); err != nil {
+	if err := catalogueTx.Rollback(); err != nil {
 		t.Fatal(err)
 	}
 
@@ -213,9 +209,8 @@ func TestMessageDiscoveryFailureCanRollbackRawFrame(t *testing.T) {
 	if err := db.QueryRow(`SELECT COUNT(*) FROM can_messages`).Scan(&messageCount); err != nil {
 		t.Fatal(err)
 	}
-
-	if rawCount != 0 || messageCount != 0 {
-		t.Fatalf("rollback failed: raw frames=%d messages=%d", rawCount, messageCount)
+	if rawCount != 1 || messageCount != 0 {
+		t.Fatalf("raw evidence should survive catalogue failure: raw frames=%d messages=%d", rawCount, messageCount)
 	}
 }
 

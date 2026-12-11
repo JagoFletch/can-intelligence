@@ -45,7 +45,98 @@ func applyMigrations(db *sql.DB) error {
 		version = 5
 	}
 
-	if version > 5 {
+	if version < 6 {
+		if err := migrateToV6(db); err != nil {
+			return fmt.Errorf("migration to version 6 failed: %w", err)
+		}
+		version = 6
+	}
+
+	if version < 7 {
+		if err := migrateToV7(db); err != nil {
+			return fmt.Errorf("migration to version 7 failed: %w", err)
+		}
+		version = 7
+	}
+
+	if version < 8 {
+		if err := migrateToV8(db); err != nil {
+			return fmt.Errorf("migration to version 8 failed: %w", err)
+		}
+		version = 8
+	}
+
+	if version < 9 {
+		if err := migrateToV9(db); err != nil {
+			return fmt.Errorf("migration to version 9 failed: %w", err)
+		}
+		version = 9
+	}
+
+	if version < 10 {
+		if err := migrateToV10(db); err != nil {
+			return fmt.Errorf("migration to version 10 failed: %w", err)
+		}
+		version = 10
+	}
+
+	if version < 11 {
+		if err := migrateToV11(db); err != nil {
+			return fmt.Errorf("migration to version 11 failed: %w", err)
+		}
+		version = 11
+	}
+
+	if version < 12 {
+		if err := migrateToV12(db); err != nil {
+			return fmt.Errorf("migration to version 12 failed: %w", err)
+		}
+		version = 12
+	}
+
+	if version < 13 {
+		if err := migrateToV13(db); err != nil {
+			return fmt.Errorf("migration to version 13 failed: %w", err)
+		}
+		version = 13
+	}
+
+	if version < 14 {
+		if err := migrateToV14(db); err != nil {
+			return fmt.Errorf("migration to version 14 failed: %w", err)
+		}
+		version = 14
+	}
+
+	if version < 15 {
+		if err := migrateToV15(db); err != nil {
+			return fmt.Errorf("migration to version 15 failed: %w", err)
+		}
+		version = 15
+	}
+
+	if version < 16 {
+		if err := migrateToV16(db); err != nil {
+			return fmt.Errorf("migration to version 16 failed: %w", err)
+		}
+		version = 16
+	}
+
+	if version < 17 {
+		if err := migrateToV17(db); err != nil {
+			return fmt.Errorf("migration to version 17 failed: %w", err)
+		}
+		version = 17
+	}
+
+	if version < 18 {
+		if err := migrateToV18(db); err != nil {
+			return fmt.Errorf("migration to version 18 failed: %w", err)
+		}
+		version = 18
+	}
+
+	if version > 18 {
 		return fmt.Errorf("database schema version %d is newer than this application supports", version)
 	}
 

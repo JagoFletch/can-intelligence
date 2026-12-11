@@ -4,9 +4,12 @@ on:
   push:
     branches:
       - feature/message-discovery
+      - feature/unified-capture-controller
+      - feature/live-signal-activity-monitor
   pull_request:
     branches:
       - feature/message-discovery
+      - feature/unified-capture-controller
 
 jobs:
   test:
@@ -19,7 +22,19 @@ jobs:
         with:
           go-version: '1.24.4'
           cache: true
+      - name: Check browser JavaScript syntax
+        run: |
+          awk '/^<script>$/ { inside=1; next } /^<\/script>$/ { inside=0 } inside' main.go > /tmp/can-intelligence-ui.js
+          node --check /tmp/can-intelligence-ui.js
+      - name: Check manual activity UI/API contract
+        run: node scripts/check-ui-contract.js
+      - name: Check dataset export script syntax
+        run: bash -n scripts/export-dataset.sh
       - name: Run tests
         run: go test ./...
+      - name: Run race detector
+        run: go test -race ./...
+      - name: Vet Go code
+        run: go vet ./...
       - name: Build application
         run: go build ./...

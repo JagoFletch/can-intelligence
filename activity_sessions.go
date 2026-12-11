@@ -1,0 +1,222 @@
+package main
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"time"
+)
+
+type activitySession struct {
+	ID             int64  `json:"id"`
+	NetworkID      int64  `json:"network_id"`
+	Interface      string `json:"interface"`
+	CaptureIDStart int64  `json:"capture_id_started"`
+	StartedAt      string `json:"started_at"`
+	EndedAt        string `json:"ended_at,omitempty"`
+	StartFrameID   int64  `json:"start_frame_id"`
+	EndFrameID     *int64 `json:"end_frame_id,omitempty"`
+	Status         string `json:"status"`
+}
+
+// recoverInterruptedActivitySessions closes any window left active by an
+// application restart. It preserves the raw frame range already captured.
+func recoverInterruptedActivitySessions(db *sql.DB) error {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	_, err := db.Exec(`
+		UPDATE activity_sessions
+		SET status = 'interrupted',
+		    ended_at = ?,
+		    end_frame_id = (SELECT COALESCE(MAX(id), 0) FROM can_frames)
+		WHERE status = 'active'
+	`, now)
+	return err
+}
+
+func (a *App) handleActivitySessions(w http.ResponseWriter, r *http.Request) {
+	switch r.Method {
+	case http.MethodGet:
+		rows, err := a.db.Query(`
+			SELECT id, network_id, interface, capture_id_started, started_at,
+			       ended_at, start_frame_id, end_frame_id, status
+			FROM activity_sessions
+			ORDER BY id DESC
+			LIMIT 25
+		`)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read activity sessions: " + err.Error()})
+			return
+		}
+		defer rows.Close()
+		items := make([]activitySession, 0)
+		for rows.Next() {
+			var item activitySession
+			var endedAt sql.NullString
+			var endFrameID sql.NullInt64
+			if err := rows.Scan(&item.ID, &item.NetworkID, &item.Interface,
+				&item.CaptureIDStart, &item.StartedAt, &endedAt,
+				&item.StartFrameID, &endFrameID, &item.Status); err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read activity session: " + err.Error()})
+				return
+			}
+			if endedAt.Valid {
+				item.EndedAt = endedAt.String
+			}
+			if endFrameID.Valid {
+				value := endFrameID.Int64
+				item.EndFrameID = &value
+			}
+			items = append(items, item)
+		}
+		if err := rows.Err(); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot finish reading activity sessions: " + err.Error()})
+			return
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"sessions": items, "count": len(items)})
+
+	case http.MethodPost:
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "Use /start or /end"})
+	default:
+		w.Header().Set("Allow", "GET")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
+	}
+}
+
+func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	if a.capture == nil {
+		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Continuous CAN receiver is not available"})
+		return
+	}
+	captureStatus := a.capture.getStatus()
+	if !captureStatus.Running || captureStatus.CaptureID <= 0 {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Wait for the automatic CAN receiver to be running before starting an activity session"})
+		return
+	}
+
+	var networkID int64
+	if err := a.db.QueryRow(`SELECT network_id FROM captures WHERE id = ?`, captureStatus.CaptureID).Scan(&networkID); err != nil || networkID <= 0 {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "The active capture is not linked to a known CAN network"})
+		return
+	}
+
+	tx, err := a.db.Begin()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot begin activity session: " + err.Error()})
+		return
+	}
+	defer tx.Rollback()
+
+	var activeCount int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM activity_sessions WHERE status = 'active'`).Scan(&activeCount); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot check active activity session: " + err.Error()})
+		return
+	}
+	if activeCount > 0 {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "An activity session is already active; end it before starting another"})
+		return
+	}
+
+	var startFrameID int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(id), 0) + 1 FROM can_frames`).Scan(&startFrameID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot establish activity frame boundary: " + err.Error()})
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	result, err := tx.Exec(`
+		INSERT INTO activity_sessions
+			(network_id, interface, capture_id_started, started_at, start_frame_id, status)
+		VALUES (?, ?, ?, ?, ?, 'active')
+	`, networkID, captureStatus.Interface, captureStatus.CaptureID, now, startFrameID)
+	if err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Cannot start activity session: " + err.Error()})
+		return
+	}
+	id, err := result.LastInsertId()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read new activity session ID: " + err.Error()})
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot commit activity session: " + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "session": activitySession{
+			ID: id, NetworkID: networkID, Interface: captureStatus.Interface,
+			CaptureIDStart: captureStatus.CaptureID, StartedAt: now,
+			StartFrameID: startFrameID, Status: "active",
+		},
+		"receiver_unchanged": true,
+	})
+}
+
+func (a *App) handleActivitySessionEnd(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	var request struct {
+		SessionID int64 `json:"session_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil || request.SessionID <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "A valid session_id is required; no session was ended"})
+		return
+	}
+	// Drain frames already received by candump before fixing this exact session's
+	// end boundary. Continuous reception remains active throughout the wait.
+	if a.capture != nil {
+		if err := a.capture.waitForSavedFrames(3 * time.Second); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+	}
+	tx, err := a.db.Begin()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot end activity session: " + err.Error()})
+		return
+	}
+	defer tx.Rollback()
+
+	var id, startFrameID int64
+	if err := tx.QueryRow(`
+		SELECT id, start_frame_id FROM activity_sessions
+		WHERE id = ? AND status = 'active'
+	`, request.SessionID).Scan(&id, &startFrameID); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "The selected session is not the currently active session; no session was ended"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot verify selected activity session: " + err.Error()})
+		return
+	}
+	var endFrameID int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM can_frames`).Scan(&endFrameID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot establish ending frame boundary: " + err.Error()})
+		return
+	}
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	if _, err := tx.Exec(`
+		UPDATE activity_sessions
+		SET status = 'completed', ended_at = ?, end_frame_id = ?
+		WHERE id = ? AND status = 'active'
+	`, now, endFrameID, id); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot save activity session boundary: " + err.Error()})
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot commit activity session end: " + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "session_id": id, "started_at_frame_id": startFrameID,
+		"ended_at_frame_id": endFrameID, "ended_at": now,
+		"receiver_unchanged": true,
+	})
+}

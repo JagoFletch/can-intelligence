@@ -38,7 +38,7 @@ func resolveCaptureSource(mode string) (captureSource, error) {
 			networkType:   "physical",
 			networkKey:    "physical:hs-can:can0",
 			networkName:   "Ford Transit HS-CAN",
-			bitrate:       500000,
+			bitrate:       automaticHSCanBitrate,
 			description:   "Ford Transit HS-CAN via OBD pins 6 and 14",
 		}, nil
 
