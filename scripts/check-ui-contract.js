@@ -1,5 +1,6 @@
 const fs = require('node:fs');
 const assert = require('node:assert/strict');
+const vm = require('node:vm');
 
 const main = fs.readFileSync('main.go', 'utf8');
 const sessions = fs.readFileSync('activity_sessions.go', 'utf8');
@@ -32,5 +33,89 @@ requireText(capture, 'raw frames were retained', 'raw-frame retention warning on
 requireText(exporter, 'SOURCE_DB=', 'exporter reads the configured live database');
 requireText(exporter, '.backup', 'exporter creates a consistent SQLite snapshot');
 assert.ok(!exporter.includes('A capture is still running. Stop it before exporting.'), 'export must not require stopping the automatic receiver');
+
+
+requireText(main.slice(main.indexOf('function addFieldDiscoveryEditor'), main.indexOf('function manualNoiseIdentity')),
+  'const canAnnotate=!!manualActivityPayload', 'field editor derives annotation state in its own scope');
+
+// Execute the real page script against a small DOM/API harness. This catches
+// runtime reference errors that a JavaScript syntax check cannot detect.
+class FakeElement {
+  constructor(tag='div', id='') {
+    this.tagName=tag; this.id=id; this.children=[]; this.listeners={};
+    this.dataset={}; this.style={}; this.classList={toggle(){}};
+    this.disabled=false; this.hidden=false; this.value=''; this._text='';
+  }
+  set textContent(value) { this._text=String(value); this.children=[]; }
+  get textContent() { return this._text; }
+  append(...items) { for (const item of items) if (item) this.children.push(item); }
+  appendChild(item) { this.append(item); return item; }
+  replaceChildren(...items) { this.children=[]; this._text=''; this.append(...items); }
+  addEventListener(type, callback) { this.listeners[type]=callback; }
+}
+const elements=new Map();
+const getElement=id=>{
+  if(!elements.has(id))elements.set(id,new FakeElement('div',id));
+  return elements.get(id);
+};
+const navButtons=['dashboard','signal-activity','discoveries'].map(view=>{
+  const item=new FakeElement('button');item.dataset.view=view;return item;
+});
+const sections=['dashboard','signal-activity','discoveries'].map(id=>getElement(id));
+const document={
+  getElementById:getElement,
+  createElement:tag=>new FakeElement(tag),
+  querySelectorAll:selector=>selector==='nav [data-view]'?navButtons:
+    selector==='main > section'?sections:[]
+};
+const bitSamples=Array.from({length:8},(_,index)=>({
+  start_bit:index,transitions:index===0?1:0,zero_count:1,one_count:1,
+  samples:2,first_value:0,last_value:index===0?1:0
+}));
+const apiData={
+  '/api/status':{
+    network_type:'virtual',capture_interface:'vcan0',capture_interface_exists:true,
+    capture_interface_up:true,capture_interface_state:'up',adapter_connected:true,
+    database_frames:2,database_captures:1,database_messages:1,receiver_running:true,
+    server_time:'2026-12-11T12:00:00Z',interface_exists:false,interface_state:'Not present'
+  },
+  '/api/activity-sessions':{sessions:[{id:1,status:'active',started_at:'2026-12-11T12:00:00Z'}]},
+  '/api/activity-sessions/activity?session_id=1':{
+    session:{id:1,status:'active'},frame_count:2,measurement_only:true,
+    messages:[{network_id:1,can_id:291,can_id_hex:'0x123',extended:false,frames:2,
+      bytes:[{index:0,start_bit:0,bit_length:8,samples:2,changes:1,unique_values:2,
+        bits:bitSamples}]}]
+  },
+  '/api/activity-sessions/background-noise':{background_noise:[]},
+  '/api/discoveries/manual-messages':{discoveries:[]},
+  '/api/discoveries/manual-fields':{discoveries:[]}
+};
+const fakeFetch=async url=>{
+  const data=apiData[String(url)];
+  if(!data)throw new Error('Unexpected test API request: '+url);
+  return {ok:true,json:async()=>data};
+};
+const scriptMatch=main.match(/<script>\\s*([\\s\\S]*?)\\s*<\\/script>/);
+assert.ok(scriptMatch,'Could not extract the page JavaScript');
+const context={document,fetch:fakeFetch,setInterval(){},console,Date};
+vm.runInNewContext(scriptMatch[1],context,{timeout:2000});
+const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
+(async()=>{
+  await wait(); await wait();
+  assert.equal(getElement('manual-session-end').disabled,false,'selected active session should be endable');
+  assert.equal(getElement('manual-session-start').disabled,true,'a second session must not be startable');
+  assert.ok(getElement('manual-activity-list').children.length>0,'activity should render without runtime errors');
+  const editorButtons=[];
+  const visit=node=>{for(const child of node.children){if(child.textContent==='Name this byte'||child.textContent==='Name this bit')editorButtons.push(child);visit(child);}};
+  visit(getElement('manual-activity-list'));
+  assert.ok(editorButtons.length>0,'active fields should render their naming controls');
+  assert.ok(editorButtons.every(button=>button.disabled),'naming controls must be disabled while recording');
+  const select=getElement('manual-session-select');
+  select.value='';
+  select.listeners.change({target:select});
+  await wait();
+  assert.equal(getElement('manual-activity-list').textContent,'Select a session and refresh its activity.','clearing the selection must clear stale activity');
+  console.log('Manual activity browser runtime checks passed.');
+})().catch(error=>{console.error(error);process.exitCode=1;});
 
 console.log('Manual activity UI/API and raw-data safety contract checks passed.');
