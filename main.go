@@ -3489,7 +3489,7 @@ function renderSignalActivityList() {
     return Number(b.confidence||0)-Number(a.confidence||0);
   });
   const changedCount=validationActivity.size;
-  const hiddenCount=validationCandidates.filter(candidate=>hiddenSignalIdentities.has(signalActivityIdentity(candidate))).length;
+  const hiddenCount=validationCandidates.filter(candidate=>validationObservedInWindow.has(Number(candidate.candidate_id)) && hiddenSignalIdentities.has(signalActivityIdentity(candidate))).length;
   const hiddenToggle=$('signal-activity-toggle-hidden');
   if(hiddenToggle){hiddenToggle.hidden=hiddenCount===0;hiddenToggle.textContent=(showHiddenSignals?'Hide hidden':'Show hidden')+' ('+hiddenCount+')';hiddenToggle.setAttribute('aria-pressed',String(showHiddenSignals));}
   const testWindowButton=$('signal-activity-test-window');
@@ -3499,7 +3499,7 @@ function renderSignalActivityList() {
   }
   setText('activity-candidate-count',candidates.length.toLocaleString());
   setText('activity-changed-count',changedCount.toLocaleString());
-  const latest=[...validationActivity.values()].sort((a,b)=>b.frame_id-a.frame_id)[0];
+  const latest=[...validationObservedInWindow.values()].sort((a,b)=>b.frame_id-a.frame_id)[0];
   setText('activity-last-time',latest?new Date(latest.timestamp).toLocaleTimeString():'—');
   setText('activity-monitor-state',validationActivityWindowActive?'Testing':validationActivityWindowStarted?'Test ended':validationInitialised?'Ready':'Waiting');
   const observedCount=validationObservedInWindow.size;
