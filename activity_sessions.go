@@ -161,6 +161,14 @@ func (a *App) handleActivitySessionEnd(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 		return
 	}
+	// Drain frames already received by candump before fixing the end boundary.
+	// Continuous reception remains active throughout this short wait.
+	if a.capture != nil {
+		if err := a.capture.waitForSavedFrames(3 * time.Second); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+	}
 	tx, err := a.db.Begin()
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot end activity session: " + err.Error()})
