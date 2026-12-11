@@ -146,9 +146,22 @@ func (a *App) handleSignalActivityBackgroundNoise(w http.ResponseWriter, r *http
 		})
 
 	case http.MethodDelete:
-		var request struct { ID int64 `json:"id"` }
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil || request.ID <= 0 {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"A valid background-noise record id is required"})
+		var request struct {
+			ID int64 `json:"id"`
+			All bool `json:"all"`
+		}
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil || (!request.All && request.ID <= 0) {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error":"Provide a valid record id or set all=true to reset all background-noise classifications"})
+			return
+		}
+		if request.All {
+			result, err := a.db.Exec(`DELETE FROM signal_activity_background_noise`)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error":"Cannot reset background-noise classifications: "+err.Error()})
+				return
+			}
+			affected, _ := result.RowsAffected()
+			writeJSON(w, http.StatusOK, map[string]any{"ok":true,"reset":true,"restored":affected,"raw_frames_retained":true})
 			return
 		}
 		result, err := a.db.Exec(`DELETE FROM signal_activity_background_noise WHERE id=?`, request.ID)
