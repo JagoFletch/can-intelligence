@@ -20,7 +20,7 @@ func completedActiveFieldSession(t *testing.T) *App {
 		(2,1,'2026-12-11T00:00:01Z','vcan0',291,0,0,0,1,X'00'),
 		(3,1,'2026-12-11T00:00:02Z','vcan0',291,0,0,0,1,X'01')`)
 	if err!=nil{t.Fatalf("insert active field frames: %v",err)}
-	end:=httptest.NewRequest(http.MethodPost,"/api/activity-sessions/end",nil)
+	end:=httptest.NewRequest(http.MethodPost,"/api/activity-sessions/end",bytes.NewBufferString(`{"session_id":1}`))
 	res=httptest.NewRecorder();app.handleActivitySessionEnd(res,end)
 	if res.Code!=http.StatusOK{t.Fatalf("end session: %d %s",res.Code,res.Body.String())}
 	return app
