@@ -1194,7 +1194,8 @@ function renderManualActivity() {
         const bitStats=document.createElement('div');bitStats.className='metric-note';
         bitStats.textContent='0: '+bit.zero_count+' · 1: '+bit.one_count+' · changes: '+bit.transitions;
         bitCell.append(bitLabel,bitStats);
-        if(bit.transitions>0){addFieldDiscoveryEditor(bitCell,message,bit.start_bit,1);}
+        if(bit.transitions>0){
+          addFieldDiscoveryEditor(bitCell,message,bit.start_bit,1);
           const markBit=document.createElement('button');markBit.type='button';markBit.className='signal-activity-filter-button';
           markBit.style.cssText='margin-top:5px;width:100%;font-size:11px;padding:5px';
           markBit.textContent=activeNoise.has(bitKey)?'Background':'Mark active bit';
