@@ -28,6 +28,8 @@ jobs:
           node --check /tmp/can-intelligence-ui.js
       - name: Check manual activity UI/API contract
         run: node scripts/check-ui-contract.js
+      - name: Check dataset export script syntax
+        run: bash -n scripts/export-dataset.sh
       - name: Run tests
         run: go test ./...
       - name: Build application
