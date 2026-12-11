@@ -95,7 +95,7 @@ const fakeFetch=async url=>{
   if(!data)throw new Error('Unexpected test API request: '+url);
   return {ok:true,json:async()=>data};
 };
-const scriptMatch=main.match(/<script>\\s*([\\s\\S]*?)\\s*<\\/script>/);
+const scriptMatch=main.match(/<script>\s*([\s\S]*?)\s*<\/script>/);
 assert.ok(scriptMatch,'Could not extract the page JavaScript');
 const context={document,fetch:fakeFetch,setInterval(){},console,Date};
 vm.runInNewContext(scriptMatch[1],context,{timeout:2000});
@@ -116,6 +116,5 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   await wait();
   assert.equal(getElement('manual-activity-list').textContent,'Select a session and refresh its activity.','clearing the selection must clear stale activity');
   console.log('Manual activity browser runtime checks passed.');
+  console.log('Manual activity UI/API and raw-data safety contract checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
-
-console.log('Manual activity UI/API and raw-data safety contract checks passed.');
