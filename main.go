@@ -3592,7 +3592,18 @@ function renderSignalActivityList() {
     return Number(b.confidence||0)-Number(a.confidence||0);
   });
   const changedCount=validationActivity.size;
-  const hiddenCount=validationCandidates.filter(candidate=>validationObservedInWindow.has(Number(candidate.candidate_id)) && hiddenSignalIdentities.has(signalActivityIdentity(candidate))).length;
+  const observedCandidates=validationCandidates.filter(candidate=>validationObservedInWindow.has(Number(candidate.candidate_id)));
+  const hiddenCount=observedCandidates.filter(candidate=>hiddenSignalIdentities.has(signalActivityIdentity(candidate))).length;
+  const learnedNoiseCount=observedCandidates.filter(candidate=>backgroundNoiseIdentities.has(signalActivityIdentity(candidate))).length;
+  const baselineConfoundedCount=observedCandidates.filter(candidate=>{
+    const attribution=validationAttributions.get(Number(candidate.candidate_id));
+    return !hiddenSignalIdentities.has(signalActivityIdentity(candidate)) &&
+      !backgroundNoiseIdentities.has(signalActivityIdentity(candidate)) &&
+      (attribution?.classification==='background_confounded'||attribution?.baseline_active===true);
+  }).length;
+  const hiddenExcluded=!showHiddenSignals?hiddenCount:0;
+  const noiseExcluded=!showBackgroundNoise?learnedNoiseCount:0;
+  const baselineExcluded=hideBackground?baselineConfoundedCount:0;
   const hiddenToggle=$('signal-activity-toggle-hidden');
   if(hiddenToggle){hiddenToggle.hidden=hiddenCount===0;hiddenToggle.textContent=(showHiddenSignals?'Hide hidden':'Show hidden')+' ('+hiddenCount+')';hiddenToggle.setAttribute('aria-pressed',String(showHiddenSignals));}
   const backgroundToggle=$('signal-activity-toggle-background');
@@ -3617,7 +3628,12 @@ function renderSignalActivityList() {
   setText('activity-monitor-state',validationActivityWindowActive?'Testing':validationActivityWindowStarted?'Test ended':validationInitialised?'Ready':'Waiting');
   const observedCount=validationObservedInWindow.size;
   const windowDescription=validationActivityWindowActive?'live signals observed during this test':validationActivityWindowStarted?'live signals observed in the completed test':'signals appear here after a test window starts';
-  setText('signal-activity-summary',observedCount.toLocaleString()+' live signals · '+changedCount.toLocaleString()+' changed · '+windowDescription+(hiddenCount?' · '+hiddenCount+' hidden':''));
+  const exclusions=[];
+  if(hiddenExcluded) exclusions.push(hiddenExcluded.toLocaleString()+' manually hidden');
+  if(noiseExcluded) exclusions.push(noiseExcluded.toLocaleString()+' learned noise');
+  if(baselineExcluded) exclusions.push(baselineExcluded.toLocaleString()+' baseline-confounded');
+  setText('signal-activity-summary',observedCount.toLocaleString()+' live signals · '+changedCount.toLocaleString()+' changed · '+windowDescription+
+    (exclusions.length?' · excluded: '+exclusions.join(', '):''));
   list.replaceChildren();
   if(!candidates.length){
     const empty=document.createElement('div'); empty.className='placeholder';
