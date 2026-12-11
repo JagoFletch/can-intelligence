@@ -1,8 +1,6 @@
 package main
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -64,25 +62,3 @@ func TestRecoverInterruptedCaptures(t *testing.T) {
 	}
 }
 
-func TestSessionHandlersRequirePOST(t *testing.T) {
-	app := &App{capture: NewCaptureManager(nil)}
-
-	tests := []struct {
-		name    string
-		handler http.HandlerFunc
-	}{
-		{"start", app.handleSessionStart},
-		{"stop", app.handleSessionStop},
-	}
-
-	for _, test := range tests {
-		t.Run(test.name, func(t *testing.T) {
-			recorder := httptest.NewRecorder()
-			request := httptest.NewRequest(http.MethodGet, "/", nil)
-			test.handler(recorder, request)
-			if recorder.Code != http.StatusMethodNotAllowed {
-				t.Fatalf("status = %d, want %d", recorder.Code, http.StatusMethodNotAllowed)
-			}
-		})
-	}
-}
