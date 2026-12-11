@@ -365,17 +365,20 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	// Capture frame_count is updated atomically with every raw-frame batch.
+	// Summing the small captures table avoids a full scan of millions of raw
+	// CAN rows every time the dashboard refreshes.
 	counts := []struct {
 		query string
 		dest  *int64
 	}{
-		{"SELECT COUNT(*) FROM can_frames", &status.DatabaseFrames},
+		{"SELECT COALESCE(SUM(frame_count), 0) FROM captures", &status.DatabaseFrames},
 		{"SELECT COUNT(*) FROM captures", &status.DatabaseCaptures},
 		{"SELECT COUNT(*) FROM can_messages", &status.DatabaseMessages},
 	}
 
 	for _, item := range counts {
-		if err := a.db.QueryRow(item.query).Scan(item.dest); err != nil {
+		if err := a.db.QueryRowContext(ctx, item.query).Scan(item.dest); err != nil {
 			log.Printf("Database status query failed: %v", err)
 		}
 	}
