@@ -1121,7 +1121,7 @@ async function loadManualActivity() {
     setText('manual-session-summary','Choose a session to inspect raw CAN activity.');
     setText('manual-session-status','No session selected.');
     updateManualSessionControls();
-    return;
+    return false;
   }
   manualActivityBusy=true;
   try {
@@ -1131,7 +1131,7 @@ async function loadManualActivity() {
       manualJSON('/api/discoveries/manual-messages'),
       manualJSON('/api/discoveries/manual-fields')
     ]);
-    if(requestID!==manualActivityRequestID||sessionID!==manualSelectedSessionID)return;
+    if(requestID!==manualActivityRequestID||sessionID!==manualSelectedSessionID)return false;
     manualActivityPayload=activity;
     manualNoiseRecords=noise.background_noise||[];
     manualDiscoveries=messages.discoveries||[];
@@ -1139,9 +1139,11 @@ async function loadManualActivity() {
     manualSelectedSessionStatus=activity.session.status;
     renderManualDiscoveries();renderManualActivity();renderManualNoiseList();updateManualSessionControls();
     setText('manual-session-status','Showing session #'+sessionID+' · '+activity.session.status);
+    return true;
   } catch(error) {
     if(requestID===manualActivityRequestID&&sessionID===manualSelectedSessionID)
       setText('manual-session-status','Could not load raw activity: '+error.message);
+    return false;
   } finally {
     if(requestID===manualActivityRequestID)manualActivityBusy=false;
   }
@@ -1186,9 +1188,11 @@ $('manual-session-start').addEventListener('click',async()=>{
   } catch(error) {
     setText('manual-session-status','Session #'+createdSessionID+' started, but the session list could not be refreshed: '+error.message);
   }
-  await loadManualActivity();
+  const activityLoaded=await loadManualActivity();
   if(createdSessionID===manualSelectedSessionID)
-    setText('manual-session-status','Session #'+createdSessionID+' started. Receiver remains running.');
+    setText('manual-session-status',activityLoaded
+      ? 'Session #'+createdSessionID+' started. Receiver remains running.'
+      : 'Session #'+createdSessionID+' started, but its activity view could not be refreshed.');
 });
 $('manual-session-end').addEventListener('click',async()=>{
   const sessionID=manualSelectedSessionID;
