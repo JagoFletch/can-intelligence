@@ -34,7 +34,7 @@ requireText(exporter, 'SOURCE_DB=', 'exporter reads the configured live database
 requireText(exporter, '.backup', 'exporter creates a consistent SQLite snapshot');
 assert.ok(!exporter.includes('A capture is still running. Stop it before exporting.'), 'export must not require stopping the automatic receiver');
 for (const filename of [
-  'activity-sessions.csv','activity-background-noise.csv',
+  'schema-versions.csv','activity-sessions.csv','activity-background-noise.csv',
   'manual-message-discoveries.csv','manual-field-discoveries.csv',
   'training-sessions.csv','training-phases.csv','vehicle-baselines.csv',
   'bitrate-sweeps.csv','bitrate-sweep-results.csv',
