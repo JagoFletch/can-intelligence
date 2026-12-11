@@ -774,11 +774,11 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 @media(max-width:380px) {
   header { padding-inline:11px; }
   .brand { gap:8px; }
-  .header-status { font-size:9px; }
+  .header-status { font-size:10px; }
   main { width:calc(100% - 22px); }
   .grid { gap:7px; }
   .card { padding:11px; }
-  .metric-label { font-size:9px; letter-spacing:.55px; }
+  .metric-label { font-size:10px; letter-spacing:.45px; }
   .metric-value { font-size:19px; }
   .bit-grid { gap:5px; }
   .bit-cell { padding:7px 5px; }
@@ -792,7 +792,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
   .activity-workspace[data-mobile-state="detail"] .message-inspector { max-height:calc(100vh - 175px); overflow:auto; }
 }
 @media(prefers-reduced-motion:reduce) {
-  *,*::before,*::after { scroll-behaviour:auto!important; transition:none!important; animation:none!important; }
+  *,*::before,*::after { scroll-behavior:auto!important; transition:none!important; animation:none!important; }
 }
 </style>
 </head>
