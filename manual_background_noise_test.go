@@ -28,7 +28,7 @@ func completedNoiseTestSession(t *testing.T) (*App, int64) {
 	if err != nil {
 		t.Fatalf("insert noise selection frames: %v", err)
 	}
-	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", nil)
+	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", bytes.NewBufferString(`{"session_id":1}`))
 	endResult := httptest.NewRecorder()
 	app.handleActivitySessionEnd(endResult, end)
 	if endResult.Code != http.StatusOK {
@@ -170,7 +170,7 @@ func TestManualBackgroundNoisePersistsAcrossActivitySessions(t *testing.T) {
 	if err != nil {
 		t.Fatalf("insert second-session frames: %v", err)
 	}
-	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", nil)
+	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", bytes.NewBufferString(`{"session_id":1}`))
 	endResult := httptest.NewRecorder()
 	app.handleActivitySessionEnd(endResult, end)
 	if endResult.Code != http.StatusOK {
