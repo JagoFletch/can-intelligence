@@ -418,285 +418,380 @@ const pageHTML = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<meta name="theme-color" content="#101820">
+<meta name="theme-color" content="#0d1115">
 <title>CAN Intelligence</title>
 <style>
 :root {
-  color-scheme: dark;
-  --bg:#101820; --panel:#192630; --panel2:#202f3a;
-  --line:#30434f; --text:#edf3f6; --muted:#9babb5;
-  --accent:#55c5ad; --blue:#77b9e8; --orange:#e5b46b;
-  --red:#e17b7b;
+  color-scheme:dark;
+  --bg:#0d1115;
+  --surface:#151b21;
+  --surface-raised:#1c242c;
+  --surface-inset:#10161b;
+  --line:#303a44;
+  --line-soft:rgba(154,167,178,.15);
+  --text:#e8edf1;
+  --muted:#a0acb6;
+  --accent:#70d7bd;
+  --accent-strong:#3eaa91;
+  --blue:#8bbfe8;
+  --orange:#e4b66f;
+  --red:#e47b7b;
+  --radius:12px;
+  --radius-sm:8px;
+  --space-1:4px;
+  --space-2:8px;
+  --space-3:12px;
+  --space-4:16px;
+  --space-5:24px;
+  --space-6:32px;
+  --topbar-height:64px;
+  font-synthesis:none;
 }
-* { box-sizing:border-box }
+* { box-sizing:border-box; }
+html { min-width:320px; background:var(--bg); scroll-behaviour:smooth; }
 body {
-  margin:0; background:var(--bg); color:var(--text);
+  margin:0; min-width:320px; min-height:100vh;
+  background:var(--bg); color:var(--text);
   font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-  font-size:14px;
+  font-size:14px; line-height:1.5; letter-spacing:.005em;
+  -webkit-font-smoothing:antialiased;
+}
+[hidden] { display:none!important; }
+button,input,select,textarea { font:inherit; }
+button { cursor:pointer; }
+button:disabled { cursor:not-allowed; opacity:.48; }
+:focus-visible { outline:2px solid var(--accent); outline-offset:3px; }
+a { color:var(--blue); }
+.site-top {
+  position:sticky; top:0; z-index:20;
+  background:rgba(13,17,21,.96);
+  border-bottom:1px solid var(--line);
+  backdrop-filter:blur(16px); -webkit-backdrop-filter:blur(16px);
 }
 header {
-  padding:19px 22px; border-bottom:1px solid var(--line);
-  display:flex; align-items:center; justify-content:space-between;
-  gap:15px; background:#131f28;
+  min-height:var(--topbar-height); max-width:1280px; margin:0 auto;
+  padding:12px 24px; display:flex; align-items:center;
+  justify-content:space-between; gap:16px;
 }
-.site-top { position:sticky; top:0; z-index:10; }
-.brand { display:flex; align-items:center; gap:12px }
+.brand { display:flex; align-items:center; gap:12px; min-width:0; }
 .logo {
-  width:39px;height:39px;border-radius:11px;background:#244b4b;
-  display:grid;place-items:center;color:var(--accent);font-size:21px;
+  width:38px; height:38px; flex:0 0 38px; border-radius:10px;
+  display:grid; place-items:center; background:#1d3835;
+  color:var(--accent); font-size:22px; font-weight:700;
 }
-h1 {font-size:18px;margin:0;font-weight:680;letter-spacing:.2px}
-.subtitle {color:var(--muted);font-size:12px;margin-top:3px}
-.header-status {color:var(--muted);font-size:12px;text-align:right}
-main {max-width:1100px;margin:auto;padding:25px 20px 50px}
-.eyebrow {font-size:11px;letter-spacing:1.5px;color:var(--accent);font-weight:700}
-h2 {font-size:23px;margin:7px 0 5px}
-.intro {color:var(--muted);margin:0 0 23px;line-height:1.5}
-.section-title {
-  font-size:13px;letter-spacing:.7px;text-transform:uppercase;
-  color:var(--muted);margin:25px 0 12px;font-weight:700;
+h1 { margin:0; font-size:15px; font-weight:700; letter-spacing:-.02em; }
+.subtitle { color:var(--muted); font-size:11px; margin-top:1px; }
+.header-status {
+  color:var(--muted); font-size:11px; line-height:1.4;
+  text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums;
 }
-.grid {display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px}
-.card {
-  background:var(--panel);border:1px solid var(--line);
-  border-radius:12px;padding:16px;min-width:0;
+.dot {
+  display:inline-block; width:8px; height:8px; margin-right:7px;
+  border-radius:50%; background:var(--muted); vertical-align:middle;
 }
-.metric-label {font-size:11px;color:var(--muted);letter-spacing:.6px;text-transform:uppercase}
-.metric-value {font-size:23px;font-weight:700;margin-top:9px;overflow-wrap:anywhere}
-.metric-note {font-size:12px;color:var(--muted);margin-top:5px}
-.dot {display:inline-block;width:8px;height:8px;border-radius:50%;background:var(--muted);margin-right:7px}
-.dot.good {background:var(--accent);box-shadow:0 0 9px #55c5ad55}
-.dot.warn {background:var(--orange)}
-.dot.bad {background:var(--red)}
-.panel {
-  background:var(--panel);border:1px solid var(--line);
-  border-radius:12px;overflow:hidden;margin-top:12px;
-}
-.panel-head {
-  padding:15px 17px;border-bottom:1px solid var(--line);
-  display:flex;justify-content:space-between;align-items:center;gap:10px;
-}
-.panel-head strong {font-size:14px}
-.panel-body {padding:17px}
-.status-row {
-  display:flex;justify-content:space-between;gap:15px;
-  padding:11px 0;border-bottom:1px solid #30434f88;
-}
-.status-row:last-child {border:0}
-.status-row span:first-child {color:var(--muted)}
-.status-row span:last-child {text-align:right;overflow-wrap:anywhere}
+.dot.good { background:var(--accent); }
+.dot.warn { background:var(--orange); }
+.dot.bad { background:var(--red); }
 nav {
-  display:flex;gap:7px;overflow-x:auto;padding:13px 20px;
-  background:#131f28;border-bottom:1px solid var(--line);
+  max-width:1280px; margin:0 auto; padding:0 24px;
+  display:flex; align-items:center; gap:4px;
 }
 nav button {
-  border:1px solid transparent;background:transparent;color:var(--muted);
-  border-radius:8px;padding:9px 12px;white-space:nowrap;font:inherit;
+  min-height:42px; padding:9px 15px; border:0; border-bottom:2px solid transparent;
+  border-radius:7px 7px 0 0; background:transparent; color:var(--muted);
+  font-size:12px; font-weight:650; white-space:nowrap;
 }
-nav button.active {background:#24413f;color:var(--accent);border-color:#35625c}
-button {cursor:pointer}
+nav button:hover { color:var(--text); background:rgba(255,255,255,.035); }
+nav button.active { color:var(--accent); border-bottom-color:var(--accent); background:rgba(112,215,189,.07); }
+main { width:min(100% - 48px,1160px); margin:0 auto; padding:28px 0 56px; }
+.eyebrow { color:var(--accent); font-size:10px; font-weight:750; letter-spacing:1.35px; text-transform:uppercase; }
+h2 { margin:7px 0 6px; font-size:clamp(22px,2.6vw,28px); line-height:1.2; font-weight:720; letter-spacing:-.04em; }
+h3 { margin:0; font-size:15px; font-weight:680; letter-spacing:-.015em; }
+.intro { max-width:760px; margin:0 0 22px; color:var(--muted); font-size:13px; line-height:1.6; }
+.section-title { margin:28px 0 11px; color:var(--muted); font-size:10px; font-weight:750; letter-spacing:1.15px; text-transform:uppercase; }
+.grid { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:12px; }
+.card {
+  min-width:0; padding:16px; border:1px solid var(--line);
+  border-radius:var(--radius); background:var(--surface);
+}
+.metric-label { color:var(--muted); font-size:10px; font-weight:700; letter-spacing:.8px; text-transform:uppercase; }
+.metric-value {
+  margin-top:9px; font-size:clamp(21px,2.2vw,26px); line-height:1.15;
+  font-weight:730; letter-spacing:-.04em; overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+.metric-note { color:var(--muted); font-size:12px; line-height:1.5; }
+.panel {
+  margin-top:12px; overflow:hidden; border:1px solid var(--line);
+  border-radius:var(--radius); background:var(--surface);
+}
+.panel-head {
+  min-height:48px; padding:12px 16px; display:flex; align-items:center;
+  justify-content:space-between; gap:12px; border-bottom:1px solid var(--line);
+}
+.panel-head strong { font-size:13px; font-weight:680; }
+.panel-body { padding:16px; }
+.status-row {
+  min-height:42px; padding:10px 0; display:flex; justify-content:space-between;
+  align-items:flex-start; gap:16px; border-bottom:1px solid var(--line-soft);
+}
+.status-row:last-child { border:0; }
+.status-row span:first-child { color:var(--muted); }
+.status-row span:last-child {
+  max-width:62%; text-align:right; overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
 .notice {
-  border:1px solid #66553b;background:#332c22;color:#e9c895;
-  border-radius:10px;padding:13px 15px;line-height:1.5;margin-top:15px;
+  margin-top:16px; padding:13px 15px; border:1px solid #66553b;
+  border-radius:var(--radius-sm); background:#29251e; color:#f0d6aa; line-height:1.55;
 }
 .placeholder {
-  padding:25px;text-align:center;color:var(--muted);
-  border:1px dashed var(--line);border-radius:10px;line-height:1.6;
+  padding:28px 18px; border:1px dashed var(--line); border-radius:var(--radius);
+  background:var(--surface-inset); color:var(--muted); text-align:center; line-height:1.6;
 }
-.placeholder strong {display:block;color:var(--text);margin-bottom:5px}
+.placeholder strong { display:block; margin-bottom:5px; color:var(--text); }
 pre {
-  white-space:pre-wrap;overflow-wrap:anywhere;color:#b8d1d9;
+  max-height:220px; overflow:auto; padding:13px; border-radius:var(--radius-sm);
+  background:var(--surface-inset); color:#c4d4dc;
+  white-space:pre-wrap; overflow-wrap:anywhere;
   font:12px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;
-  background:#111c24;padding:13px;border-radius:8px;max-height:220px;overflow:auto;
 }
-footer {text-align:center;color:var(--muted);font-size:11px;margin-top:28px}
-@media(max-width:700px) {
-  header {padding:14px 16px}
-  main {padding:20px 14px 40px}
-  nav {padding:10px 12px}
-  .grid {grid-template-columns:repeat(2,minmax(0,1fr));gap:9px}
-  .card {padding:13px}
-  .metric-value {font-size:21px}
-  h2 {font-size:21px}
+footer { margin-top:32px; color:var(--muted); font-size:11px; text-align:center; }
+input,select,textarea {
+  width:100%; min-width:0; min-height:42px; padding:9px 11px;
+  border:1px solid var(--line); border-radius:var(--radius-sm);
+  background:var(--surface-inset); color:var(--text); accent-color:var(--accent);
 }
-@media(max-width:360px) {.grid {grid-template-columns:1fr 1fr}}
-
+textarea { min-height:76px; resize:vertical; }
+input::placeholder,textarea::placeholder { color:#87949e; opacity:1; }
+label { display:block; color:var(--muted); font-size:11px; font-weight:650; }
+label input,label select,label textarea { margin-top:6px; color:var(--text); font-weight:400; }
+button,.action-button,.signal-activity-filter-button {
+  transition:background .15s,border-color .15s,color .15s,transform .15s;
+}
+button:active,.action-button:active { transform:translateY(1px); }
+.signal-activity-toolbar {
+  margin:14px 0 10px; display:flex; align-items:center; flex-wrap:wrap; gap:8px;
+}
+.signal-activity-filter-button,.action-button {
+  min-height:42px; padding:9px 12px; border:1px solid var(--line);
+  border-radius:var(--radius-sm); background:var(--surface-raised);
+  color:var(--text); font-size:12px; font-weight:650;
+}
+.signal-activity-filter-button:hover,.action-button:hover { border-color:#52616d; background:#25303a; }
+.signal-activity-filter-button:disabled,.action-button:disabled { opacity:.45; }
+.action-button.primary {
+  border-color:#347768; background:#183a34; color:#9be5d2;
+}
+.action-button.danger {
+  border-color:#754848; background:#382525; color:#f0aaaa;
+}
+.control-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:10px; margin-top:16px; }
+.control-message {
+  margin-top:14px; padding:12px; border:1px solid var(--line);
+  border-radius:var(--radius-sm); color:var(--muted); line-height:1.5; overflow-wrap:anywhere;
+}
+.control-message.success { border-color:#347768; color:var(--accent); }
+.control-message.error { border-color:#754848; color:#f0aaaa; }
 .discovery-details {
-  margin:18px 0;
-  border:1px solid var(--line);
-  border-radius:12px;
-  background:var(--panel);
-  overflow:hidden;
+  margin:14px 0; overflow:hidden; border:1px solid var(--line);
+  border-radius:var(--radius); background:var(--surface);
 }
-.discovery-details > summary {
-  cursor:pointer;
-  list-style:none;
-  padding:15px 17px;
-  font-weight:700;
-  display:flex;
-  align-items:center;
-  justify-content:space-between;
-  gap:12px;
+.discovery-details > summary,.discovery-group > summary {
+  min-height:48px; padding:13px 16px; display:flex; align-items:center;
+  justify-content:space-between; gap:12px; cursor:pointer; list-style:none; font-weight:680;
 }
-.discovery-details > summary::-webkit-details-marker { display:none; }
-.discovery-details > summary::after { content:"+"; color:var(--accent); font-size:20px; line-height:1; }
-.discovery-details[open] > summary { border-bottom:1px solid var(--line); }
-.discovery-details[open] > summary::after { content:"−"; }
+.discovery-details > summary::-webkit-details-marker,.discovery-group > summary::-webkit-details-marker { display:none; }
+.discovery-details > summary::after,.discovery-group > summary::after { content:"+"; color:var(--accent); font-size:19px; }
+.discovery-details[open] > summary,.discovery-group[open] > summary { border-bottom:1px solid var(--line); }
+.discovery-details[open] > summary::after,.discovery-group[open] > summary::after { content:"−"; }
 .discovery-details > .panel { margin:0; border:0; border-radius:0; }
-
-.signal-activity-toolbar { display:flex; flex-wrap:wrap; align-items:center; gap:8px; margin:12px 0; }
-.signal-activity-filter-button { padding:8px 10px; border:1px solid var(--line); border-radius:8px; background:var(--panel2); color:var(--text); font:inherit; font-size:11px; white-space:nowrap; }
-.signal-activity-filter-button:disabled { opacity:.45; }
-.signal-activity-list { display:grid; gap:2px; }
-
+.discovery-group {
+  margin:12px 0; overflow:hidden; border:1px solid var(--line);
+  border-radius:var(--radius); background:var(--surface);
+}
+.discovery-group > .discovery-details { margin:0; border:0; border-bottom:1px solid var(--line-soft); border-radius:0; background:transparent; }
+.discovery-group > .discovery-details:last-child { border-bottom:0; }
+.discovery-group > .discovery-details > summary { padding-left:25px; font-size:12px; }
+.discovery-group > .discovery-details > .panel { margin:0 12px 12px; border-radius:var(--radius-sm); }
 .function-grid { margin:12px 0 22px; }
 .function-card { display:flex; flex-direction:column; gap:8px; min-height:145px; }
 .function-card h3 { margin:0; font-size:15px; }
-.function-card .function-count { font-size:24px; font-weight:750; }
+.function-card .function-count { font-size:24px; font-weight:750; font-variant-numeric:tabular-nums; }
 .function-card .function-note { color:var(--muted); font-size:12px; line-height:1.45; }
 .function-card .function-status {
-  align-self:flex-start; border:1px solid #66553b; background:#332c22;
-  color:#e9c895; border-radius:20px; padding:4px 8px; font-size:11px;
+  align-self:flex-start; padding:4px 9px; border:1px solid #66553b;
+  border-radius:20px; background:#29251e; color:#f0d6aa; font-size:11px;
 }
-
-
-.control-grid {
-  display:grid;
-  grid-template-columns:repeat(3,minmax(0,1fr));
-  gap:10px;
-  margin-top:16px;
-}
-
-.action-button {
-  border:1px solid var(--line);
-  background:var(--panel2);
-  color:var(--text);
-  border-radius:9px;
-  padding:13px 12px;
-  font:inherit;
-  font-weight:650;
-  min-height:46px;
-}
-
-.action-button.primary {
-  background:#244b4b;
-  border-color:#35625c;
-  color:var(--accent);
-}
-
-.action-button.danger {
-  border-color:#704747;
-  background:#392727;
-  color:#efaaaa;
-}
-
-.action-button:disabled {
-  opacity:.35;
-  cursor:not-allowed;
-}
-
-.control-message {
-  margin-top:14px;
-  padding:12px;
-  border:1px solid var(--line);
-  border-radius:8px;
-  color:var(--muted);
-  line-height:1.5;
-  overflow-wrap:anywhere;
-}
-
-.control-message.success {
-  border-color:#35625c;
-  color:var(--accent);
-}
-
-.control-message.error {
-  border-color:#704747;
-  color:#efaaaa;
-}
-
-@media(max-width:600px) {
-  .control-grid {
-    grid-template-columns:1fr;
-  }
-}
-
-
-
-/* Refined application-wide visual system */
-:root {
-  --bg:#0c141b;
-  --panel:#131f29;
-  --panel2:#1b2a35;
-  --line:#2a3d49;
-  --text:#eef4f6;
-  --muted:#9aabb5;
-  --accent:#70ddc3;
-  --blue:#83c3ed;
-  --orange:#e9bd78;
-  --red:#ed8585;
-}
-body { font-size:14px; letter-spacing:.005em; }
-.site-top { background:rgba(12,20,27,.94); backdrop-filter:blur(18px); }
-header { background:transparent; border-bottom:1px solid var(--line); padding:15px 22px; }
-.logo { width:36px; height:36px; border-radius:12px; background:#1c3c3b; }
-main { max-width:1160px; padding-top:24px; }
-h2 { font-size:clamp(21px,2.5vw,26px); font-weight:720; letter-spacing:-.035em; }
-.intro { max-width:760px; font-size:13px; line-height:1.55; margin-bottom:18px; }
-.section-title { margin:22px 0 10px; font-size:11px; letter-spacing:1.1px; }
-.grid { gap:10px; }
-.card {
-  border:1px solid rgba(130,160,175,.10);
-  border-radius:15px;
-  background:linear-gradient(145deg,rgba(27,42,53,.96),rgba(17,30,39,.96));
-  padding:15px;
-  box-shadow:0 5px 18px rgba(0,0,0,.10);
-}
-.metric-value { letter-spacing:-.035em; }
-.panel { border:1px solid rgba(130,160,175,.14); border-radius:15px; background:var(--panel); }
-.panel-head { padding:13px 16px; }
-.panel-body { padding:15px 16px; }
-nav { gap:5px; padding:9px 16px; background:transparent; border:0; }
-nav button { padding:9px 13px; border-radius:999px; font-size:12px; transition:background .15s,color .15s; }
-nav button.active { background:#1d3d3a; border-color:#315e56; color:var(--accent); }
-button,.action-button,.signal-activity-filter-button { transition:background .15s,border-color .15s,color .15s,transform .15s; }
-button:active,.action-button:active { transform:translateY(1px); }
-.action-button { border-radius:10px; }
-.action-button.primary { background:#1c4843; border-color:#36776a; color:var(--accent); }
-.notice { border-radius:12px; }
-.placeholder { border-radius:13px; background:rgba(255,255,255,.015); }
-.discovery-group {
-  margin:12px 0;
-  border:1px solid rgba(130,160,175,.14);
-  border-radius:14px;
-  background:rgba(19,31,41,.72);
-  overflow:hidden;
-}
-.discovery-group > summary {
-  display:flex; align-items:center; justify-content:space-between; gap:12px;
-  padding:14px 16px; cursor:pointer; list-style:none;
-  font-size:13px; font-weight:680;
-}
-.discovery-group > summary::-webkit-details-marker { display:none; }
-.discovery-group > summary::after { content:"+"; color:var(--accent); font-size:19px; line-height:1; }
-.discovery-group[open] > summary { border-bottom:1px solid var(--line); }
-.discovery-group[open] > summary::after { content:"−"; }
-.discovery-group > .discovery-details { margin:0; border:0; border-radius:0; background:transparent; border-bottom:1px solid rgba(130,160,175,.10); }
-.discovery-group > .discovery-details:last-child { border-bottom:0; }
-.discovery-group > .discovery-details > summary { padding:12px 16px 12px 25px; font-size:12px; font-weight:600; }
-.discovery-group > .discovery-details > .panel { margin:0 12px 12px; border-radius:12px; }
-.discovery-group > .discovery-details[open] > summary { border-bottom:0; color:var(--accent); }
 table { border-collapse:separate!important; border-spacing:0; }
 th { color:var(--muted); font-size:10px; letter-spacing:.06em; text-transform:uppercase; }
-td,th { border-bottom-color:rgba(130,160,175,.12)!important; }
-input,select,textarea { accent-color:var(--accent); }
-:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
-@media(max-width:700px) {
-  header { padding:12px 14px; }
-  nav { padding:8px 10px; }
-  main { padding:17px 12px 36px; }
-  .card { border-radius:13px; padding:12px; }
-  .discovery-group > .discovery-details > .panel { margin:0 7px 8px; }
+td,th { border-bottom-color:var(--line-soft)!important; }
+.signal-activity-list { min-width:0; }
+.activity-workspace { display:grid; grid-template-columns:minmax(260px,.78fr) minmax(0,1.5fr); gap:14px; align-items:start; }
+.message-browser,.message-inspector {
+  min-width:0; overflow:hidden; border:1px solid var(--line);
+  border-radius:var(--radius); background:var(--surface);
+}
+.message-browser-head,.message-inspector-head {
+  padding:13px 14px; border-bottom:1px solid var(--line);
+}
+.message-browser-head { display:flex; justify-content:space-between; align-items:center; gap:8px; }
+.message-browser-list { max-height:68vh; overflow:auto; padding:6px; }
+.message-list-item {
+  width:100%; min-height:64px; margin:2px 0; padding:10px 11px;
+  display:flex; flex-direction:column; justify-content:center; gap:4px;
+  border:1px solid transparent; border-radius:var(--radius-sm);
+  background:transparent; color:var(--text); text-align:left;
+}
+.message-list-item:hover { background:var(--surface-raised); }
+.message-list-item[aria-pressed="true"] {
+  border-color:#356e62; background:#1a302d;
+}
+.message-list-top,.message-list-meta {
+  display:flex; justify-content:space-between; align-items:center; gap:8px;
+}
+.message-list-id,.can-id,.mono {
+  font-family:ui-monospace,SFMono-Regular,Consolas,monospace;
+  font-variant-numeric:tabular-nums;
+}
+.message-list-id { font-size:13px; font-weight:750; letter-spacing:.01em; }
+.message-list-meta { color:var(--muted); font-size:11px; }
+.message-inspector-head { display:flex; align-items:flex-start; justify-content:space-between; gap:12px; }
+.message-inspector-title { min-width:0; }
+.message-inspector-title .can-id { color:var(--accent); font-size:20px; font-weight:750; }
+.message-inspector-title .metric-note { margin-top:3px; }
+.message-inspector-body { padding:14px; }
+.inspector-actions { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.inspector-back { display:none; }
+.message-editor {
+  margin:0 0 14px; padding:13px; border:1px solid var(--line-soft);
+  border-radius:var(--radius-sm); background:var(--surface-inset);
+}
+.message-editor-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:9px; margin-top:10px; }
+.message-editor-fields label:last-child { grid-column:1/-1; }
+.byte-card {
+  margin-top:10px; padding:12px; border:1px solid var(--line-soft);
+  border-radius:var(--radius-sm); background:#171f26;
+}
+.byte-head { display:flex; align-items:center; justify-content:space-between; gap:10px; flex-wrap:wrap; }
+.byte-stats { color:var(--muted); font-size:11px; font-variant-numeric:tabular-nums; }
+.bit-grid { display:grid; grid-template-columns:repeat(8,minmax(0,1fr)); gap:6px; margin-top:10px; }
+.bit-cell {
+  min-width:0; min-height:86px; padding:8px 6px;
+  border:1px solid var(--line); border-radius:7px; background:var(--surface);
+}
+.bit-cell.is-active { border-color:#477f72; background:#1b302c; }
+.bit-cell.is-quiet { background:var(--surface-inset); }
+.bit-cell strong { display:block; font-size:11px; }
+.bit-cell .bit-stats { margin-top:4px; color:var(--muted); font-size:10px; line-height:1.35; overflow-wrap:anywhere; }
+.bit-cell .signal-activity-filter-button { width:100%; min-height:36px; margin-top:7px; padding:6px 4px; font-size:10px; }
+.activity-tools { display:flex; align-items:end; gap:12px; margin:12px 0; }
+.activity-tools label { width:min(100%,360px); }
+.activity-tools .metric-note { margin-bottom:10px; }
+.discovery-section { margin:12px 0 20px; }
+.discovery-section-title {
+  margin:0 0 6px; padding-bottom:8px; border-bottom:1px solid var(--line);
+  color:var(--muted); font-size:10px; font-weight:750; letter-spacing:1px; text-transform:uppercase;
+}
+.discovery-row {
+  min-width:0; padding:13px 0; display:flex; align-items:flex-start;
+  justify-content:space-between; gap:14px; border-bottom:1px solid var(--line-soft);
+}
+.discovery-row:last-child { border-bottom:0; }
+.discovery-row-detail { min-width:0; }
+.discovery-row-detail strong { display:block; overflow-wrap:anywhere; }
+.discovery-row-meta { margin-top:3px; color:var(--muted); font-size:11px; line-height:1.5; overflow-wrap:anywhere; }
+.discovery-row-description { margin-top:5px; color:var(--muted); font-size:12px; }
+#manual-session-summary { margin:10px 0; font-variant-numeric:tabular-nums; }
+#manual-session-status { flex:1 1 100%; }
+#manual-noise-list > div { gap:10px; padding:9px 0!important; border-bottom:1px solid var(--line-soft)!important; }
+@media(max-width:900px) {
+  main { width:min(100% - 36px,1160px); }
+  .grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .activity-workspace { grid-template-columns:minmax(230px,.8fr) minmax(0,1.2fr); }
+  .bit-grid { grid-template-columns:repeat(4,minmax(0,1fr)); }
+}
+@media(max-width:680px) {
+  :root { --topbar-height:58px; }
+  .site-top { position:sticky; top:0; }
+  header { min-height:58px; padding:9px 14px; }
+  .logo { width:34px; height:34px; flex-basis:34px; border-radius:9px; }
+  h1 { font-size:14px; }
+  .subtitle { font-size:10px; }
+  .header-status { font-size:10px; }
+  nav {
+    position:fixed; z-index:30; left:0; right:0; bottom:0;
+    max-width:none; min-height:60px; padding:5px 8px calc(5px + env(safe-area-inset-bottom));
+    display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:4px;
+    border-top:1px solid var(--line); background:rgba(17,23,29,.97);
+    backdrop-filter:blur(18px); -webkit-backdrop-filter:blur(18px);
+  }
+  nav button {
+    min-width:0; min-height:48px; padding:7px 4px;
+    display:flex; align-items:center; justify-content:center;
+    border:1px solid transparent; border-radius:8px; font-size:11px;
+    white-space:normal; text-align:center;
+  }
+  nav button.active { border-color:#315e56; background:#1a302d; }
+  main { width:calc(100% - 28px); padding:20px 0 calc(92px + env(safe-area-inset-bottom)); }
+  h2 { font-size:23px; }
+  .intro { margin-bottom:18px; font-size:13px; }
+  .grid { gap:9px; }
+  .card { padding:13px; border-radius:10px; }
+  .metric-value { margin-top:7px; font-size:21px; }
+  .panel { border-radius:10px; }
+  .panel-head { padding:12px 13px; }
+  .panel-body { padding:13px; }
+  .status-row { gap:12px; font-size:12px; }
+  .status-row span:last-child { max-width:58%; }
+  .signal-activity-toolbar { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; }
+  .signal-activity-toolbar > * { min-width:0; width:100%; }
+  .signal-activity-toolbar select { grid-column:1/-1; }
+  .signal-activity-toolbar #manual-session-status { grid-column:1/-1; }
+  .signal-activity-filter-button,.action-button { min-height:46px; padding:10px; }
+  .activity-tools { display:block; }
+  .activity-tools label { width:100%; }
+  .activity-workspace { display:block; }
+  .activity-workspace[data-mobile-state="list"] .message-inspector { display:none; }
+  .activity-workspace[data-mobile-state="detail"] .message-browser { display:none; }
+  .message-browser,.message-inspector { border-radius:10px; }
+  .message-browser-list { max-height:none; padding:5px; }
+  .message-list-item { min-height:70px; padding:11px; }
+  .message-inspector-head { padding:12px; }
+  .message-inspector-body { padding:11px; }
+  .inspector-back { display:inline-flex; min-height:44px; align-items:center; }
+  .message-editor-fields { grid-template-columns:1fr; }
+  .message-editor-fields label:last-child { grid-column:auto; }
+  .byte-card { padding:10px; }
+  .bit-grid { grid-template-columns:repeat(4,minmax(0,1fr)); gap:7px; }
+  .bit-cell { min-height:100px; padding:9px 7px; }
+  .bit-cell .signal-activity-filter-button { min-height:40px; font-size:11px; }
+  .discovery-row { gap:9px; }
+  .discovery-row .signal-activity-filter-button { flex:0 0 auto; }
+  .notice { font-size:12px; }
+}
+@media(max-width:380px) {
+  header { padding-inline:11px; }
+  .brand { gap:8px; }
+  .header-status { font-size:9px; }
+  main { width:calc(100% - 22px); }
+  .grid { gap:7px; }
+  .card { padding:11px; }
+  .metric-label { font-size:9px; letter-spacing:.55px; }
+  .metric-value { font-size:19px; }
+  .bit-grid { gap:5px; }
+  .bit-cell { padding:7px 5px; }
+}
+@media(orientation:landscape) and (max-height:520px) and (max-width:900px) {
+  header { min-height:48px; }
+  nav { min-height:52px; }
+  nav button { min-height:42px; }
+  main { padding-top:14px; }
+  .message-browser-list { max-height:calc(100vh - 190px); overflow:auto; }
+  .activity-workspace[data-mobile-state="detail"] .message-inspector { max-height:calc(100vh - 175px); overflow:auto; }
+}
+@media(prefers-reduced-motion:reduce) {
+  *,*::before,*::after { scroll-behaviour:auto!important; transition:none!important; animation:none!important; }
 }
 </style>
 </head>
@@ -707,19 +802,19 @@ input,select,textarea { accent-color:var(--accent); }
     <div class="logo">⌁</div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
-  <div class="header-status"><span class="dot good"></span>LOCAL SYSTEM<br><span id="clock">Connecting…</span></div>
+  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot"></span>LOCAL SYSTEM<br><span id="clock">Connecting…</span></div>
 </header>
-<nav>
-  <button class="active" data-view="dashboard">Overview</button>
-  <button data-view="signal-activity">Signal Activity</button>
-  <button data-view="discoveries">Discoveries</button>
+<nav aria-label="Primary navigation">
+  <button class="active" data-view="dashboard" aria-current="page">Overview</button>
+  <button data-view="signal-activity" aria-current="false">Signal Activity</button>
+  <button data-view="discoveries" aria-current="false">Discoveries</button>
 </nav>
 </div>
 <main>
   <section id="dashboard">
     <div class="eyebrow">SYSTEM OVERVIEW</div>
-    <h2>CAN intelligence dashboard</h2>
-    <p class="intro">Continuous passive CAN capture, raw activity measurements and findings you have personally confirmed.</p>
+    <h2>Vehicle data capture</h2>
+    <p class="intro">A live view of the passive CAN receiver, stored vehicle data and discoveries you have personally confirmed.</p>
     <div class="grid">
       <div class="card"><div class="metric-label">USB adapter</div><div class="metric-value" id="adapter">Checking</div><div class="metric-note" id="adapter-note">CANable V2</div></div>
       <div class="card"><div class="metric-label">CAN interface</div><div class="metric-value" id="interface">Checking</div><div class="metric-note" id="interface-note">can0</div></div>
@@ -746,27 +841,31 @@ input,select,textarea { accent-color:var(--accent); }
     <div class="eyebrow">USER-REGISTERED FINDINGS</div>
     <h2>Discoveries</h2>
     <p class="intro">Messages and fields you have personally identified and named from Signal Activity. Nothing is automatically interpreted or categorised.</p>
-    <div class="panel" style="margin:14px 0">
-      <div class="panel-head"><strong>Registered messages and fields</strong><span class="metric-note" id="manual-discovery-count">Loading…</span></div>
-      <div class="panel-body" id="manual-discovery-list"><div class="metric-note">Loading manually registered discoveries…</div></div>
+    <div class="panel discoveries-panel" style="margin:14px 0">
+      <div class="panel-head"><strong>Registered findings</strong><span class="metric-note" id="manual-discovery-count">Loading…</span></div>
+      <div class="panel-body">
+        <label>Find a discovery<input id="manual-discovery-search" type="search" placeholder="Search names, CAN IDs or categories" autocomplete="off"></label>
+        <div id="manual-discovery-list" aria-live="polite"><div class="metric-note">Loading manually registered discoveries…</div></div>
+      </div>
     </div>
   </section>
 
   <section id="signal-activity" hidden>
-    <div class="panel" style="margin-bottom:14px">
+    <div class="panel session-panel" style="margin-bottom:14px">
       <div class="panel-body">
         <div class="eyebrow">MANUAL INVESTIGATION</div>
         <h2 style="margin:4px 0 10px">Raw CAN activity</h2>
         <p class="metric-note">Sessions mark a section of the continuous capture. They do not start or stop the receiver. Only bytes and individual bits that actually changed in the selected session can be registered as background noise.</p>
-        <div class="signal-activity-toolbar">
+        <div class="signal-activity-toolbar" aria-label="Activity session controls">
           <button id="manual-session-start" class="signal-activity-filter-button" type="button">Start session</button>
           <button id="manual-session-end" class="signal-activity-filter-button" type="button" disabled>End session</button>
           <button id="manual-session-refresh" class="signal-activity-filter-button" type="button">Refresh activity</button>
           <select id="manual-session-select" aria-label="Activity session" style="min-width:190px"><option value="">Select a session</option></select>
           <span id="manual-session-status" class="metric-note">Loading sessions…</span>
         </div>
-        <div id="manual-session-summary" class="metric-note" style="margin:10px 0">Choose or start a session to inspect raw CAN activity.</div>
-        <div id="manual-activity-list" class="signal-activity-list"></div>
+        <div id="manual-session-summary" class="metric-note" style="margin:10px 0" aria-live="polite">Choose or start a session to inspect raw CAN activity.</div>
+        <div class="activity-tools"><label>Find a CAN message<input id="manual-message-search" type="search" placeholder="Search CAN ID" autocomplete="off"></label><span class="metric-note">Select a message to inspect its bytes and bits.</span></div>
+        <div id="manual-activity-list" class="signal-activity-list" aria-live="polite"></div>
         <details style="margin-top:14px">
           <summary>Registered background-noise exclusions</summary>
           <div id="manual-noise-list" class="metric-note" style="margin-top:10px">Loading exclusions…</div>
@@ -793,6 +892,9 @@ let manualSessionStatus = '';
 let manualActiveSessionID = 0;
 let manualSelectedSessionStatus = '';
 let manualActivityRequestID = 0;
+let manualSelectedMessageKey = '';
+let manualMessageFilter = '';
+let manualDiscoveryFilter = '';
 
 // Keep the three primary sections navigable. The controls are rendered in the
 // page, but must be wired explicitly because this application has no framework.
@@ -808,9 +910,13 @@ document.querySelectorAll('nav [data-view]').forEach(button => {
 
     document.querySelectorAll('nav [data-view]').forEach(item => {
       item.classList.toggle('active', item === button);
+      item.setAttribute('aria-current', item === button ? 'page' : 'false');
     });
   });
 });
+$('manual-message-search').addEventListener('input',event=>{manualMessageFilter=event.target.value.trim().toLowerCase();renderManualActivity();});
+$('manual-discovery-search').addEventListener('input',event=>{manualDiscoveryFilter=event.target.value.trim().toLowerCase();renderManualDiscoveries();});
+
 function setText(id, value) {
   const element = $(id);
   if (element) element.textContent = value;
@@ -833,6 +939,8 @@ async function refresh() {
     setText('captures', s.database_captures.toLocaleString());
     setText('messages', s.database_messages.toLocaleString());
     setText('receiver-status',s.receiver_running?'Running':'Waiting');
+    const headerStatus=$('system-header-status');
+    if(headerStatus){const dot=headerStatus.querySelector('.dot');if(dot)dot.className='dot '+(s.receiver_running?'good':'warn');}
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
     setText('can-detail', s.capture_interface_exists ? s.capture_interface_state : 'Not present');
     setText('clock',new Date(s.server_time).toLocaleTimeString());
@@ -841,6 +949,8 @@ async function refresh() {
   } catch (error) {
     setText('refresh-state', 'Connection lost');
     setText('clock', 'Offline');
+    const headerStatus=$('system-header-status');
+    if(headerStatus){const dot=headerStatus.querySelector('.dot');if(dot)dot.className='dot bad';}
   }
 }
 
@@ -854,39 +964,51 @@ function renderManualDiscoveries() {
   const totalManualDiscoveries=manualDiscoveries.length+manualFieldDiscoveries.length;
   $('manual-discovery-count').textContent=totalManualDiscoveries+' registered';
   setText('manual-overview-discoveries',totalManualDiscoveries.toLocaleString());
-  if(!manualDiscoveries.length&&!manualFieldDiscoveries.length){list.textContent='No messages or fields have been named yet. Open a message in Signal Activity to register one.';return;}
-  for(const item of manualDiscoveries){
-    const row=document.createElement('div');
-    row.style.cssText='display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)';
-    const detail=document.createElement('div');detail.style.minWidth='0';
-    const heading=document.createElement('strong');heading.textContent=item.name+' · '+item.category;
-    const meta=document.createElement('div');meta.className='metric-note';
-    meta.textContent='0x'+Number(item.can_id).toString(16).toUpperCase()+' · '+(item.extended?'extended':'standard')+' · network '+item.network_id+' · session #'+item.source_session_id;
-    detail.append(heading,meta);
-    if(item.description){const description=document.createElement('div');description.className='metric-note';description.textContent=item.description;detail.appendChild(description);}
-    const remove=document.createElement('button');remove.type='button';remove.className='signal-activity-filter-button';remove.textContent='Remove';
-    remove.addEventListener('click',async()=>{
-      try {await manualJSON('/api/discoveries/manual-messages',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id})});await refreshManualDiscoveries();if(manualActivityPayload)renderManualActivity();}
-      catch(error){setText('manual-discovery-count','Could not remove: '+error.message);}
-    });
-    row.append(detail,remove);list.appendChild(row);
-  }
-  for(const item of manualFieldDiscoveries){
-    const row=document.createElement('div');
-    row.style.cssText='display:flex;gap:12px;align-items:flex-start;justify-content:space-between;padding:10px 0;border-bottom:1px solid var(--line)';
-    const detail=document.createElement('div');detail.style.minWidth='0';
-    const field=item.bit_length===8?'Byte '+Math.floor(item.start_bit/8):'Bit '+item.start_bit;
-    const heading=document.createElement('strong');heading.textContent=item.name+' · '+item.category;
-    const meta=document.createElement('div');meta.className='metric-note';
-    meta.textContent='0x'+Number(item.can_id).toString(16).toUpperCase()+' · '+field+' · '+(item.extended?'extended':'standard')+' · network '+item.network_id+' · session #'+item.source_session_id;
-    detail.append(heading,meta);
-    if(item.description){const note=document.createElement('div');note.className='metric-note';note.textContent=item.description;detail.appendChild(note);}
-    const remove=document.createElement('button');remove.type='button';remove.className='signal-activity-filter-button';remove.textContent='Remove';
-    remove.addEventListener('click',async()=>{
-      try{await manualJSON('/api/discoveries/manual-fields',{method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id})});await refreshManualDiscoveries();if(manualActivityPayload)renderManualActivity();}
-      catch(error){setText('manual-discovery-count','Could not remove field: '+error.message);}
-    });
-    row.append(detail,remove);list.appendChild(row);
+  const makeSection=(title,items,isField)=>{
+    const section=document.createElement('section');section.className='discovery-section';
+    const heading=document.createElement('h3');heading.className='discovery-section-title';
+    heading.textContent=title+' · '+items.length;section.appendChild(heading);
+    let shown=0;
+    for(const item of items){
+      const field=isField?(item.bit_length===8?'Byte '+Math.floor(item.start_bit/8):'Bit '+item.start_bit):'CAN message';
+      const canID='0x'+Number(item.can_id).toString(16).toUpperCase();
+      const searchable=[item.name,item.category,item.description,canID,field,item.extended?'extended':'standard',item.network_id].join(' ').toLowerCase();
+      if(manualDiscoveryFilter&&!searchable.includes(manualDiscoveryFilter))continue;
+      shown++;
+      const row=document.createElement('div');row.className='discovery-row';
+      const detail=document.createElement('div');detail.className='discovery-row-detail';
+      const name=document.createElement('strong');name.textContent=item.name+' · '+item.category;
+      const meta=document.createElement('div');meta.className='discovery-row-meta';
+      meta.textContent=canID+' · '+field+' · '+(item.extended?'extended':'standard')+' · network '+item.network_id+' · session #'+item.source_session_id;
+      detail.append(name,meta);
+      if(item.description){const description=document.createElement('div');description.className='discovery-row-description';description.textContent=item.description;detail.appendChild(description);}
+      const remove=document.createElement('button');remove.type='button';remove.className='signal-activity-filter-button';remove.textContent='Remove';remove.setAttribute('aria-label','Remove '+item.name);
+      remove.addEventListener('click',async()=>{
+        remove.disabled=true;
+        try{
+          await manualJSON(isField?'/api/discoveries/manual-fields':'/api/discoveries/manual-messages',{
+            method:'DELETE',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:item.id})
+          });
+          await refreshManualDiscoveries();
+          if(manualActivityPayload)renderManualActivity();
+        }catch(error){setText('manual-discovery-count','Could not remove: '+error.message);remove.disabled=false;}
+      });
+      row.append(detail,remove);section.appendChild(row);
+    }
+    if(!shown){
+      const empty=document.createElement('p');empty.className='metric-note';
+      empty.textContent=manualDiscoveryFilter?'No matching '+title.toLowerCase()+'.':'None registered yet.';
+      section.appendChild(empty);
+    }
+    list.appendChild(section);
+  };
+  makeSection('Message discoveries',manualDiscoveries,false);
+  makeSection('Field discoveries',manualFieldDiscoveries,true);
+  if(!totalManualDiscoveries){
+    const empty=document.createElement('div');empty.className='placeholder';
+    const strong=document.createElement('strong');strong.textContent='No discoveries registered yet';
+    const note=document.createElement('span');note.textContent='Open a message in Signal Activity and name the message or individual fields you have identified.';
+    empty.append(strong,note);list.appendChild(empty);
   }
 }
 async function refreshManualDiscoveries() {
@@ -1003,21 +1125,30 @@ async function refreshManualSessions(selectID=manualSelectedSessionID) {
     : selected?'Viewing '+selected.status+' session #'+selected.id+'.':'No session selected; receiver remains available.');
 }
 function renderManualActivity() {
-  const list=$('manual-activity-list');
-  if(!list)return;
-  list.replaceChildren();
+  const root=$('manual-activity-list');
+  if(!root)return;
+  root.replaceChildren();
   const payload=manualActivityPayload;
   const canAnnotate=!!payload&&(payload.session.status==='completed'||payload.session.status==='interrupted');
-  if(!payload){list.textContent='Select a session and refresh its activity.';setText('manual-session-summary','Choose a session to inspect raw CAN activity.');return;}
+  if(!payload){
+    root.textContent='Select a session and refresh its activity.';
+    setText('manual-session-summary','Choose a session to inspect raw CAN activity.');
+    return;
+  }
   if(!canAnnotate)setText('manual-session-summary','Session is still recording. End this session before registering background noise or discoveries.');
   const activeNoise=new Set(manualNoiseRecords.map(manualNoiseIdentity));
-  const messages=payload.messages||[];
+  const messages=(payload.messages||[]).map(message=>{
+    const visibleBytes=(message.bytes||[]).filter(byte=>{
+      const byteKey=[message.network_id,message.can_id,message.extended?1:0,byte.start_bit,8,'little_endian'].join(':');
+      if(activeNoise.has(byteKey))return false;
+      return (byte.bits||[]).some(bit=>!activeNoise.has([message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':')));
+    });
+    return {...message,visibleBytes};
+  }).filter(message=>message.visibleBytes.length>0);
   let changedBits=0;
   for(const message of messages){
-    for(const byte of message.bytes){
-      const byteKey=[message.network_id,message.can_id,message.extended?1:0,byte.start_bit,8,'little_endian'].join(':');
-      if(activeNoise.has(byteKey))continue;
-      for(const bit of byte.bits){
+    for(const byte of message.visibleBytes){
+      for(const bit of byte.bits||[]){
         const bitKey=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
         if(bit.transitions>0&&!activeNoise.has(bitKey))changedBits++;
       }
@@ -1026,100 +1157,143 @@ function renderManualActivity() {
   setText('manual-session-summary',(payload.frame_count||0).toLocaleString()+' frames · '+
     messages.length.toLocaleString()+' CAN messages · '+changedBits.toLocaleString()+
     ' unexcluded changed bits · '+(payload.measurement_only?'raw measurements only':''));
-  if(!messages.length){list.textContent='No valid CAN data frames were captured in this session.';return;}
-  for(const message of messages){
-    const visibleBytes=message.bytes.filter(byte=>{
-      const byteKey=[message.network_id,message.can_id,message.extended?1:0,byte.start_bit,8,'little_endian'].join(':');
-      if(activeNoise.has(byteKey))return false;
-      return byte.bits.some(bit=>!activeNoise.has([message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':')));
-    });
-    if(!visibleBytes.length)continue;
-    const card=document.createElement('details');card.open=false;
-    card.style.cssText='border:1px solid var(--line);border-radius:10px;padding:10px;margin:8px 0';
-    const summary=document.createElement('summary');
-    summary.style.cssText='cursor:pointer;font-weight:700;padding:5px';
-    summary.textContent=message.can_id_hex+(message.extended?' · extended':' · standard')+
-      ' · '+message.frames+' frames · '+visibleBytes.length+' visible bytes';
-    card.appendChild(summary);
-    const existing=manualDiscoveries.find(item=>manualMessageIdentity(item)===manualMessageIdentity(message));
-    const editor=document.createElement('div');editor.style.cssText='padding:12px 4px;border-top:1px solid var(--line);margin-top:8px';
-    const editorTitle=document.createElement('strong');editorTitle.textContent='Name and categorise this CAN message';
-    const nameInput=document.createElement('input');nameInput.type='text';nameInput.maxLength=120;nameInput.placeholder='Message name';nameInput.value=existing?.name||'';
-    nameInput.style.cssText='display:block;width:100%;margin-top:8px;padding:9px;border:1px solid var(--line);border-radius:8px;background:var(--panel2);color:var(--text);font:inherit';
-    const categoryInput=document.createElement('input');categoryInput.type='text';categoryInput.maxLength=80;categoryInput.placeholder='Category (e.g. Body, Engine, Lighting)';categoryInput.value=existing?.category||'';
-    categoryInput.style.cssText=nameInput.style.cssText;
-    const descriptionInput=document.createElement('textarea');descriptionInput.maxLength=500;descriptionInput.rows=2;descriptionInput.placeholder='Optional notes about this message';descriptionInput.value=existing?.description||'';
-    descriptionInput.style.cssText=nameInput.style.cssText+';resize:vertical';
-    const save=document.createElement('button');save.type='button';save.className='signal-activity-filter-button';save.style.marginTop='8px';save.textContent=existing?'Update discovery':'Save discovery';save.disabled=!canAnnotate;
+  if(!messages.length){
+    const empty=document.createElement('div');empty.className='placeholder';
+    const strong=document.createElement('strong');strong.textContent='No visible CAN activity';
+    const note=document.createElement('span');note.textContent='This session contains no valid data frames, or all observed fields are currently excluded as background noise.';
+    empty.append(strong,note);root.appendChild(empty);return;
+  }
+  const keyFor=message=>manualMessageIdentity(message);
+  if(manualSelectedMessageKey&&!messages.some(message=>keyFor(message)===manualSelectedMessageKey))manualSelectedMessageKey='';
+  const filtered=messages.filter(message=>{
+    if(!manualMessageFilter)return true;
+    return [message.can_id_hex,'0x'+Number(message.can_id).toString(16).toUpperCase(),
+      message.extended?'extended':'standard',message.frames,message.network_id].join(' ').toLowerCase().includes(manualMessageFilter);
+  });
+  const workspace=document.createElement('div');workspace.className='activity-workspace';
+  workspace.dataset.mobileState=manualSelectedMessageKey?'detail':'list';
+  const browser=document.createElement('section');browser.className='message-browser';
+  browser.setAttribute('aria-label','CAN message browser');
+  const browserHead=document.createElement('div');browserHead.className='message-browser-head';
+  const browserTitle=document.createElement('strong');browserTitle.textContent='CAN messages';
+  const browserCount=document.createElement('span');browserCount.className='metric-note';browserCount.textContent=filtered.length+' of '+messages.length;
+  browserHead.append(browserTitle,browserCount);
+  const browserList=document.createElement('div');browserList.className='message-browser-list';
+  if(!filtered.length){
+    const empty=document.createElement('p');empty.className='metric-note';empty.textContent='No messages match this search.';
+    browserList.appendChild(empty);
+  }
+  for(const message of filtered){
+    const key=keyFor(message);
+    const item=document.createElement('button');item.type='button';item.className='message-list-item';
+    item.setAttribute('aria-pressed',key===manualSelectedMessageKey?'true':'false');
+    const top=document.createElement('span');top.className='message-list-top';
+    const id=document.createElement('span');id.className='message-list-id mono';id.textContent=message.can_id_hex;
+    const count=document.createElement('span');count.className='metric-note';count.textContent=message.frames.toLocaleString()+' frames';
+    top.append(id,count);
+    const meta=document.createElement('span');meta.className='message-list-meta';
+    meta.textContent=(message.extended?'Extended':'Standard')+' · '+message.visibleBytes.length+' visible bytes';
+    item.append(top,meta);
+    item.addEventListener('click',()=>{manualSelectedMessageKey=key;renderManualActivity();});
+    browserList.appendChild(item);
+  }
+  browser.append(browserHead,browserList);
+  const inspector=document.createElement('section');inspector.className='message-inspector';
+  inspector.setAttribute('aria-label','Selected CAN message inspector');
+  const selected=messages.find(message=>keyFor(message)===manualSelectedMessageKey);
+  if(!selected){
+    const empty=document.createElement('div');empty.className='placeholder';
+    const strong=document.createElement('strong');strong.textContent='Select a CAN message';
+    const note=document.createElement('span');note.textContent='Choose a message from the list to inspect its byte and bit activity.';
+    empty.append(strong,note);inspector.appendChild(empty);
+  }else{
+    const head=document.createElement('div');head.className='message-inspector-head';
+    const title=document.createElement('div');title.className='message-inspector-title';
+    const canID=document.createElement('div');canID.className='can-id';canID.textContent=selected.can_id_hex;
+    const meta=document.createElement('div');meta.className='metric-note';
+    meta.textContent=(selected.extended?'Extended':'Standard')+' frame · network '+selected.network_id+' · '+selected.frames.toLocaleString()+' frames';
+    title.append(canID,meta);
+    const back=document.createElement('button');back.type='button';back.className='signal-activity-filter-button inspector-back';back.textContent='← Messages';
+    back.addEventListener('click',()=>{manualSelectedMessageKey='';renderManualActivity();});
+    head.append(title,back);inspector.appendChild(head);
+    const body=document.createElement('div');body.className='message-inspector-body';
+    const existing=manualDiscoveries.find(item=>manualMessageIdentity(item)===manualMessageIdentity(selected));
+    const editor=document.createElement('div');editor.className='message-editor';
+    const editorHeading=document.createElement('strong');editorHeading.textContent='Message discovery';
+    const editorFields=document.createElement('div');editorFields.className='message-editor-fields';
+    const nameInput=document.createElement('input');nameInput.type='text';nameInput.maxLength=120;nameInput.placeholder='Message name';nameInput.value=existing?.name||'';nameInput.setAttribute('aria-label','Message name');
+    const nameLabel=document.createElement('label');nameLabel.textContent='Name';nameLabel.appendChild(nameInput);
+    const categoryInput=document.createElement('input');categoryInput.type='text';categoryInput.maxLength=80;categoryInput.placeholder='e.g. Body, Engine, Lighting';categoryInput.value=existing?.category||'';categoryInput.setAttribute('aria-label','Message category');
+    const categoryLabel=document.createElement('label');categoryLabel.textContent='Category';categoryLabel.appendChild(categoryInput);
+    const descriptionInput=document.createElement('textarea');descriptionInput.maxLength=500;descriptionInput.rows=2;descriptionInput.placeholder='Optional notes about this message';descriptionInput.value=existing?.description||'';descriptionInput.setAttribute('aria-label','Message notes');
+    const descriptionLabel=document.createElement('label');descriptionLabel.textContent='Notes';descriptionLabel.appendChild(descriptionInput);
+    const save=document.createElement('button');save.type='button';save.className='signal-activity-filter-button';save.textContent=existing?'Update message discovery':'Save message discovery';save.disabled=!canAnnotate;
     save.addEventListener('click',async()=>{
       save.disabled=true;
-      try {
+      try{
         await manualJSON('/api/discoveries/manual-messages',{method:'POST',headers:{'Content-Type':'application/json'},
-          body:JSON.stringify({session_id:manualSelectedSessionID,network_id:message.network_id,can_id:message.can_id,
-            extended:message.extended,name:nameInput.value,category:categoryInput.value,description:descriptionInput.value})});
+          body:JSON.stringify({session_id:manualSelectedSessionID,network_id:selected.network_id,can_id:selected.can_id,
+            extended:selected.extended,name:nameInput.value,category:categoryInput.value,description:descriptionInput.value})});
         await refreshManualDiscoveries();
         setText('manual-session-status','Saved '+nameInput.value.trim()+' in '+categoryInput.value.trim()+'.');
-        save.textContent='Update discovery';
-      } catch(error){setText('manual-session-status','Could not save discovery: '+error.message);save.disabled=false;}
+        save.textContent='Update message discovery';
+      }catch(error){setText('manual-session-status','Could not save discovery: '+error.message);save.disabled=false;}
     });
-    editor.append(editorTitle,nameInput,categoryInput,descriptionInput,save);card.appendChild(editor);
-    for(const byte of visibleBytes){
-      const byteKey=[message.network_id,message.can_id,message.extended?1:0,byte.start_bit,8,'little_endian'].join(':');
-      const excludedBits=byte.bits.filter(bit=>activeNoise.has([message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':'))).length;
-      const visibleBits=byte.bits.filter(bit=>!activeNoise.has([message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':')));
-      const byteRow=document.createElement('div');
-      byteRow.style.cssText='padding:10px 4px;border-top:1px solid var(--line);margin-top:8px';
-      const byteHead=document.createElement('div');
-      byteHead.style.cssText='display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap';
-      const byteLabel=document.createElement('strong');
-      byteLabel.textContent=excludedBits?'Byte '+byte.index+' · aggregate hidden ('+excludedBits+' excluded bits)':'Byte '+byte.index+' · '+byte.samples+' samples · '+byte.changes+' changes · '+byte.unique_values+' distinct values';
-      byteHead.appendChild(byteLabel);
-      if(!excludedBits && byte.changes>0){
-        addFieldDiscoveryEditor(byteRow,message,byte.start_bit,8);
+    editorFields.append(nameLabel,categoryLabel,descriptionLabel);
+    editor.append(editorHeading,editorFields,save);body.appendChild(editor);
+    for(const byte of selected.visibleBytes){
+      const byteKey=[selected.network_id,selected.can_id,selected.extended?1:0,byte.start_bit,8,'little_endian'].join(':');
+      const visibleBits=(byte.bits||[]).filter(bit=>!activeNoise.has([selected.network_id,selected.can_id,selected.extended?1:0,bit.start_bit,1,'little_endian'].join(':')));
+      const excludedBits=(byte.bits||[]).length-visibleBits.length;
+      const card=document.createElement('section');card.className='byte-card';
+      const byteHead=document.createElement('div');byteHead.className='byte-head';
+      const stats=document.createElement('div');
+      const byteTitle=document.createElement('strong');
+      byteTitle.textContent='Byte '+byte.index;
+      const byteStats=document.createElement('div');byteStats.className='byte-stats';
+      byteStats.textContent=byte.samples+' samples · '+byte.changes+' changes · '+byte.unique_values+' distinct values'+(excludedBits?' · '+excludedBits+' excluded bits':'');
+      stats.append(byteTitle,byteStats);
+      byteHead.appendChild(stats);
+      if(!excludedBits&&byte.changes>0){
+        const byteActions=document.createElement('div');byteActions.className='inspector-actions';
+        addFieldDiscoveryEditor(byteActions,selected,byte.start_bit,8);
         const markByte=document.createElement('button');markByte.type='button';markByte.className='signal-activity-filter-button';
-        markByte.textContent=activeNoise.has(byteKey)?'Already background':'Mark active byte as background';
-        markByte.disabled=!canAnnotate||activeNoise.has(byteKey);
-        markByte.addEventListener('click',()=>markManualNoise(message,byte.start_bit,8,markByte));
-        byteHead.appendChild(markByte);
-      } else {
-        const inactive=document.createElement('span');inactive.className='metric-note';inactive.textContent='No byte activity';byteHead.appendChild(inactive);
+        markByte.textContent='Mark byte as background';markByte.disabled=!canAnnotate||activeNoise.has(byteKey);
+        markByte.addEventListener('click',()=>markManualNoise(selected,byte.start_bit,8,markByte));
+        byteActions.appendChild(markByte);byteHead.appendChild(byteActions);
       }
-      byteRow.appendChild(byteHead);
-      const bitGrid=document.createElement('div');
-      bitGrid.style.cssText='display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;margin-top:8px';
+      card.appendChild(byteHead);
+      const bitGrid=document.createElement('div');bitGrid.className='bit-grid';
       for(const bit of visibleBits){
-        const bitKey=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
-        const bitCell=document.createElement('div');
-        bitCell.style.cssText='border:1px solid var(--line);border-radius:7px;padding:6px;min-width:0';
-        const bitLabel=document.createElement('div');bitLabel.style.fontWeight='600';
-        bitLabel.textContent='Bit '+bit.start_bit;
-        const bitStats=document.createElement('div');bitStats.className='metric-note';
+        const bitKey=[selected.network_id,selected.can_id,selected.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
+        const cell=document.createElement('div');cell.className='bit-cell '+(bit.transitions>0?'is-active':'is-quiet');
+        const bitLabel=document.createElement('strong');bitLabel.textContent='Bit '+bit.start_bit;
+        const bitStats=document.createElement('div');bitStats.className='bit-stats';
         bitStats.textContent='0: '+bit.zero_count+' · 1: '+bit.one_count+' · changes: '+bit.transitions;
-        bitCell.append(bitLabel,bitStats);
+        cell.append(bitLabel,bitStats);
         if(bit.transitions>0){
-          addFieldDiscoveryEditor(bitCell,message,bit.start_bit,1);
+          addFieldDiscoveryEditor(cell,selected,bit.start_bit,1);
           const markBit=document.createElement('button');markBit.type='button';markBit.className='signal-activity-filter-button';
-          markBit.style.cssText='margin-top:5px;width:100%;font-size:11px;padding:5px';
-          markBit.textContent=activeNoise.has(bitKey)?'Background':'Mark active bit';
-          markBit.disabled=!canAnnotate||activeNoise.has(bitKey);
-          markBit.addEventListener('click',()=>markManualNoise(message,bit.start_bit,1,markBit));
-          bitCell.appendChild(markBit);
-        } else {
-          const quiet=document.createElement('div');quiet.className='metric-note';quiet.textContent='No bit activity';bitCell.appendChild(quiet);
+          markBit.textContent='Mark background';markBit.disabled=!canAnnotate||activeNoise.has(bitKey);
+          markBit.addEventListener('click',()=>markManualNoise(selected,bit.start_bit,1,markBit));
+          cell.appendChild(markBit);
+        }else{
+          const quiet=document.createElement('div');quiet.className='bit-stats';quiet.textContent='No observed transitions';cell.appendChild(quiet);
         }
-        bitGrid.appendChild(bitCell);
+        bitGrid.appendChild(cell);
       }
-      byteRow.appendChild(bitGrid);card.appendChild(byteRow);
+      card.appendChild(bitGrid);body.appendChild(card);
     }
-    list.appendChild(card);
+    inspector.appendChild(body);
   }
-  if(!list.children.length)list.textContent='All observed bytes and bits in this session are currently excluded as background noise.';
+  workspace.append(browser,inspector);
+  root.appendChild(workspace);
 }
 async function loadManualActivity() {
   const sessionID=manualSelectedSessionID;
   const requestID=++manualActivityRequestID;
   if(!sessionID){
-    manualActivityBusy=false;manualActivityPayload=null;manualSelectedSessionStatus='';
+    manualActivityBusy=false;manualActivityPayload=null;manualSelectedSessionStatus='';manualSelectedMessageKey='';
     renderManualActivity();
     setText('manual-session-summary','Choose a session to inspect raw CAN activity.');
     setText('manual-session-status','No session selected.');
@@ -1215,7 +1389,7 @@ $('manual-session-end').addEventListener('click',async()=>{
 $('manual-session-refresh').addEventListener('click',loadManualActivity);
 $('manual-session-select').addEventListener('change',event=>{
   manualSelectedSessionID=Number(event.target.value||0);
-  manualSelectedSessionStatus='';manualActivityPayload=null;
+  manualSelectedSessionStatus='';manualActivityPayload=null;manualSelectedMessageKey='';
   loadManualActivity();
 });
 
