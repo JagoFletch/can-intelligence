@@ -1115,8 +1115,20 @@ function renderManualActivity() {
   if(!payload){list.textContent='Select a session and refresh its activity.';return;}
   const activeNoise=new Set(manualNoiseRecords.map(manualNoiseIdentity));
   const messages=payload.messages||[];
+  let changedBits=0;
+  for(const message of messages){
+    for(const byte of message.bytes){
+      const byteKey=[message.network_id,message.can_id,message.extended?1:0,byte.start_bit,8,'little_endian'].join(':');
+      if(activeNoise.has(byteKey))continue;
+      for(const bit of byte.bits){
+        const bitKey=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
+        if(bit.transitions>0&&!activeNoise.has(bitKey))changedBits++;
+      }
+    }
+  }
   setText('manual-session-summary',(payload.frame_count||0).toLocaleString()+' frames · '+
-    messages.length.toLocaleString()+' CAN messages · '+(payload.measurement_only?'raw measurements only':''));
+    messages.length.toLocaleString()+' CAN messages · '+changedBits.toLocaleString()+
+    ' unexcluded changed bits · '+(payload.measurement_only?'raw measurements only':''));
   if(!messages.length){list.textContent='No valid CAN data frames were captured in this session.';return;}
   for(const message of messages){
     const visibleBytes=message.bytes.filter(byte=>{
