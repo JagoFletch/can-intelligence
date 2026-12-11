@@ -117,7 +117,7 @@ func (a *App) handleManualBackgroundNoise(w http.ResponseWriter, r *http.Request
 
 		samples := 0
 		changes := 0
-		var firstValue, lastValue int
+		var lastValue int
 		for rows.Next() {
 			var data []byte
 			if err := rows.Scan(&data); err != nil {
@@ -134,7 +134,7 @@ func (a *App) handleManualBackgroundNoise(w http.ResponseWriter, r *http.Request
 				value = (value >> uint(request.StartBit%8)) & 1
 			}
 			if samples == 0 {
-				firstValue = value
+				lastValue = value
 			} else if value != lastValue {
 				changes++
 			}
