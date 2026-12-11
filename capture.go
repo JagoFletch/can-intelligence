@@ -474,6 +474,9 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			catalogueTx, catalogueErr := m.db.Begin()
 			if catalogueErr == nil {
 				for _, frame := range batch {
+					if frame.error {
+						continue
+					}
 					if catalogueErr = updateMessageDiscovery(catalogueTx, session.networkID, frame); catalogueErr != nil {
 						break
 					}
