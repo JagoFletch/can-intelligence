@@ -67,6 +67,98 @@ LEFT JOIN networks n ON n.id = c.network_id
 ORDER BY c.id;
 "
 
+export_csv "activity-sessions.csv" "
+SELECT id, network_id, interface, capture_id_started, started_at,
+       ended_at, start_frame_id, end_frame_id, status
+FROM activity_sessions
+ORDER BY id;
+"
+
+export_csv "activity-background-noise.csv" "
+SELECT id, network_id, printf('0x%X', can_id) AS can_id, is_extended,
+       start_bit, bit_length, byte_order, marked_at, source_session_id
+FROM activity_background_noise
+ORDER BY id;
+"
+
+export_csv "manual-message-discoveries.csv" "
+SELECT id, network_id, printf('0x%X', can_id) AS can_id, is_extended,
+       name, category, description, source_session_id, created_at, updated_at
+FROM manual_message_discoveries
+ORDER BY id;
+"
+
+export_csv "manual-field-discoveries.csv" "
+SELECT id, network_id, printf('0x%X', can_id) AS can_id, is_extended,
+       start_bit, bit_length, byte_order, name, category, description,
+       source_session_id, created_at, updated_at
+FROM manual_field_discoveries
+ORDER BY id;
+"
+
+export_csv "training-sessions.csv" "
+SELECT id, protocol, status, started_at, ended_at, capture_id,
+       network_id, interface, bitrate, error
+FROM training_sessions
+ORDER BY id;
+"
+
+export_csv "training-phases.csv" "
+SELECT id, training_session_id, sequence, phase_key, label, instruction,
+       started_at, confirmed_at, ended_at, start_frame_id, end_frame_id
+FROM training_phases
+ORDER BY training_session_id, sequence;
+"
+
+export_csv "vehicle-baselines.csv" "
+SELECT id, training_session_id, capture_id, network_id, interface, bitrate,
+       started_at, completed_at, frame_count, distinct_can_ids
+FROM vehicle_baselines
+ORDER BY id;
+"
+
+export_csv "bitrate-sweeps.csv" "
+SELECT id, status, started_at, completed_at, error
+FROM bitrate_sweeps
+ORDER BY id;
+"
+
+export_csv "bitrate-sweep-results.csv" "
+SELECT id, sweep_id, bitrate, started_at, duration_ms, frames_received,
+       interface_details, statistics, error
+FROM bitrate_sweep_results
+ORDER BY sweep_id, bitrate;
+"
+
+export_csv "signal-context-observations.csv" "
+SELECT id, run_id, candidate_id, message_id, context_type, source_phase_id,
+       training_session_id, phase_key, reference_state, sample_count,
+       unique_values, minimum_value, maximum_value, change_rate,
+       value_counts_json, created_at, transition_count, first_value,
+       last_value, leading_run_fraction, trailing_run_fraction,
+       transition_interval_count, mean_transition_interval_seconds,
+       stddev_transition_interval_seconds, transition_interval_cv,
+       minimum_transition_interval_seconds, maximum_transition_interval_seconds,
+       timing_valid, transition_events_json, transition_events_truncated
+FROM signal_context_observations
+ORDER BY id;
+"
+
+export_csv "legacy-signal-activity-hidden.csv" "
+SELECT id, network_id, printf('0x%X', can_id) AS can_id, is_extended,
+       start_bit, bit_length, byte_order, hidden_at
+FROM signal_activity_hidden
+ORDER BY id;
+"
+
+export_csv "legacy-signal-activity-background-noise.csv" "
+SELECT id, network_id, printf('0x%X', can_id) AS can_id, is_extended,
+       start_bit, bit_length, byte_order, marked_at, source_run_id,
+       source_start_frame_id, source_end_frame_id
+FROM signal_activity_background_noise
+ORDER BY id;
+"
+
 export_csv "messages.csv" "
 SELECT m.id, m.network_id, COALESCE(n.name, '') AS network_name,
        COALESCE(n.network_type, '') AS network_type,
@@ -174,6 +266,12 @@ NETWORK_COUNT="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM networks;")"
 CAPTURE_COUNT="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM captures;")"
 MESSAGE_COUNT="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM can_messages;")"
 CANDIDATE_COUNT="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM signal_candidates;")"
+ACTIVITY_SESSION_COUNT="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM activity_sessions;")"
+BACKGROUND_NOISE_COUNT="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM activity_background_noise;")"
+MANUAL_MESSAGE_COUNT="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM manual_message_discoveries;")"
+MANUAL_FIELD_COUNT="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM manual_field_discoveries;")"
+TRAINING_SESSION_COUNT="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM training_sessions;")"
+BASELINE_COUNT="$(sqlite3 -readonly "$DB" "SELECT COUNT(*) FROM vehicle_baselines;")"
 LATEST_ANALYSIS="$(sqlite3 -readonly "$DB" "SELECT COALESCE(status, 'none') FROM signal_analysis_runs ORDER BY id DESC LIMIT 1;")"
 
 cat > "$STAGE/README.txt" <<EOF
@@ -189,6 +287,12 @@ Networks: $NETWORK_COUNT
 Capture sessions: $CAPTURE_COUNT
 Discovered messages: $MESSAGE_COUNT
 Signal candidates across all analysis runs: $CANDIDATE_COUNT
+Manual activity sessions: $ACTIVITY_SESSION_COUNT
+Manual background-noise exclusions: $BACKGROUND_NOISE_COUNT
+Manual message discoveries: $MANUAL_MESSAGE_COUNT
+Manual field discoveries: $MANUAL_FIELD_COUNT
+Historical training sessions: $TRAINING_SESSION_COUNT
+Historical vehicle baselines: $BASELINE_COUNT
 Latest signal-analysis status: ${LATEST_ANALYSIS:-none}
 
 Contents
@@ -201,11 +305,23 @@ frames-*.csv.gz
 
 networks.csv
 captures.csv
+activity-sessions.csv
+activity-background-noise.csv
+manual-message-discoveries.csv
+manual-field-discoveries.csv
 messages.csv
 message-dlc-stats.csv
 signals.csv
 observations.csv
 interpretations.csv
+training-sessions.csv
+training-phases.csv
+vehicle-baselines.csv
+bitrate-sweeps.csv
+bitrate-sweep-results.csv
+signal-context-observations.csv
+legacy-signal-activity-hidden.csv
+legacy-signal-activity-background-noise.csv
 signal-analysis-runs.csv
 signal-analysis-message-state.csv
 signal-candidates.csv
