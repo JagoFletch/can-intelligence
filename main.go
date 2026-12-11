@@ -85,9 +85,6 @@ func main() {
 	if err := recoverInterruptedActivitySessions(db); err != nil {
 		log.Fatalf("Cannot recover interrupted activity sessions: %v", err)
 	}
-	if err := recoverInterruptedTrainingSessions(db); err != nil {
-		log.Fatalf("Cannot recover interrupted guided training sessions: %v", err)
-	}
 
 	readerURL := url.URL{Scheme: "file", Path: dbPath}
 	readerDSN := readerURL.String() + "?mode=ro&_busy_timeout=5000&_query_only=1"
@@ -103,8 +100,7 @@ func main() {
 
 	captureManager := NewCaptureManager(db)
 	analysisManager := NewSignalAnalysisManager(db, readerDB)
-	trainingManager := NewTrainingManager(db, captureManager)
-	app := &App{db: db, capture: captureManager, analysis: analysisManager, training: trainingManager}
+	app := &App{db: db, capture: captureManager, analysis: analysisManager}
 
 	receiverContext, receiverCancel := context.WithCancel(context.Background())
 	receiverDone := make(chan struct{})
@@ -141,12 +137,6 @@ func main() {
 	mux.HandleFunc("/api/signal-activity/hidden", app.handleSignalActivityHidden)
 	mux.HandleFunc("/api/signal-activity/background-noise", app.handleSignalActivityBackgroundNoise)
 	mux.HandleFunc("/api/analysis/baseline", app.handleBaselineAnalysis)
-	mux.HandleFunc("/api/training/protocol", app.handleTrainingProtocol)
-	mux.HandleFunc("/api/training/status", app.handleTrainingStatus)
-	mux.HandleFunc("/api/training/start", app.handleTrainingStart)
-	mux.HandleFunc("/api/training/advance", app.handleTrainingAdvance)
-	mux.HandleFunc("/api/training/finish", app.handleTrainingFinish)
-	mux.HandleFunc("/api/training/baseline/recover", app.handleTrainingBaselineRecovery)
 
 	server := &http.Server{
 		Addr:              listenAddress,
