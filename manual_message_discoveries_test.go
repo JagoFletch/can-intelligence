@@ -23,7 +23,7 @@ func completedManualDiscoverySession(t *testing.T) *App {
 	if err != nil {
 		t.Fatalf("insert discovery evidence: %v", err)
 	}
-	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", nil)
+	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end",bytes.NewBufferString(`{"session_id":1}`))
 	endResult := httptest.NewRecorder()
 	app.handleActivitySessionEnd(endResult, end)
 	if endResult.Code != http.StatusOK {
