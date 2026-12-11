@@ -25,20 +25,20 @@ requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
 requireText(main, "Session #'+createdSessionID+' started, but the session list could not be refreshed", 'start success separated from follow-up refresh failure');
 
-const htmlIDs=new Set([...main.matchAll(/\\bid="([^"]+)"/g)].map(match=>match[1]));
+const htmlIDs=new Set([...main.matchAll(/\bid="([^"]+)"/g)].map(match=>match[1]));
 const domReferences=[
-  ...[...main.matchAll(/\\$\\('([^']+)'/g)].map(match=>match[1]),
-  ...[...main.matchAll(/setText\\('([^']+)'/g)].map(match=>match[1])
+  ...[...main.matchAll(/\$\('([^']+)'/g)].map(match=>match[1]),
+  ...[...main.matchAll(/setText\('([^']+)'/g)].map(match=>match[1])
 ];
 for(const id of domReferences)assert.ok(htmlIDs.has(id), 'JavaScript references missing HTML id: '+id);
 
 const viewTargets=[...main.matchAll(/data-view="([^"]+)"/g)].map(match=>match[1]);
 for(const view of viewTargets)assert.ok(htmlIDs.has(view), 'Navigation target has no section: '+view);
 
-const registeredRoutes=new Set([...main.matchAll(/mux\\.HandleFunc\\("([^"]+)"/g)].map(match=>match[1]));
+const registeredRoutes=new Set([...main.matchAll(/mux\.HandleFunc\("([^"]+)"/g)].map(match=>match[1]));
 const requestedRoutes=[
-  ...[...main.matchAll(/fetch\\('([^']+)'/g)].map(match=>match[1]),
-  ...[...main.matchAll(/manualJSON\\('([^']+)'/g)].map(match=>match[1])
+  ...[...main.matchAll(/fetch\('([^']+)'/g)].map(match=>match[1]),
+  ...[...main.matchAll(/manualJSON\('([^']+)'/g)].map(match=>match[1])
 ].map(route=>route.split('?')[0]);
 for(const route of requestedRoutes)assert.ok(registeredRoutes.has(route), 'Frontend calls unregistered API route: '+route);
 
