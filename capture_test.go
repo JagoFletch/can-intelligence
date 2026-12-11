@@ -324,6 +324,63 @@ func TestCaptureStopsWhenDatabaseCannotSaveFrames(t *testing.T) {
 	}
 }
 
+func TestCaptureRetainsRawFramesWhenMessageCatalogueUpdateFails(t *testing.T) {
+	app := newActivitySessionTestApp(t)
+	db := app.db
+	if _, err := db.Exec(`
+		CREATE TRIGGER reject_message_catalogue
+		BEFORE INSERT ON can_messages
+		BEGIN
+			SELECT RAISE(ABORT, 'simulated catalogue failure');
+		END
+	`); err != nil {
+		t.Fatalf("create catalogue failure trigger: %v", err)
+	}
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", "printf '%s\\n' '(1730000000.123456) vcan0 123#01'")
+	stdout, err := cmd.StdoutPipe()
+	if err != nil {
+		t.Fatalf("open frame source output: %v", err)
+	}
+	if err := cmd.Start(); err != nil {
+		t.Fatalf("start frame source: %v", err)
+	}
+
+	manager := app.capture
+	session := &captureSession{
+		id: 1, networkID: 1, interfaceName: "vcan0",
+		ctx: ctx, cancel: cancel, done: make(chan struct{}),
+	}
+	manager.mu.Lock()
+	manager.session = session
+	manager.status = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
+	manager.mu.Unlock()
+
+	go manager.runCapture(session, cmd, stdout)
+	select {
+	case <-session.done:
+	case <-time.After(5 * time.Second):
+		t.Fatal("capture did not finish the simulated frame source")
+	}
+
+	status := manager.getStatus()
+	if status.FramesSaved != 1 {
+		t.Fatalf("saved raw frames = %d, want 1", status.FramesSaved)
+	}
+	var rawCount, catalogueCount int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM can_frames WHERE id > 1`).Scan(&rawCount); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.QueryRow(`SELECT COUNT(*) FROM can_messages`).Scan(&catalogueCount); err != nil {
+		t.Fatal(err)
+	}
+	if rawCount != 1 || catalogueCount != 0 {
+		t.Fatalf("catalogue failure affected raw evidence: raw frames=%d catalogue messages=%d", rawCount, catalogueCount)
+	}
+}
+
 func TestCaptureDoesNotOwnInterfaceShutdown(t *testing.T) {
 	for _, interfaceName := range []string{"can0", "vcan0"} {
 		if captureNeedsInterfaceShutdown(&captureSession{interfaceName: interfaceName}, false) {
