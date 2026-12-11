@@ -7,6 +7,13 @@ import (
 	"time"
 )
 
+func backgroundNoiseBoolInt(value bool) int {
+	if value {
+		return 1
+	}
+	return 0
+}
+
 type manualBackgroundNoise struct {
 	ID         int64  `json:"id"`
 	NetworkID  int64  `json:"network_id"`
