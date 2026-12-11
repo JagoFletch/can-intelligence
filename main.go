@@ -146,7 +146,6 @@ func main() {
 	mux.HandleFunc("/api/discoveries/candidates", app.handleSignalCandidates)
 	mux.HandleFunc("/api/analysis/signal-context", app.handleSignalContext)
 	mux.HandleFunc("/api/validation/live", app.handleValidationLive)
-	mux.HandleFunc("/api/signal-activity/live", app.handleSignalActivityLive)
 	mux.HandleFunc("/api/validation/lock", app.handleValidationLock)
 	mux.HandleFunc("/api/validation/unlock", app.handleValidationUnlock)
 	mux.HandleFunc("/api/signal-activity/hidden", app.handleSignalActivityHidden)
@@ -1441,18 +1440,6 @@ input,select,textarea { accent-color:var(--accent); }
 
   <section id="signal-activity" hidden>
     <div class="signal-activity-heading"><div><div class="eyebrow">LIVE DISCOVERY</div><h2>Signal activity</h2></div><span class="signal-activity-live-state" id="activity-monitor-state">Waiting</span></div>
-    <div class="panel" style="margin:12px 0">
-      <div class="panel-head"><strong>Live CAN traffic</strong><span class="metric-note" id="signal-activity-traffic-status">Connecting…</span></div>
-      <div class="panel-body">
-        <div class="grid">
-          <div class="card"><div class="metric-label">Frames received since opening</div><div class="metric-value" id="signal-activity-traffic-frames">0</div></div>
-          <div class="card"><div class="metric-label">Active CAN messages</div><div class="metric-value" id="signal-activity-traffic-ids">0</div></div>
-          <div class="card"><div class="metric-label">Last frame</div><div class="metric-value" id="signal-activity-traffic-last" style="font-size:15px">—</div></div>
-        </div>
-        <p class="metric-note">This receiver-level view updates independently of signal analysis. It confirms incoming CAN traffic even before individual signal fields have been identified.</p>
-        <div id="signal-activity-traffic-list" class="signal-activity-list"><div class="placeholder">Waiting for new CAN frames…</div></div>
-      </div>
-    </div>
     <div class="signal-activity-toolbar">
       <input id="signal-activity-filter" type="search" placeholder="Filter by CAN ID, field or interpretation…" autocomplete="off">
       <button id="signal-activity-test-window" class="signal-activity-filter-button" type="button" aria-pressed="false">Start test window</button>
@@ -1743,13 +1730,9 @@ let hiddenSignalRequestRunning = false;
 let hideInactiveCandidates = false;
 let validationActivityWindowStarted = false;
 let validationActivityWindowActive = false;
-let validationActivityWindowStartedAt = 0;
+let validationActivityWindowStartFrameID = 0;
 let validationAttributions = new Map();
 let validationPollInFlight = false;
-let signalActivityCursor = 0;
-let signalActivityTrafficFrames = 0;
-let signalActivityTraffic = new Map();
-let signalActivityTrafficPollInFlight = false;
 let validationInitialised = false;
 
 
@@ -3215,8 +3198,7 @@ document.querySelectorAll('nav button').forEach(button => {
     if (button.dataset.view === "signal-activity") {
       refreshSignalContext().then(()=>renderSignalActivityList());
       refreshLiveValidation(true);
-      refreshSignalActivityLive(true);
-    }
+      }
     if (button.dataset.view === "training") {
       refreshTraining();
     }
@@ -3327,7 +3309,7 @@ async function refreshLiveValidation(reset = false) {
       hideInactiveCandidates = false;
       validationActivityWindowStarted = false;
       validationActivityWindowActive = false;
-      validationActivityWindowStartedAt = 0;
+      validationActivityWindowStartFrameID = 0;
       $('signal-activity-hide-inactive')?.setAttribute('aria-pressed','false');
       $('signal-activity-hide-inactive')?.classList.remove('active');
       validationInitialised = false;
@@ -3345,7 +3327,7 @@ async function refreshLiveValidation(reset = false) {
         hideInactiveCandidates = false;
         validationActivityWindowStarted = false;
         validationActivityWindowActive = false;
-        validationActivityWindowStartedAt = 0;
+        validationActivityWindowStartFrameID = 0;
       }
       validationCandidates = data.candidates;
       const select = $('validation-candidate-select');
@@ -3370,8 +3352,7 @@ async function refreshLiveValidation(reset = false) {
       const previous=validationValues.get(id);
       if (validationActivityWindowActive && previous &&
           Number(previous.value)!==Number(update.value) &&
-          Number.isFinite(Date.parse(update.timestamp)) &&
-          Date.parse(update.timestamp)>=validationActivityWindowStartedAt) {
+          Number(update.frame_id)>validationActivityWindowStartFrameID) {
         validationActivity.set(id,{frame_id:Number(update.frame_id),timestamp:update.timestamp});
       }
       validationValues.set(id,{...update,receivedAt:performance.now()});
@@ -3432,78 +3413,6 @@ async function unlockValidationCandidate() {
     setText('validation-confirmation-message','Confirmation unlocked. The previous decision remains in the interpretation history.');
     loadValidationCandidateSettings(candidate);
   } catch(error) { setText('validation-confirmation-message','Could not unlock interpretation: '+error.message); }
-}
-
-async function refreshSignalActivityLive(reset = false) {
-  if (signalActivityTrafficPollInFlight) return;
-  signalActivityTrafficPollInFlight = true;
-  try {
-    if (reset) {
-      signalActivityCursor = 0;
-      signalActivityTrafficFrames = 0;
-      signalActivityTraffic.clear();
-      renderSignalActivityTraffic();
-    }
-    const response = await fetch('/api/signal-activity/live?after_id=' + signalActivityCursor, {cache:'no-store'});
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Live CAN traffic endpoint failed');
-    signalActivityCursor = Number(data.next_frame_id || signalActivityCursor);
-    for (const update of (data.updates || [])) {
-      const key = Number(update.network_id || 0) + ':' + update.can_id + ':' + update.format;
-      const previous = signalActivityTraffic.get(key) || {
-        network_id: Number(update.network_id || 0), can_id: update.can_id,
-        format: update.format, frames: 0, last_frame: ''
-      };
-      previous.frames += Number(update.frames || 0);
-      previous.last_frame = update.last_frame || previous.last_frame;
-      signalActivityTraffic.set(key, previous);
-      signalActivityTrafficFrames += Number(update.frames || 0);
-    }
-    renderSignalActivityTraffic();
-    if (data.limited) setText('signal-activity-traffic-status', 'Receiving · processing a busy stream');
-    else if ((data.updates || []).length) setText('signal-activity-traffic-status', 'Receiving live CAN traffic');
-    else if (data.note) setText('signal-activity-traffic-status', data.note);
-    else setText('signal-activity-traffic-status', 'Connected · waiting for new frames');
-  } catch (error) {
-    setText('signal-activity-traffic-status', 'Traffic monitor unavailable: ' + error.message);
-  } finally {
-    signalActivityTrafficPollInFlight = false;
-  }
-}
-
-function renderSignalActivityTraffic() {
-  setText('signal-activity-traffic-frames', signalActivityTrafficFrames.toLocaleString());
-  setText('signal-activity-traffic-ids', signalActivityTraffic.size.toLocaleString());
-  const items = [...signalActivityTraffic.values()].sort((a,b) =>
-    String(b.last_frame).localeCompare(String(a.last_frame))
-  ).slice(0, 30);
-  setText('signal-activity-traffic-last', items.length
-    ? new Date(items[0].last_frame).toLocaleTimeString() : '—');
-  const list = $('signal-activity-traffic-list');
-  if (!list) return;
-  list.replaceChildren();
-  if (!items.length) {
-    const empty = document.createElement('div');
-    empty.className = 'placeholder';
-    empty.textContent = 'Waiting for new CAN frames. This view only counts frames received after Signal Activity was opened.';
-    list.appendChild(empty);
-    return;
-  }
-  for (const item of items) {
-    const row = document.createElement('div');
-    row.className = 'signal-activity-row recent';
-    const name = document.createElement('span');
-    name.className = 'signal-activity-row-name';
-    name.textContent = item.can_id + ' · ' + item.format;
-    const value = document.createElement('span');
-    value.className = 'signal-activity-value';
-    value.textContent = item.frames.toLocaleString() + ' frames';
-    const time = document.createElement('span');
-    time.className = 'metric-note';
-    time.textContent = new Date(item.last_frame).toLocaleTimeString();
-    row.append(name, value, time);
-    list.appendChild(row);
-  }
 }
 
 function openSignalValidation(candidate) {
@@ -3652,17 +3561,27 @@ $('validation-popover')?.querySelector('.validation-popover-scrim')?.addEventLis
 document.addEventListener('keydown',event=>{if(event.key==='Escape'&&!$('validation-popover')?.hidden)closeSignalValidation();});
 
 $('signal-activity-hide-background').addEventListener('change',renderSignalActivityList);
-$('signal-activity-test-window').addEventListener('click',()=>{
+$('signal-activity-test-window').addEventListener('click',async()=>{
   if(validationActivityWindowActive){
     validationActivityWindowActive=false;
-  } else {
-    validationActivity.clear();
-    hideInactiveCandidates=false;
-    showHiddenSignals=false;
-    validationActivityWindowStarted=true;
-    validationActivityWindowActive=true;
-    validationActivityWindowStartedAt=Date.now();
+    renderSignalActivityList();
+    return;
   }
+  let boundary=validationCursor;
+  try {
+    const response=await fetch('/api/validation/live?boundary=1',{cache:'no-store'});
+    const data=await response.json();
+    if(!response.ok) throw new Error(data.error||'Could not establish test-window boundary');
+    boundary=Number(data.window_start_frame_id||boundary);
+  } catch(error) {
+    setText('validation-live-status','Using the latest received frame as the test boundary.');
+  }
+  validationActivity.clear();
+  hideInactiveCandidates=false;
+  showHiddenSignals=false;
+  validationActivityWindowStarted=true;
+  validationActivityWindowActive=true;
+  validationActivityWindowStartFrameID=boundary;
   renderSignalActivityList();
 });
 $('signal-activity-hide-inactive').addEventListener('click',()=>{
@@ -3696,7 +3615,6 @@ refreshHiddenSignalIdentities();
 setInterval(() => {
   refreshLiveValidation(false);
   if (!$('signal-activity').hidden) {
-    refreshSignalActivityLive(false);
     renderSignalActivityList();
   }
   if (!$('validation-popover')?.hidden) renderValidationIndicator();
