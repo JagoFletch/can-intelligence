@@ -21,6 +21,6 @@
 *.sqlite3
 
 # CAN telemetry exports contain vehicle-specific data
-/.can-export.*/
+.can-export.*/
 transit-can-export-*/
 *.csv.gz
