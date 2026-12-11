@@ -67,6 +67,31 @@ func TestParseCandumpLineTimestampPrecision(t *testing.T) {
 	}
 }
 
+func TestParseCandumpLineRecognisesCANErrorFrames(t *testing.T) {
+	frame, err := parseCandumpLine("(1730000000.123456) can0 20000004#01020304", "can0")
+	if err != nil {
+		t.Fatalf("parse CAN error frame: %v", err)
+	}
+	if !frame.error {
+		t.Fatal("CAN_ERR_FLAG was not preserved")
+	}
+	if frame.extended {
+		t.Fatal("CAN error frame must not be classified as an extended data message")
+	}
+	if frame.canID != 4 {
+		t.Fatalf("error class identifier = 0x%X, want 0x4", frame.canID)
+	}
+	if len(frame.data) != 4 {
+		t.Fatalf("error frame data length = %d, want 4", len(frame.data))
+	}
+}
+
+func TestParseCandumpLineRejectsOutOfRangeStandardIdentifier(t *testing.T) {
+	if _, err := parseCandumpLine("(1730000000.123456) can0 800#0102", "can0"); err == nil {
+		t.Fatal("standard CAN identifier above 0x7FF should be rejected")
+	}
+}
+
 func TestParseCandumpLineRejectsInvalidTimestamp(t *testing.T) {
 	line := "(1730000000.1234567890) vcan0 123#11223344"
 	if _, err := parseCandumpLine(line, "vcan0"); err == nil {
