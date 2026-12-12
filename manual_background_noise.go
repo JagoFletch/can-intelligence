@@ -264,9 +264,23 @@ func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Req
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot verify activity session: " + err.Error()})
 		return
 	}
-	if status != "completed" && status != "interrupted" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "End the activity session before excluding background noise"})
+	if status != "active" && status != "completed" && status != "interrupted" {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "The selected activity session cannot accept background-noise exclusions"})
 		return
+	}
+	if status == "active" {
+		// Freeze the active session at the latest frame visible in this transaction.
+		// This lets the user exclude everything captured up to the button press
+		// without ending the live session or touching the receiver.
+		if err := tx.QueryRow(`
+			SELECT COALESCE(MAX(f.id), 0)
+			FROM can_frames f
+			JOIN captures c ON c.id = f.capture_id
+			WHERE c.network_id = ?
+		`, networkID).Scan(&endFrameID); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot establish current session frame boundary: " + err.Error()})
+			return
+		}
 	}
 
 	type messageKey struct {
