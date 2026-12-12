@@ -80,6 +80,13 @@ FROM activity_sessions
 ORDER BY id;
 "
 
+export_csv "activity-baseline-bits.csv" "
+SELECT session_id, printf('0x%X', can_id) AS can_id, is_extended,
+       start_bit, baseline_value, is_stable, sample_count
+FROM activity_baseline_bits
+ORDER BY session_id, can_id, is_extended, start_bit;
+"
+
 export_csv "activity-background-noise.csv" "
 SELECT id, network_id, printf('0x%X', can_id) AS can_id, is_extended,
        start_bit, bit_length, byte_order, marked_at, source_session_id

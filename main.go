@@ -1342,7 +1342,7 @@ async function loadManualActivity(force=false) {
 }
 async function resetManualActivityWindow(button) {
   if(!manualSelectedSessionID||manualSelectedSessionStatus!=='active'||button.disabled)return;
-  if(!window.confirm('Clear all CAN activity observed so far in this session? New frames will appear from this point onwards. Raw CAN frames, the session and all discoveries will be retained.'))return;
+  if(!window.confirm('Exclude the activity observed so far as the baseline? Unchanged background traffic will be hidden; new messages and changes to previously stable bits will appear. Raw CAN frames, the session, discoveries and persistent exclusions will be retained.'))return;
   button.disabled=true;
   try{
     const result=await manualJSON('/api/activity-sessions/activity/reset',{method:'POST',

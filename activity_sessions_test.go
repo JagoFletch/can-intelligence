@@ -106,7 +106,14 @@ func TestBaselineHidesUnchangedTrafficAndShowsControlChangesAndNewMessages(t *te
 	app.handleResetActivityWindow(reset,httptest.NewRequest(http.MethodPost,"/api/activity-sessions/activity/reset",strings.NewReader(`{"session_id":1}`)))
 	if reset.Code!=http.StatusOK{t.Fatalf("baseline: %d %s",reset.Code,reset.Body.String())}
 	_,err=app.db.Exec(`INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,dlc,data) VALUES
-		(4,1,'2026-12-12T10:00:03Z','vcan0',291,1,X'00'),
+		(4,1,'2026-12-12T10:00:03Z','vcan0',291,1,X'00')`)
+	if err!=nil{t.Fatal(err)}
+	quiet:=httptest.NewRecorder()
+	app.handleRawActivity(quiet,httptest.NewRequest(http.MethodGet,"/api/activity-sessions/activity?session_id=1",nil))
+	var quietPayload struct{Messages []rawActivityMessage `json:"messages"`}
+	if err:=json.Unmarshal(quiet.Body.Bytes(),&quietPayload);err!=nil{t.Fatal(err)}
+	if len(quietPayload.Messages)!=0{t.Fatalf("unchanged baseline traffic exposed %d messages",len(quietPayload.Messages))}
+	_,err=app.db.Exec(`INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,dlc,data) VALUES
 		(5,1,'2026-12-12T10:00:04Z','vcan0',291,1,X'01'),
 		(6,1,'2026-12-12T10:00:05Z','vcan0',292,1,X'55')`)
 	if err!=nil{t.Fatal(err)}
