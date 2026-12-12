@@ -13,6 +13,8 @@ function requireText(source, text, description) {
 }
 
 requireText(main, 'let manualActivityRequestID = 0;', 'activity request generation counter');
+requireText(main, 'const current=active||sessions[0]||null;', 'single current workspace resumes active or newest session');
+requireText(sessions, 'ORDER BY id DESC', 'session API returns newest session first');
 requireText(main, 'requestID!==manualActivityRequestID||sessionID!==manualSelectedSessionID', 'stale activity response guard');
 requireText(main, "if(!sessionID){", 'empty session selection handling');
 requireText(main, "setText('manual-session-summary','Choose a session to inspect raw CAN activity.')", 'empty session summary reset');
@@ -174,31 +176,8 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   const activeInspector=getElement('manual-activity-list').children[0].children[1];
   activeInspector.children[0].children[1].listeners.click();
   assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'list','inspector back control should return to the message browser');
-  // The UI exposes one current session, automatically selecting the latest
-  // completed session when no session is active; older sessions are not selectable.
-  apiData['/api/activity-sessions'].sessions=[
-    {id:2,status:'completed',started_at:'2026-12-11T12:01:00Z'},
-    {id:1,status:'completed',started_at:'2026-12-11T12:00:00Z'}
-  ];
-  apiData['/api/activity-sessions/activity?session_id=2'].session.status='completed';
-  await getElement('manual-session-refresh').listeners.click();
-  await wait();await wait();
-  const completedWorkspace=getElement('manual-activity-list').children[0];
-  completedWorkspace.children[0].children[1].children[0].listeners.click();
-  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'detail','completed message should open its inspector');
-  const completedEditors=[];
-  const collectEditors=node=>{for(const child of node.children){if(child.textContent==='Name this byte'||child.textContent==='Name this bit')completedEditors.push(child);collectEditors(child);}};
-  collectEditors(getElement('manual-activity-list'));
-  assert.ok(completedEditors.length>0,'completed session should show field naming controls');
-  assert.ok(completedEditors.every(button=>!button.disabled),'field naming controls should be enabled after session completion');
-
-  // A delayed response for a previously selected session must not overwrite
-  // the response for the session selected afterwards.
-  delaySessionOne=true;
-  select.value='1';select.listeners.change({target:select});
-  select.value='2';select.listeners.change({target:select});
-  await new Promise(resolve=>setTimeout(resolve,40));
-  assert.ok(getElement('manual-session-status').textContent.includes('Showing session #2'),'stale session response overwrote the latest selection');
+  assert.ok(!htmlIDs.has('manual-session-select'),'session history selector must not be present in the single-session workspace');
+  assert.ok(getElement('manual-session-status').textContent.includes('Showing session #1'),'current active session should load into the workspace');
   console.log('Manual activity browser runtime checks passed.');
   console.log('Manual activity UI/API and raw-data safety contract checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
