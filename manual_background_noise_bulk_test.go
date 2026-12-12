@@ -41,13 +41,14 @@ func TestBulkBackgroundNoiseMarksOnlyActiveBitsDuringLiveSession(t *testing.T) {
 	}
 	var payload struct {
 		Added int `json:"added"`
-		Inactive int `json:"unchanged_or_missing"`
+		ActiveBitsFound int `json:"active_bits_found"`
+		MessagesConsidered int `json:"messages_considered"`
 	}
 	if err := json.Unmarshal(res.Body.Bytes(), &payload); err != nil {
 		t.Fatal(err)
 	}
-	if payload.Added != 1 || payload.Inactive != 1 {
-		t.Fatalf("bulk result added=%d inactive=%d; want 1 and 1", payload.Added, payload.Inactive)
+	if payload.Added != 1 || payload.ActiveBitsFound != 1 || payload.MessagesConsidered != 1 {
+		t.Fatalf("bulk result added=%d active_bits_found=%d messages_considered=%d; want 1, 1 and 1", payload.Added, payload.ActiveBitsFound, payload.MessagesConsidered)
 	}
 	var startBit, bitLength int
 	if err := app.db.QueryRow(`SELECT start_bit,bit_length FROM activity_background_noise`).Scan(&startBit,&bitLength); err != nil {
