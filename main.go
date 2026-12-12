@@ -1403,7 +1403,7 @@ $('manual-session-start').addEventListener('click',async()=>{
   } catch(error) {
     setText('manual-session-status','Session #'+createdSessionID+' started, but the session list could not be refreshed: '+error.message);
   }
-  const activityLoaded=await loadManualActivity();
+  const activityLoaded=await loadManualActivity(true);
   if(createdSessionID===manualSelectedSessionID)
     setText('manual-session-status',activityLoaded
       ? 'Session #'+createdSessionID+' started. Receiver remains running.'
@@ -1421,7 +1421,7 @@ $('manual-session-end').addEventListener('click',async()=>{
     try {await refreshManualSessions();} catch(refreshError) {}
     return;
   }
-  try {await refreshManualSessions();await loadManualActivity();}
+  try {await refreshManualSessions();await loadManualActivity(true);}
   catch(error){setText('manual-session-status','Session #'+sessionID+' ended, but its view could not be refreshed: '+error.message);}
 });
 $('manual-session-refresh').addEventListener('click',loadManualActivity);
