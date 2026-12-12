@@ -1309,8 +1309,8 @@ function renderManualActivity() {
   workspace.append(browser,inspector);
   root.appendChild(workspace);
 }
-async function loadManualActivity() {
-  if(manualActivityBusy)return false;
+async function loadManualActivity(force=false) {
+  if(manualActivityBusy&&!force)return false;
   const sessionID=manualSelectedSessionID;
   const requestID=++manualActivityRequestID;
   if(!sessionID){
@@ -1449,7 +1449,7 @@ $('manual-noise-reset').addEventListener('click',async()=>{
 $('manual-session-select').addEventListener('change',event=>{
   manualSelectedSessionID=Number(event.target.value||0);
   manualSelectedSessionStatus='';manualActivityPayload=null;manualSelectedMessageKey='';
-  loadManualActivity();
+  loadManualActivity(true);
 });
 
 refresh();
