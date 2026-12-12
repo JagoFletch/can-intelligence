@@ -1362,9 +1362,9 @@ async function bulkMarkSessionMessages(messages,button) {
   button.disabled=true;
   try{
     const result=await manualJSON('/api/activity-sessions/background-noise/bulk',{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:manualSelectedSessionID,selections})});
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:manualSelectedSessionID})});
     await refreshManualNoise();renderManualActivity();
-    setText('manual-session-status','Session-wide exclusion complete: '+result.added+' new bit exclusions across '+messagesWithActiveBits+' messages; '+result.already_excluded+' were already excluded; '+result.unchanged_or_missing+' were no longer active. Raw CAN frames and discoveries retained.');
+    setText('manual-session-status','Session-wide exclusion complete: '+result.added+' new exclusions from '+result.active_bits_found+' active bits across '+result.messages_with_active_bits+' messages; '+result.already_excluded+' were already excluded. Raw CAN frames and discoveries retained.');
   }catch(error){setText('manual-session-status','Session-wide exclusion failed: '+error.message);button.disabled=false;}
 }
 async function markManualNoise(message,startBit,bitLength,button) {
