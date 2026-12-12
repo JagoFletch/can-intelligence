@@ -1352,7 +1352,7 @@ async function resetManualActivityWindow(button) {
     manualMessageLastSeen.clear();
     await loadManualActivity(true);
     setText('manual-session-status','Baseline excluded ('+result.baseline_messages+' messages, '+result.baseline_bits+' bits). Showing new or changed activity. Raw CAN frames and discoveries retained.');
-  }catch(error){setText('manual-session-status','Could not clear activity: '+error.message);button.disabled=false;}
+  }catch(error){setText('manual-session-status','Could not exclude baseline: '+error.message);button.disabled=false;}
 }
 async function markManualNoise(message,startBit,bitLength,button) {
   if(!manualSelectedSessionID || !['completed','interrupted'].includes(manualSelectedSessionStatus) || button.disabled)return;

@@ -131,7 +131,7 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 	if endFrameID < activityStartFrameID {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"session": session, "messages": []rawActivityMessage{},
-			"frame_count": 0, "next_frame_id": endFrameID,
+			"frame_count": 0, "observed_frame_count": 0, "next_frame_id": endFrameID, "baseline_applied": baselineApplied,
 		})
 		return
 	}
