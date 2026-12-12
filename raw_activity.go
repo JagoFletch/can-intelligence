@@ -232,6 +232,9 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 		messages = append(messages, acc.item)
 	}
 	sort.Slice(messages, func(i, j int) bool {
+		if messages[i].LastSeen != messages[j].LastSeen {
+			return messages[i].LastSeen > messages[j].LastSeen
+		}
 		if messages[i].CANID == messages[j].CANID {
 			return !messages[i].Extended && messages[j].Extended
 		}
