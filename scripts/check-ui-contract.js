@@ -14,6 +14,8 @@ function requireText(source, text, description) {
 
 requireText(main, 'let manualActivityRequestID = 0;', 'activity request generation counter');
 requireText(main, 'const current=active||sessions[0]||null;', 'single current workspace resumes active or newest session');
+requireText(main, 'const activityLoaded=await loadManualActivity(true);', 'start session forces a fresh activity read after any in-flight poll');
+requireText(main, 'try {await refreshManualSessions();await loadManualActivity(true);}', 'end session forces a fresh completed-session read');
 requireText(sessions, 'ORDER BY id DESC', 'session API returns newest session first');
 requireText(main, 'requestID!==manualActivityRequestID||sessionID!==manualSelectedSessionID', 'stale activity response guard');
 requireText(main, "if(!sessionID){", 'empty session selection handling');
