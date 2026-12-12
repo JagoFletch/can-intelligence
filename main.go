@@ -95,6 +95,7 @@ func main() {
 	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
 	mux.HandleFunc("/api/activity-sessions/end", app.handleActivitySessionEnd)
 	mux.HandleFunc("/api/activity-sessions/activity", app.handleRawActivity)
+	mux.HandleFunc("/api/activity-sessions/activity/reset", app.handleResetActivityWindow)
 	mux.HandleFunc("/api/activity-sessions/background-noise", app.handleManualBackgroundNoise)
 	mux.HandleFunc("/api/activity-sessions/background-noise/bulk", app.handleBulkManualBackgroundNoise)
 	mux.HandleFunc("/api/discoveries/manual-messages", app.handleManualMessageDiscoveries)
@@ -1110,14 +1111,15 @@ function updateManualSessionControls() {
   $('manual-session-end').disabled=!selectedIsActive;
   $('manual-session-start').disabled=manualActiveSessionID>0;
 }
-async function refreshManualSessions() {
+async function refreshManualSessions(preferredSessionID=0) {
   const data=await manualJSON('/api/activity-sessions');
   const sessions=data.sessions||[];
   const active=sessions.find(item=>item.status==='active')||null;
   manualActiveSessionID=active?Number(active.id):0;
-  // Keep one current workspace: resume the active session, otherwise show
-  // the most recently created session. Older records remain stored, not selectable.
-  const current=active||sessions[0]||null;
+  // Resume an active session automatically. A completed session is retained
+  // only when the current page explicitly asks to keep that workspace.
+  const preferred=Number(preferredSessionID)||0;
+  const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;
   manualSelectedSessionID=current?Number(current.id):0;
   manualSelectedSessionStatus=current?current.status:'';
   manualSessionStatus=manualSelectedSessionStatus;
@@ -1153,19 +1155,13 @@ function renderManualActivity() {
     for(const byte of message.visibleBytes){
       for(const bit of byte.bits||[]){
         const bitKey=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
-        if(bit.transitions>0&&!activeNoise.has(bitKey))changedBits++;
+        if((bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed))&&!activeNoise.has(bitKey))changedBits++;
       }
     }
   }
   setText('manual-session-summary',(payload.frame_count||0).toLocaleString()+' frames · '+
     messages.length.toLocaleString()+' CAN messages · '+changedBits.toLocaleString()+
     ' unexcluded changed bits · '+(payload.measurement_only?'raw measurements only':''));
-  if(!messages.length){
-    const empty=document.createElement('div');empty.className='placeholder';
-    const strong=document.createElement('strong');strong.textContent='No visible CAN activity';
-    const note=document.createElement('span');note.textContent='This session contains no valid data frames, or all observed fields are currently excluded as background noise.';
-    empty.append(strong,note);root.appendChild(empty);return;
-  }
   const keyFor=message=>manualMessageIdentity(message);
   if(manualSelectedMessageKey&&!messages.some(message=>keyFor(message)===manualSelectedMessageKey))manualSelectedMessageKey='';
   const filtered=messages.filter(message=>{
@@ -1182,15 +1178,22 @@ function renderManualActivity() {
   const browserTitle=document.createElement('strong');browserTitle.textContent='CAN messages';
   const browserCount=document.createElement('span');browserCount.className='metric-note';browserCount.textContent=filtered.length+' of '+messages.length;
   const bulkButton=document.createElement('button');bulkButton.type='button';bulkButton.className='signal-activity-filter-button';
-  bulkButton.textContent='Exclude all active bits in this session ('+messages.length+' messages)';
-  bulkButton.disabled=!messages.length||!manualSelectedSessionID||!['active','completed','interrupted'].includes(manualSelectedSessionStatus);
-  bulkButton.title='Excludes eligible individual bits across every CAN message recorded in this session, regardless of the current search filter.';
-  bulkButton.addEventListener('click',()=>bulkMarkSessionMessages(messages,bulkButton));
+  bulkButton.textContent='Exclude baseline';
+  bulkButton.disabled=!manualSelectedSessionID||manualSelectedSessionStatus!=='active';
+  bulkButton.title='Snapshot the activity so far as a baseline. Hide unchanged background traffic and show subsequent changes.';
+  bulkButton.addEventListener('click',()=>resetManualActivityWindow(bulkButton));
   browserHead.append(browserTitle,browserCount,bulkButton);
   const browserList=document.createElement('div');browserList.className='message-browser-list';
   if(!filtered.length){
-    const empty=document.createElement('p');empty.className='metric-note';empty.textContent='No messages match this search.';
-    browserList.appendChild(empty);
+    if(!messages.length){
+      const empty=document.createElement('div');empty.className='placeholder';
+      const strong=document.createElement('strong');strong.textContent=payload.baseline_applied?'Baseline excluded · waiting for control activity':'No visible CAN activity';
+      const note=document.createElement('span');note.textContent=payload.baseline_applied?'Unchanged background messages are hidden. Operate a switch or pedal to reveal related CAN activity.':'Start observing live CAN messages, then exclude the baseline before testing controls.';
+      empty.append(strong,note);browserList.appendChild(empty);
+    }else{
+      const empty=document.createElement('p');empty.className='metric-note';empty.textContent='No messages match this search.';
+      browserList.appendChild(empty);
+    }
   }
   for(const message of filtered){
     const key=keyFor(message);
@@ -1263,10 +1266,10 @@ function renderManualActivity() {
       const byteTitle=document.createElement('strong');
       byteTitle.textContent='Byte '+byte.index;
       const byteStats=document.createElement('div');byteStats.className='byte-stats';
-      byteStats.textContent=byte.samples+' samples · '+byte.changes+' changes · '+byte.unique_values+' distinct values'+(excludedBits?' · '+excludedBits+' excluded bits':'');
+      byteStats.textContent=byte.samples+' samples · '+byte.changes+' changes · '+byte.unique_values+' distinct values'+(payload.baseline_applied&&byte.baseline_changed?' · differs from baseline':'')+(excludedBits?' · '+excludedBits+' excluded bits':'');
       stats.append(byteTitle,byteStats);
       byteHead.appendChild(stats);
-      if(!excludedBits&&byte.changes>0){
+      if(!excludedBits&&(byte.changes>0||(payload.baseline_applied&&byte.baseline_changed))){
         const byteActions=document.createElement('div');byteActions.className='inspector-actions';
         addFieldDiscoveryEditor(byteActions,selected,byte.start_bit,8);
         const markByte=document.createElement('button');markByte.type='button';markByte.className='signal-activity-filter-button';
@@ -1278,12 +1281,12 @@ function renderManualActivity() {
       const bitGrid=document.createElement('div');bitGrid.className='bit-grid';
       for(const bit of visibleBits){
         const bitKey=[selected.network_id,selected.can_id,selected.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
-        const cell=document.createElement('div');cell.className='bit-cell '+(bit.transitions>0?'is-active':'is-quiet');
+        const cell=document.createElement('div');cell.className='bit-cell '+(bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed)?'is-active':'is-quiet');
         const bitLabel=document.createElement('strong');bitLabel.textContent='Bit '+bit.start_bit;
         const bitStats=document.createElement('div');bitStats.className='bit-stats';
         bitStats.textContent='0: '+bit.zero_count+' · 1: '+bit.one_count+' · changes: '+bit.transitions;
         cell.append(bitLabel,bitStats);
-        if(bit.transitions>0){
+        if(bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed)){
           addFieldDiscoveryEditor(cell,selected,bit.start_bit,1);
           const markBit=document.createElement('button');markBit.type='button';markBit.className='signal-activity-filter-button';
           markBit.textContent='Mark background';markBit.disabled=!canAnnotate||activeNoise.has(bitKey);
@@ -1338,33 +1341,18 @@ async function loadManualActivity(force=false) {
     if(requestID===manualActivityRequestID)manualActivityBusy=false;
   }
 }
-async function bulkMarkSessionMessages(messages,button) {
-  if(!manualSelectedSessionID||button.disabled||!['active','completed','interrupted'].includes(manualSelectedSessionStatus))return;
-  const activeNoise=new Set(manualNoiseRecords.map(manualNoiseIdentity));
-  let eligibleActiveBits=0;
-  let messagesWithActiveBits=0;
-  for(const message of messages){
-    let messageHasActiveBit=false;
-    for(const byte of message.visibleBytes||message.bytes||[]){
-      for(const bit of byte.bits||[]){
-        const identity=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
-        if(bit.transitions>0&&!activeNoise.has(identity)){
-          eligibleActiveBits++;
-          messageHasActiveBit=true;
-        }
-      }
-    }
-    if(messageHasActiveBit)messagesWithActiveBits++;
-  }
-  if(!eligibleActiveBits){setText('manual-session-status','No unexcluded active bits remain anywhere in this session.');return;}
-  if(!window.confirm('Exclude '+eligibleActiveBits+' individual active bits across '+messagesWithActiveBits+' of '+messages.length+' CAN messages in this entire session? The search filter is ignored. Raw CAN frames, sessions and manual discoveries will be retained.'))return;
+async function resetManualActivityWindow(button) {
+  if(!manualSelectedSessionID||manualSelectedSessionStatus!=='active'||button.disabled)return;
+  if(!window.confirm('Exclude the activity observed so far as the baseline? Unchanged background traffic will be hidden; new messages and changes to previously stable bits will appear. Raw CAN frames, the session, discoveries and persistent exclusions will be retained.'))return;
   button.disabled=true;
   try{
-    const result=await manualJSON('/api/activity-sessions/background-noise/bulk',{method:'POST',
+    const result=await manualJSON('/api/activity-sessions/activity/reset',{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:manualSelectedSessionID})});
-    await refreshManualNoise();renderManualActivity();
-    setText('manual-session-status','Session-wide exclusion complete: '+result.added+' new exclusions from '+result.active_bits_found+' active bits across '+result.messages_with_active_bits+' messages; '+result.already_excluded+' were already excluded. Raw CAN frames and discoveries retained.');
-  }catch(error){setText('manual-session-status','Session-wide exclusion failed: '+error.message);button.disabled=false;}
+    manualSelectedMessageKey='';
+    manualMessageLastSeen.clear();
+    await loadManualActivity(true);
+    setText('manual-session-status','Baseline excluded ('+result.baseline_messages+' messages, '+result.baseline_bits+' bits). Showing new or changed activity. Raw CAN frames and discoveries retained.');
+  }catch(error){setText('manual-session-status','Could not exclude baseline: '+error.message);button.disabled=false;}
 }
 async function markManualNoise(message,startBit,bitLength,button) {
   if(!manualSelectedSessionID || !['completed','interrupted'].includes(manualSelectedSessionStatus) || button.disabled)return;
@@ -1425,7 +1413,7 @@ $('manual-session-end').addEventListener('click',async()=>{
     try {await refreshManualSessions();} catch(refreshError) {}
     return;
   }
-  try {await refreshManualSessions();await loadManualActivity(true);}
+  try {await refreshManualSessions(sessionID);await loadManualActivity(true);}
   catch(error){setText('manual-session-status','Session #'+sessionID+' ended, but its view could not be refreshed: '+error.message);}
 });
 $('manual-session-refresh').addEventListener('click',loadManualActivity);
@@ -1442,7 +1430,7 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   finally{button.disabled=false;}
 });
 refresh();
-refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();})
+refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
   .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));

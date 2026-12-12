@@ -15,11 +15,13 @@ Automatic CAN reception, interface preparation and raw-frame storage remain acti
 
 ### Signal Activity workflow
 
-1. Start a manually defined activity session.
-2. Let the vehicle remain untouched while the changing-bit count settles.
-3. End the session.
-4. Select individual active bits or bytes to register as background noise.
-5. Start a new session to inspect the remaining unexcluded activity.
+1. Start a manually defined activity session; live CAN messages appear immediately.
+2. Leave the vehicle untouched long enough to establish its ordinary background traffic.
+3. Press **Exclude baseline**. The application snapshots each message and bit observed so far, including whether each bit remained stable. Baseline traffic is hidden from the workspace, but raw frames remain stored.
+4. Operate one switch, pedal or control. Existing messages appear only when a bit that was stable in the baseline changes; messages not seen in the baseline appear when first received. Bits that were already fluctuating in the baseline are ignored as background.
+5. End the session when the investigation is complete. Individual fields can then be manually registered as discoveries or persistent background noise.
+
+The baseline is session-local and does not create persistent background-noise exclusions. Existing manually registered exclusions remain persistent across sessions. Re-taking the baseline replaces the previous snapshot using all frames observed so far in that session.
 
 Sessions only define raw-frame ID boundaries; they do not start, stop or reconfigure the receiver.
 
@@ -37,7 +39,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 
 - Preserve all raw CAN frames and capture history.
 - Preserve historical analysis, training, interpretation and baseline tables/records. Do not drop or rewrite them as part of UI/source retirement.
-- Keep every historical schema migration required to upgrade existing databases. Current application schema version is 18; migration v13 was moved into its own migration file when the old candidate-based hidden-signal implementation was retired.
+- Keep every historical schema migration required to upgrade existing databases. Current application schema version is 20; migration v13 was moved into its own migration file when the old candidate-based hidden-signal implementation was retired.
 - Do not delete data merely because its former UI or analysis code has been retired.
 - Automatic factual CAN-message catalogue maintenance in `discovery.go` is not semantic interpretation and may remain. It is best-effort and runs in a separate transaction after raw-frame commits; catalogue errors must never roll back raw frames or stop the receiver.
 - SocketCAN error frames must retain `is_error=1` and must not be catalogued as ordinary CAN messages.

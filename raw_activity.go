@@ -1,6 +1,7 @@
 package main
 
 import (
+	"database/sql"
 	"fmt"
 	"net/http"
 	"sort"
@@ -15,6 +16,7 @@ type rawActivityBit struct {
 	ZeroCount   int64 `json:"zero_count"`
 	OneCount    int64 `json:"one_count"`
 	Transitions int64 `json:"transitions"`
+	BaselineChanged bool `json:"baseline_changed"`
 	FirstValue  int `json:"first_value"`
 	LastValue   int `json:"last_value"`
 }
@@ -31,6 +33,7 @@ type rawActivityByte struct {
 	LastValue    int `json:"last_value"`
 	Minimum      int `json:"minimum"`
 	Maximum      int `json:"maximum"`
+	BaselineChanged bool `json:"baseline_changed"`
 	Bits         []rawActivityBit `json:"bits"`
 }
 
@@ -42,6 +45,7 @@ type rawActivityMessage struct {
 	Frames    int64 `json:"frames"`
 	FirstSeen string `json:"first_seen"`
 	LastSeen  string `json:"last_seen"`
+	NewSinceBaseline bool `json:"new_since_baseline"`
 	Bytes     []rawActivityByte `json:"bytes"`
 }
 
@@ -54,6 +58,7 @@ type rawByteAccumulator struct {
 	min byte
 	max byte
 	bits [8]rawBitAccumulator
+	baselineChanged bool
 }
 
 type rawBitAccumulator struct {
@@ -63,11 +68,31 @@ type rawBitAccumulator struct {
 	transitions int64
 	first byte
 	last byte
+	baselineChanged bool
 }
 
 type rawMessageAccumulator struct {
 	item rawActivityMessage
 	bytes map[int]*rawByteAccumulator
+	triggered bool
+}
+
+type rawMessageKey struct { canID int64; extended bool }
+type rawBaselineMessage struct { seen [64]bool; stable [64]bool; value [64]byte }
+
+func readRawBaseline(db *sql.DB, sessionID int64) (map[rawMessageKey]*rawBaselineMessage, error) {
+	rows, err := db.Query(`SELECT can_id,is_extended,start_bit,baseline_value,is_stable FROM activity_baseline_bits WHERE session_id=?`,sessionID)
+	if err != nil { return nil,err }
+	defer rows.Close()
+	result:=make(map[rawMessageKey]*rawBaselineMessage)
+	for rows.Next() {
+		var canID int64; var extended,bit,value,stable int
+		if err:=rows.Scan(&canID,&extended,&bit,&value,&stable);err!=nil{return nil,err}
+		key:=rawMessageKey{canID:canID,extended:extended!=0}
+		entry:=result[key];if entry==nil{entry=&rawBaselineMessage{};result[key]=entry}
+		if bit>=0&&bit<64{entry.seen[bit]=true;entry.value[bit]=byte(value);entry.stable[bit]=stable!=0}
+	}
+	return result,rows.Err()
 }
 
 func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
@@ -83,24 +108,30 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var session activitySession
-	var endFrameID int64
+	var endFrameID, activityStartFrameID int64
 	err = a.db.QueryRow(`
 		SELECT id, network_id, interface, capture_id_started, started_at,
-		       COALESCE(ended_at, ''), start_frame_id,
+		       COALESCE(ended_at, ''), start_frame_id, activity_start_frame_id,
 		       COALESCE(end_frame_id, (SELECT COALESCE(MAX(id), 0) FROM can_frames)),
 		       status
 		FROM activity_sessions WHERE id = ?
 	`, sessionID).Scan(&session.ID, &session.NetworkID, &session.Interface,
 		&session.CaptureIDStart, &session.StartedAt, &session.EndedAt,
-		&session.StartFrameID, &endFrameID, &session.Status)
+		&session.StartFrameID, &activityStartFrameID, &endFrameID, &session.Status)
+	if err == nil {
+		session.ActivityStartFrameID = activityStartFrameID
+	}
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Activity session was not found"})
 		return
 	}
-	if endFrameID < session.StartFrameID {
+	baselineApplied:=activityStartFrameID>session.StartFrameID
+	baseline:=make(map[rawMessageKey]*rawBaselineMessage)
+	if baselineApplied { baseline,err=readRawBaseline(a.db,session.ID);if err!=nil{writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read activity baseline: "+err.Error()});return} }
+	if endFrameID < activityStartFrameID {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"session": session, "messages": []rawActivityMessage{},
-			"frame_count": 0, "next_frame_id": endFrameID,
+			"frame_count": 0, "observed_frame_count": 0, "next_frame_id": endFrameID, "baseline_applied": baselineApplied,
 		})
 		return
 	}
@@ -113,7 +144,7 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 		  AND f.id >= ? AND f.id <= ?
 		  AND f.is_remote = 0 AND f.is_error = 0
 		ORDER BY f.id ASC
-	`, session.NetworkID, session.StartFrameID, endFrameID)
+	`, session.NetworkID, activityStartFrameID, endFrameID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read raw CAN activity: " + err.Error()})
 		return
@@ -149,15 +180,18 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 		}
 
 		key := messageKey{canID: canID, extended: extended != 0}
+		baseKey:=rawMessageKey{canID:canID,extended:extended!=0}
+		base,existedAtBaseline:=baseline[baseKey]
 		message := accumulators[key]
 		if message == nil {
 			message = &rawMessageAccumulator{
 				item: rawActivityMessage{
 					NetworkID: session.NetworkID, CANID: canID,
 					CANIDHex: fmt.Sprintf("0x%X", canID), Extended: key.extended,
-					FirstSeen: timestamp,
+					FirstSeen: timestamp, NewSinceBaseline: baselineApplied&&!existedAtBaseline,
 				},
 				bytes: make(map[int]*rawByteAccumulator),
+				triggered: !baselineApplied||!existedAtBaseline,
 			}
 			accumulators[key] = message
 			order = append(order, key)
@@ -195,6 +229,8 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 				}
 				bitAcc.last = bit
 				bitAcc.samples++
+				pos:=byteIndex*8+bitIndex
+				if baselineApplied&&(base==nil||!base.seen[pos]||(base.stable[pos]&&base.value[pos]!=bit)){bitAcc.baselineChanged=true;acc.baselineChanged=true;message.triggered=true}
 			}
 		}
 	}
@@ -204,8 +240,10 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	messages := make([]rawActivityMessage, 0, len(order))
+	var visibleFrames int64
 	for _, key := range order {
 		acc := accumulators[key]
+		if baselineApplied&&!acc.triggered{continue}
 		byteIndexes := make([]int, 0, len(acc.bytes))
 		for index := range acc.bytes { byteIndexes = append(byteIndexes, index) }
 		sort.Ints(byteIndexes)
@@ -216,19 +254,20 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 				ByteOrder: "little_endian", Samples: byteAcc.samples,
 				UniqueValues: len(byteAcc.values), Changes: byteAcc.changes,
 				FirstValue: int(byteAcc.first), LastValue: int(byteAcc.last),
-				Minimum: int(byteAcc.min), Maximum: int(byteAcc.max),
+				Minimum: int(byteAcc.min), Maximum: int(byteAcc.max), BaselineChanged: byteAcc.baselineChanged,
 			}
 			for bitIndex, bitAcc := range byteAcc.bits {
 				byteItem.Bits = append(byteItem.Bits, rawActivityBit{
 					StartBit: index*8 + bitIndex, BitLength: 1,
 					ByteOrder: "little_endian", Samples: bitAcc.samples,
 					ZeroCount: bitAcc.zeros, OneCount: bitAcc.ones,
-					Transitions: bitAcc.transitions,
+					Transitions: bitAcc.transitions, BaselineChanged: bitAcc.baselineChanged,
 					FirstValue: int(bitAcc.first), LastValue: int(bitAcc.last),
 				})
 			}
 			acc.item.Bytes = append(acc.item.Bytes, byteItem)
 		}
+		visibleFrames+=acc.item.Frames
 		messages = append(messages, acc.item)
 	}
 	sort.Slice(messages, func(i, j int) bool {
@@ -242,7 +281,8 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 	})
 
 	writeJSON(w, http.StatusOK, map[string]any{
-		"session": session, "messages": messages, "frame_count": totalFrames,
-		"next_frame_id": endFrameID, "measurement_only": true,
+		"session": session, "messages": messages, "frame_count": visibleFrames,
+		"observed_frame_count": totalFrames, "next_frame_id": endFrameID, "measurement_only": true,
+		"baseline_applied": baselineApplied,
 	})
 }
