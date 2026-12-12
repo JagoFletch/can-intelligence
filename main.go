@@ -1162,12 +1162,6 @@ function renderManualActivity() {
   setText('manual-session-summary',(payload.frame_count||0).toLocaleString()+' frames · '+
     messages.length.toLocaleString()+' CAN messages · '+changedBits.toLocaleString()+
     ' unexcluded changed bits · '+(payload.measurement_only?'raw measurements only':''));
-  if(!messages.length){
-    const empty=document.createElement('div');empty.className='placeholder';
-    const strong=document.createElement('strong');strong.textContent=payload.baseline_applied?'Baseline excluded · waiting for control activity':'No visible CAN activity';
-    const note=document.createElement('span');note.textContent=payload.baseline_applied?'Unchanged background messages are hidden. Operate a switch or pedal to reveal related CAN activity.':'Start observing live CAN messages, then exclude the baseline before testing controls.';
-    empty.append(strong,note);root.appendChild(empty);return;
-  }
   const keyFor=message=>manualMessageIdentity(message);
   if(manualSelectedMessageKey&&!messages.some(message=>keyFor(message)===manualSelectedMessageKey))manualSelectedMessageKey='';
   const filtered=messages.filter(message=>{
@@ -1191,8 +1185,15 @@ function renderManualActivity() {
   browserHead.append(browserTitle,browserCount,bulkButton);
   const browserList=document.createElement('div');browserList.className='message-browser-list';
   if(!filtered.length){
-    const empty=document.createElement('p');empty.className='metric-note';empty.textContent='No messages match this search.';
-    browserList.appendChild(empty);
+    if(!messages.length){
+      const empty=document.createElement('div');empty.className='placeholder';
+      const strong=document.createElement('strong');strong.textContent=payload.baseline_applied?'Baseline excluded · waiting for control activity':'No visible CAN activity';
+      const note=document.createElement('span');note.textContent=payload.baseline_applied?'Unchanged background messages are hidden. Operate a switch or pedal to reveal related CAN activity.':'Start observing live CAN messages, then exclude the baseline before testing controls.';
+      empty.append(strong,note);browserList.appendChild(empty);
+    }else{
+      const empty=document.createElement('p');empty.className='metric-note';empty.textContent='No messages match this search.';
+      browserList.appendChild(empty);
+    }
   }
   for(const message of filtered){
     const key=keyFor(message);
