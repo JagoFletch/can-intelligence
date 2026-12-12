@@ -2,7 +2,6 @@ package main
 
 import (
 	"database/sql"
-	"fmt"
 	"encoding/json"
 	"net/http"
 	"time"
@@ -225,22 +224,22 @@ func (a *App) handleManualBackgroundNoise(w http.ResponseWriter, r *http.Request
 }
 
 
-// handleBulkManualBackgroundNoise registers active individual bits from the
-// messages currently displayed. It deliberately never creates whole-message
-// or byte-wide exclusions.
+// handleBulkManualBackgroundNoise derives and excludes every active individual bit
+// directly from the selected session's raw CAN frames. The client supplies only
+// the session ID, so neither search filters nor request-size limits can truncate
+// the set of fields considered.
 func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 		return
 	}
+
 	var request struct {
-		SessionID  int64 `json:"session_id"`
-		Selections []markBackgroundNoiseRequest `json:"selections"`
+		SessionID int64 `json:"session_id"`
 	}
-	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&request); err != nil ||
-		request.SessionID <= 0 || len(request.Selections) == 0 || len(request.Selections) > 4096 {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Provide a valid session_id and between 1 and 4096 active bit selections"})
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil || request.SessionID <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Provide a valid session_id"})
 		return
 	}
 
@@ -259,101 +258,150 @@ func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Req
 		return
 	}
 	if status != "active" && status != "completed" && status != "interrupted" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "The selected session cannot accept background-noise exclusions"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "The selected activity session cannot accept background-noise exclusions"})
 		return
 	}
 	if status == "active" {
-		if err := a.db.QueryRow(`SELECT COALESCE(MAX(id), 0) FROM can_frames`).Scan(&endFrameID); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot establish current frame boundary: " + err.Error()})
+		// Freeze the active session at the latest frame visible in this transaction.
+		// This lets the user exclude everything captured up to the button press
+		// without ending the live session or touching the receiver.
+		if err := a.db.QueryRow(`
+			SELECT COALESCE(MAX(f.id), 0)
+			FROM can_frames f
+			JOIN captures c ON c.id = f.capture_id
+			WHERE c.network_id = ?
+		`, networkID).Scan(&endFrameID); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot establish current session frame boundary: " + err.Error()})
 			return
 		}
+	}
+
+	type messageKey struct {
+		canID    int64
+		extended int
+	}
+	type bitActivity struct {
+		previous byte
+		seen     bool
+		changes  int
+	}
+	type messageActivity struct {
+		bits [64]bitActivity
+	}
+	messages := make(map[messageKey]*messageActivity)
+
+	rows, err := a.db.Query(`
+		SELECT f.can_id, f.is_extended, f.data
+		FROM can_frames f
+		JOIN captures c ON c.id = f.capture_id
+		WHERE c.network_id = ? AND f.id >= ? AND f.id <= ?
+		  AND f.is_remote = 0 AND f.is_error = 0
+		ORDER BY f.id
+	`, networkID, startFrameID, endFrameID)
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read session CAN frames: " + err.Error()})
+		return
+	}
+	for rows.Next() {
+		var canID int64
+		var extended int
+		var data []byte
+		if err := rows.Scan(&canID, &extended, &data); err != nil {
+			_ = rows.Close()
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read session CAN frame: " + err.Error()})
+			return
+		}
+		key := messageKey{canID: canID, extended: extended}
+		message := messages[key]
+		if message == nil {
+			message = &messageActivity{}
+			messages[key] = message
+		}
+		dataLength := len(data)
+		if dataLength > 8 {
+			dataLength = 8
+		}
+		for byteIndex := 0; byteIndex < dataLength; byteIndex++ {
+			value := data[byteIndex]
+			for bitIndex := 0; bitIndex < 8; bitIndex++ {
+				position := byteIndex*8 + bitIndex
+				bit := &message.bits[position]
+				current := (value >> uint(bitIndex)) & 1
+				if bit.seen && current != bit.previous {
+					bit.changes++
+				}
+				bit.previous = current
+				bit.seen = true
+			}
+		}
+		// A missing byte is not a sample of zero. Break continuity so a later
+		// reappearing byte cannot create a false transition across a short-DLC frame.
+		for position := dataLength * 8; position < 64; position++ {
+			message.bits[position].seen = false
+		}
+	}
+	rowsErr := rows.Err()
+	_ = rows.Close()
+	if rowsErr != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot finish reading session CAN frames: " + rowsErr.Error()})
+		return
 	}
 
 	tx, err := a.db.Begin()
 	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot begin bulk exclusion: " + err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot begin exclusion write transaction: " + err.Error()})
 		return
 	}
 	defer tx.Rollback()
 
-	added, alreadyExcluded, inactive := 0, 0, 0
-	seen := make(map[string]bool)
-	for _, selection := range request.Selections {
-		if selection.SessionID != 0 && selection.SessionID != request.SessionID ||
-			selection.NetworkID != networkID || selection.CANID < 0 || selection.CANID > 0x1fffffff ||
-			selection.StartBit < 0 || selection.StartBit >= 64 || selection.BitLength != 1 ||
-			selection.ByteOrder != "little_endian" {
-			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Bulk exclusions accept only valid individual bits from the selected session network"})
-			return
-		}
-		identity := fmt.Sprintf("%d:%d:%t:%d", selection.NetworkID, selection.CANID, selection.Extended, selection.StartBit)
-		if seen[identity] {
-			continue
-		}
-		seen[identity] = true
-
-		rows, err := tx.Query(`
-			SELECT f.data
-			FROM can_frames f
-			JOIN captures c ON c.id = f.capture_id
-			WHERE c.network_id = ? AND f.can_id = ? AND f.is_extended = ?
-			  AND f.id >= ? AND f.id <= ?
-			  AND f.is_remote = 0 AND f.is_error = 0
-			ORDER BY f.id
-		`, networkID, selection.CANID, backgroundNoiseBoolInt(selection.Extended), startFrameID, endFrameID)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot verify active bit: " + err.Error()})
-			return
-		}
-		samples, changes, last := 0, 0, -1
-		for rows.Next() {
-			var data []byte
-			if err := rows.Scan(&data); err != nil {
-				_ = rows.Close()
-				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read active bit: " + err.Error()})
-				return
-			}
-			byteIndex := selection.StartBit / 8
-			if byteIndex >= len(data) {
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	added, alreadyExcluded, activeBits, messagesWithActiveBits := 0, 0, 0, 0
+	for key, message := range messages {
+		messageHasActiveBit := false
+		for startBit, bit := range message.bits {
+			if !bit.seen || bit.changes == 0 {
 				continue
 			}
-			value := (int(data[byteIndex]) >> uint(selection.StartBit%8)) & 1
-			if samples > 0 && value != last {
-				changes++
+			activeBits++
+			messageHasActiveBit = true
+			result, err := tx.Exec(`
+				INSERT INTO activity_background_noise
+					(network_id, can_id, is_extended, start_bit, bit_length, byte_order, marked_at, source_session_id)
+				VALUES (?, ?, ?, ?, 1, 'little_endian', ?, ?)
+				ON CONFLICT(network_id, can_id, is_extended, start_bit, bit_length, byte_order) DO NOTHING
+			`, networkID, key.canID, key.extended, startBit, now, request.SessionID)
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot save session-wide bit exclusion: " + err.Error()})
+				return
 			}
-			last = value
-			samples++
+			n, err := result.RowsAffected()
+			if err != nil {
+				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot count saved exclusions: " + err.Error()})
+				return
+			}
+			if n > 0 {
+				added++
+			} else {
+				alreadyExcluded++
+			}
 		}
-		rowsErr := rows.Err()
-		_ = rows.Close()
-		if rowsErr != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot finish verifying active bit: " + rowsErr.Error()})
-			return
+		if messageHasActiveBit {
+			messagesWithActiveBits++
 		}
-		if samples < 2 || changes == 0 {
-			inactive++
-			continue
-		}
-		result, err := tx.Exec(`
-			INSERT INTO activity_background_noise
-				(network_id, can_id, is_extended, start_bit, bit_length, byte_order, marked_at, source_session_id)
-			VALUES (?, ?, ?, ?, 1, 'little_endian', ?, ?)
-			ON CONFLICT(network_id, can_id, is_extended, start_bit, bit_length, byte_order) DO NOTHING
-		`, networkID, selection.CANID, backgroundNoiseBoolInt(selection.Extended),
-			selection.StartBit, time.Now().UTC().Format(time.RFC3339Nano), request.SessionID)
-		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot save active-bit exclusion: " + err.Error()})
-			return
-		}
-		n, _ := result.RowsAffected()
-		if n > 0 { added++ } else { alreadyExcluded++ }
 	}
+
 	if err := tx.Commit(); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot commit bulk exclusions: " + err.Error()})
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot commit session-wide exclusions: " + err.Error()})
 		return
 	}
 	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "added": added, "already_excluded": alreadyExcluded,
-		"unchanged_or_missing": inactive, "raw_frames_retained": true,
+		"ok": true,
+		"messages_considered": len(messages),
+		"messages_with_active_bits": messagesWithActiveBits,
+		"active_bits_found": activeBits,
+		"added": added,
+		"already_excluded": alreadyExcluded,
+		"unchanged_or_missing": 0,
+		"raw_frames_retained": true,
 	})
 }

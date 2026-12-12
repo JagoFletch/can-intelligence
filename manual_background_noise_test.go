@@ -3,6 +3,7 @@ package main
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
@@ -198,5 +199,76 @@ func TestManualBackgroundNoisePersistsAcrossActivitySessions(t *testing.T) {
 	}
 	if item.SessionID != firstSessionID {
 		t.Fatalf("source session changed from %d to %d without re-registering", firstSessionID, item.SessionID)
+	}
+}
+
+func TestBulkBackgroundNoiseDerivesMoreThan4096BitsFromSession(t *testing.T) {
+	app := newActivitySessionTestApp(t)
+	start := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/start", nil)
+	startResult := httptest.NewRecorder()
+	app.handleActivitySessionStart(startResult, start)
+	if startResult.Code != http.StatusOK {
+		t.Fatalf("start session: status %d body %s", startResult.Code, startResult.Body.String())
+	}
+
+	// 65 distinct messages x 64 changing bits = 4,160 active bit fields.
+	for message := 0; message < 65; message++ {
+		canID := 1000 + message
+		for frame := 0; frame < 2; frame++ {
+			data := "X'0000000000000000'"
+			if frame == 1 {
+				data = "X'FFFFFFFFFFFFFFFF'"
+			}
+			query := fmt.Sprintf(`
+				INSERT INTO can_frames (capture_id, timestamp, interface, can_id, is_extended, is_remote, is_error, dlc, data)
+				VALUES (1, '2026-12-12T00:%02d:%02dZ', 'vcan0', %d, 0, 0, 0, 8, %s)
+			`, (message*2+frame)/60, (message*2+frame)%60, canID, data)
+			if _, err := app.db.Exec(query); err != nil {
+				t.Fatalf("insert message %d frame %d: %v", message, frame, err)
+			}
+		}
+	}
+
+	end := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/end", bytes.NewBufferString(`{"session_id":1}`))
+	endResult := httptest.NewRecorder()
+	app.handleActivitySessionEnd(endResult, end)
+	if endResult.Code != http.StatusOK {
+		t.Fatalf("end session: status %d body %s", endResult.Code, endResult.Body.String())
+	}
+
+	// The client sends only the session ID: no selection array or 4,096-item cap.
+	req := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/background-noise/bulk",
+		bytes.NewBufferString(`{"session_id":1}`))
+	res := httptest.NewRecorder()
+	app.handleBulkManualBackgroundNoise(res, req)
+	if res.Code != http.StatusOK {
+		t.Fatalf("bulk session exclusion: status %d body %s", res.Code, res.Body.String())
+	}
+
+	var result struct {
+		MessagesConsidered int `json:"messages_considered"`
+		MessagesWithActiveBits int `json:"messages_with_active_bits"`
+		ActiveBitsFound int `json:"active_bits_found"`
+		Added int `json:"added"`
+	}
+	if err := json.Unmarshal(res.Body.Bytes(), &result); err != nil {
+		t.Fatalf("decode bulk result: %v", err)
+	}
+	if result.MessagesConsidered != 65 || result.MessagesWithActiveBits != 65 ||
+		result.ActiveBitsFound != 4160 || result.Added != 4160 {
+		t.Fatalf("unexpected session-wide result: %+v", result)
+	}
+	var exclusions, rawFrames int
+	if err := app.db.QueryRow(`SELECT COUNT(*) FROM activity_background_noise`).Scan(&exclusions); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.db.QueryRow(`SELECT COUNT(*) FROM can_frames`).Scan(&rawFrames); err != nil {
+		t.Fatal(err)
+	}
+	if exclusions != 4160 {
+		t.Fatalf("stored %d exclusions, want 4160", exclusions)
+	}
+	if rawFrames != 131 {
+		t.Fatalf("raw frame count = %d, want 131 retained frames (including the pre-session fixture)", rawFrames)
 	}
 }

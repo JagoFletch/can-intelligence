@@ -1182,9 +1182,10 @@ function renderManualActivity() {
   const browserTitle=document.createElement('strong');browserTitle.textContent='CAN messages';
   const browserCount=document.createElement('span');browserCount.className='metric-note';browserCount.textContent=filtered.length+' of '+messages.length;
   const bulkButton=document.createElement('button');bulkButton.type='button';bulkButton.className='signal-activity-filter-button';
-  bulkButton.textContent='Exclude active bits in '+filtered.length+' displayed messages';
-  bulkButton.disabled=!filtered.length||!manualSelectedSessionID;
-  bulkButton.addEventListener('click',()=>bulkMarkDisplayedMessages(filtered,bulkButton));
+  bulkButton.textContent='Exclude all active bits in this session ('+messages.length+' messages)';
+  bulkButton.disabled=!messages.length||!manualSelectedSessionID||!['active','completed','interrupted'].includes(manualSelectedSessionStatus);
+  bulkButton.title='Excludes eligible individual bits across every CAN message recorded in this session, regardless of the current search filter.';
+  bulkButton.addEventListener('click',()=>bulkMarkSessionMessages(messages,bulkButton));
   browserHead.append(browserTitle,browserCount,bulkButton);
   const browserList=document.createElement('div');browserList.className='message-browser-list';
   if(!filtered.length){
@@ -1337,30 +1338,33 @@ async function loadManualActivity(force=false) {
     if(requestID===manualActivityRequestID)manualActivityBusy=false;
   }
 }
-async function bulkMarkDisplayedMessages(messages,button) {
-  if(!manualSelectedSessionID||button.disabled)return;
+async function bulkMarkSessionMessages(messages,button) {
+  if(!manualSelectedSessionID||button.disabled||!['active','completed','interrupted'].includes(manualSelectedSessionStatus))return;
   const activeNoise=new Set(manualNoiseRecords.map(manualNoiseIdentity));
-  const selections=[];
+  let eligibleActiveBits=0;
+  let messagesWithActiveBits=0;
   for(const message of messages){
+    let messageHasActiveBit=false;
     for(const byte of message.visibleBytes||message.bytes||[]){
       for(const bit of byte.bits||[]){
         const identity=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
         if(bit.transitions>0&&!activeNoise.has(identity)){
-          selections.push({network_id:message.network_id,can_id:message.can_id,extended:message.extended,
-            start_bit:bit.start_bit,bit_length:1,byte_order:'little_endian'});
+          eligibleActiveBits++;
+          messageHasActiveBit=true;
         }
       }
     }
+    if(messageHasActiveBit)messagesWithActiveBits++;
   }
-  if(!selections.length){setText('manual-session-status','No unexcluded active bits in the displayed messages.');return;}
-  if(!window.confirm('Exclude '+selections.length+' active bits across '+messages.length+' displayed CAN messages? Raw CAN frames and discoveries will be retained.'))return;
+  if(!eligibleActiveBits){setText('manual-session-status','No unexcluded active bits remain anywhere in this session.');return;}
+  if(!window.confirm('Exclude '+eligibleActiveBits+' individual active bits across '+messagesWithActiveBits+' of '+messages.length+' CAN messages in this entire session? The search filter is ignored. Raw CAN frames, sessions and manual discoveries will be retained.'))return;
   button.disabled=true;
   try{
     const result=await manualJSON('/api/activity-sessions/background-noise/bulk',{method:'POST',
-      headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:manualSelectedSessionID,selections})});
+      headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:manualSelectedSessionID})});
     await refreshManualNoise();renderManualActivity();
-    setText('manual-session-status','Added '+result.added+' bit exclusions; '+result.already_excluded+' were already excluded. Raw frames retained.');
-  }catch(error){setText('manual-session-status','Bulk exclusion failed: '+error.message);button.disabled=false;}
+    setText('manual-session-status','Session-wide exclusion complete: '+result.added+' new exclusions from '+result.active_bits_found+' active bits across '+result.messages_with_active_bits+' messages; '+result.already_excluded+' were already excluded. Raw CAN frames and discoveries retained.');
+  }catch(error){setText('manual-session-status','Session-wide exclusion failed: '+error.message);button.disabled=false;}
 }
 async function markManualNoise(message,startBit,bitLength,button) {
   if(!manualSelectedSessionID || !['completed','interrupted'].includes(manualSelectedSessionStatus) || button.disabled)return;
