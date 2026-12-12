@@ -100,7 +100,7 @@ func TestBaselineHidesUnchangedTrafficAndShowsControlChangesAndNewMessages(t *te
 	if start.Code!=http.StatusOK{t.Fatalf("start: %d %s",start.Code,start.Body.String())}
 	_,err:=app.db.Exec(`INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,dlc,data) VALUES
 		(2,1,'2026-12-12T10:00:01Z','vcan0',291,1,X'00'),
-		(3,1,'2026-12-12T10:00:02Z','vcan0',291,1,X'00')`)
+		(3,1,'2026-12-12T10:00:02Z','vcan0',291,1,X'01')`)
 	if err!=nil{t.Fatal(err)}
 	reset:=httptest.NewRecorder()
 	app.handleResetActivityWindow(reset,httptest.NewRequest(http.MethodPost,"/api/activity-sessions/activity/reset",strings.NewReader(`{"session_id":1}`)))
@@ -114,7 +114,7 @@ func TestBaselineHidesUnchangedTrafficAndShowsControlChangesAndNewMessages(t *te
 	if err:=json.Unmarshal(quiet.Body.Bytes(),&quietPayload);err!=nil{t.Fatal(err)}
 	if len(quietPayload.Messages)!=0{t.Fatalf("unchanged baseline traffic exposed %d messages",len(quietPayload.Messages))}
 	_,err=app.db.Exec(`INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,dlc,data) VALUES
-		(5,1,'2026-12-12T10:00:04Z','vcan0',291,1,X'01'),
+		(5,1,'2026-12-12T10:00:04Z','vcan0',291,1,X'03'),
 		(6,1,'2026-12-12T10:00:05Z','vcan0',292,1,X'55')`)
 	if err!=nil{t.Fatal(err)}
 	response:=httptest.NewRecorder()
@@ -134,8 +134,8 @@ func TestBaselineHidesUnchangedTrafficAndShowsControlChangesAndNewMessages(t *te
 	for _,message:=range payload.Messages{
 		if message.CANID==291{
 			foundControl=true
-			if len(message.Bytes)==0||len(message.Bytes[0].Bits)==0||!message.Bytes[0].Bits[0].BaselineChanged{
-				t.Fatal("expected bit 0 of control message to be marked as changed from baseline")
+			if len(message.Bytes)==0||len(message.Bytes[0].Bits)==0||!message.Bytes[0].Bits[1].BaselineChanged{
+				t.Fatal("expected stable bit 1 of control message to be marked as changed from baseline")
 			}
 		}
 		if message.CANID==292{foundNew=message.NewSinceBaseline}
