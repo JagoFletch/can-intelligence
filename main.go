@@ -1341,7 +1341,7 @@ async function loadManualActivity(force=false) {
 async function bulkMarkSessionMessages(messages,button) {
   if(!manualSelectedSessionID||button.disabled||!['completed','interrupted'].includes(manualSelectedSessionStatus))return;
   const activeNoise=new Set(manualNoiseRecords.map(manualNoiseIdentity));
-  const selections=[];
+  let eligibleActiveBits=0;
   let messagesWithActiveBits=0;
   for(const message of messages){
     let messageHasActiveBit=false;
@@ -1349,16 +1349,15 @@ async function bulkMarkSessionMessages(messages,button) {
       for(const bit of byte.bits||[]){
         const identity=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
         if(bit.transitions>0&&!activeNoise.has(identity)){
-          selections.push({network_id:message.network_id,can_id:message.can_id,extended:message.extended,
-            start_bit:bit.start_bit,bit_length:1,byte_order:'little_endian'});
+          eligibleActiveBits++;
           messageHasActiveBit=true;
         }
       }
     }
     if(messageHasActiveBit)messagesWithActiveBits++;
   }
-  if(!selections.length){setText('manual-session-status','No unexcluded active bits remain anywhere in this session.');return;}
-  if(!window.confirm('Exclude '+selections.length+' individual active bits across '+messagesWithActiveBits+' of '+messages.length+' CAN messages in this entire session? The search filter is ignored. Raw CAN frames, sessions and manual discoveries will be retained.'))return;
+  if(!eligibleActiveBits){setText('manual-session-status','No unexcluded active bits remain anywhere in this session.');return;}
+  if(!window.confirm('Exclude '+eligibleActiveBits+' individual active bits across '+messagesWithActiveBits+' of '+messages.length+' CAN messages in this entire session? The search filter is ignored. Raw CAN frames, sessions and manual discoveries will be retained.'))return;
   button.disabled=true;
   try{
     const result=await manualJSON('/api/activity-sessions/background-noise/bulk',{method:'POST',
