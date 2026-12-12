@@ -1155,7 +1155,7 @@ function renderManualActivity() {
     for(const byte of message.visibleBytes){
       for(const bit of byte.bits||[]){
         const bitKey=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
-        if(bit.transitions>0&&!activeNoise.has(bitKey))changedBits++;
+        if((bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed))&&!activeNoise.has(bitKey))changedBits++;
       }
     }
   }
@@ -1164,8 +1164,8 @@ function renderManualActivity() {
     ' unexcluded changed bits · '+(payload.measurement_only?'raw measurements only':''));
   if(!messages.length){
     const empty=document.createElement('div');empty.className='placeholder';
-    const strong=document.createElement('strong');strong.textContent='No visible CAN activity';
-    const note=document.createElement('span');note.textContent='Activity is clear. New CAN messages will appear here as they arrive.';
+    const strong=document.createElement('strong');strong.textContent=payload.baseline_applied?'Baseline excluded · waiting for control activity':'No visible CAN activity';
+    const note=document.createElement('span');note.textContent=payload.baseline_applied?'Unchanged background messages are hidden. Operate a switch or pedal to reveal related CAN activity.':'Start observing live CAN messages, then exclude the baseline before testing controls.';
     empty.append(strong,note);root.appendChild(empty);return;
   }
   const keyFor=message=>manualMessageIdentity(message);
@@ -1184,9 +1184,9 @@ function renderManualActivity() {
   const browserTitle=document.createElement('strong');browserTitle.textContent='CAN messages';
   const browserCount=document.createElement('span');browserCount.className='metric-note';browserCount.textContent=filtered.length+' of '+messages.length;
   const bulkButton=document.createElement('button');bulkButton.type='button';bulkButton.className='signal-activity-filter-button';
-  bulkButton.textContent='Clear current activity';
+  bulkButton.textContent='Exclude baseline';
   bulkButton.disabled=!manualSelectedSessionID||manualSelectedSessionStatus!=='active';
-  bulkButton.title='Clear everything observed so far. New CAN activity will appear as it arrives.';
+  bulkButton.title='Snapshot the activity so far as a baseline. Hide unchanged background traffic and show subsequent changes.';
   bulkButton.addEventListener('click',()=>resetManualActivityWindow(bulkButton));
   browserHead.append(browserTitle,browserCount,bulkButton);
   const browserList=document.createElement('div');browserList.className='message-browser-list';
@@ -1265,10 +1265,10 @@ function renderManualActivity() {
       const byteTitle=document.createElement('strong');
       byteTitle.textContent='Byte '+byte.index;
       const byteStats=document.createElement('div');byteStats.className='byte-stats';
-      byteStats.textContent=byte.samples+' samples · '+byte.changes+' changes · '+byte.unique_values+' distinct values'+(excludedBits?' · '+excludedBits+' excluded bits':'');
+      byteStats.textContent=byte.samples+' samples · '+byte.changes+' changes · '+byte.unique_values+' distinct values'+(payload.baseline_applied&&byte.baseline_changed?' · differs from baseline':'')+(excludedBits?' · '+excludedBits+' excluded bits':'');
       stats.append(byteTitle,byteStats);
       byteHead.appendChild(stats);
-      if(!excludedBits&&byte.changes>0){
+      if(!excludedBits&&(byte.changes>0||(payload.baseline_applied&&byte.baseline_changed))){
         const byteActions=document.createElement('div');byteActions.className='inspector-actions';
         addFieldDiscoveryEditor(byteActions,selected,byte.start_bit,8);
         const markByte=document.createElement('button');markByte.type='button';markByte.className='signal-activity-filter-button';
@@ -1280,12 +1280,12 @@ function renderManualActivity() {
       const bitGrid=document.createElement('div');bitGrid.className='bit-grid';
       for(const bit of visibleBits){
         const bitKey=[selected.network_id,selected.can_id,selected.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
-        const cell=document.createElement('div');cell.className='bit-cell '+(bit.transitions>0?'is-active':'is-quiet');
+        const cell=document.createElement('div');cell.className='bit-cell '+(bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed)?'is-active':'is-quiet');
         const bitLabel=document.createElement('strong');bitLabel.textContent='Bit '+bit.start_bit;
         const bitStats=document.createElement('div');bitStats.className='bit-stats';
         bitStats.textContent='0: '+bit.zero_count+' · 1: '+bit.one_count+' · changes: '+bit.transitions;
         cell.append(bitLabel,bitStats);
-        if(bit.transitions>0){
+        if(bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed)){
           addFieldDiscoveryEditor(cell,selected,bit.start_bit,1);
           const markBit=document.createElement('button');markBit.type='button';markBit.className='signal-activity-filter-button';
           markBit.textContent='Mark background';markBit.disabled=!canAnnotate||activeNoise.has(bitKey);
@@ -1350,7 +1350,7 @@ async function resetManualActivityWindow(button) {
     manualSelectedMessageKey='';
     manualMessageLastSeen.clear();
     await loadManualActivity(true);
-    setText('manual-session-status','Activity cleared. Showing new frames from boundary '+result.next_frame_id+'. Raw CAN frames and discoveries retained.');
+    setText('manual-session-status','Baseline excluded ('+result.baseline_messages+' messages, '+result.baseline_bits+' bits). Showing new or changed activity. Raw CAN frames and discoveries retained.');
   }catch(error){setText('manual-session-status','Could not clear activity: '+error.message);button.disabled=false;}
 }
 async function markManualNoise(message,startBit,bitLength,button) {

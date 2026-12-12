@@ -407,56 +407,65 @@ func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Req
 }
 
 
-// handleResetActivityWindow advances the selected live session's display boundary.
-// Raw frames, the original session boundary and persistent manual exclusions are untouched.
+// handleResetActivityWindow snapshots the live session baseline and advances
+// the display boundary. It never creates persistent noise exclusions.
 func (a *App) handleResetActivityWindow(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
 		w.Header().Set("Allow", "POST")
 		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
 		return
 	}
-	var request struct {
-		SessionID int64 `json:"session_id"`
-	}
+	var request struct { SessionID int64 `json:"session_id"` }
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil || request.SessionID <= 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Provide a valid session_id"})
 		return
 	}
 	tx, err := a.db.Begin()
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot begin activity reset: " + err.Error()})
-		return
-	}
+	if err != nil { writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot begin baseline snapshot: "+err.Error()});return }
 	defer tx.Rollback()
-
-	var networkID int64
-	if err := tx.QueryRow(`SELECT network_id FROM activity_sessions WHERE id = ? AND status = 'active'`, request.SessionID).Scan(&networkID); err != nil {
-		if err == sql.ErrNoRows {
-			writeJSON(w, http.StatusConflict, map[string]string{"error": "Only the currently active session can be cleared"})
-			return
-		}
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot verify active session: " + err.Error()})
-		return
+	var networkID,startFrameID int64
+	if err:=tx.QueryRow("SELECT network_id,start_frame_id FROM activity_sessions WHERE id=? AND status='active'",request.SessionID).Scan(&networkID,&startFrameID);err!=nil{
+		if err==sql.ErrNoRows{writeJSON(w,http.StatusConflict,map[string]string{"error":"Only the currently active session can be baselined"});return}
+		writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot verify active session: "+err.Error()});return
 	}
 	var lastFrameID int64
-	if err := tx.QueryRow(`SELECT COALESCE(MAX(f.id), 0) FROM can_frames f
-		JOIN captures c ON c.id = f.capture_id WHERE c.network_id = ?`, networkID).Scan(&lastFrameID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot establish activity reset boundary: " + err.Error()})
-		return
+	if err:=tx.QueryRow("SELECT COALESCE(MAX(f.id),0) FROM can_frames f JOIN captures c ON c.id=f.capture_id WHERE c.network_id=?",networkID).Scan(&lastFrameID);err!=nil{
+		writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot establish baseline boundary: "+err.Error()});return
 	}
-	nextFrameID := lastFrameID + 1
-	if _, err := tx.Exec(`UPDATE activity_sessions SET activity_start_frame_id = ?
-		WHERE id = ? AND status = 'active'`, nextFrameID, request.SessionID); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot save activity reset boundary: " + err.Error()})
-		return
+	type messageKey struct{canID int64;extended int}
+	type bitSnapshot struct{seen bool;stable bool;value byte;samples int64}
+	snapshot:=make(map[messageKey]*[64]bitSnapshot)
+	rows,err:=tx.Query("SELECT f.can_id,f.is_extended,f.dlc,f.data FROM can_frames f JOIN captures c ON c.id=f.capture_id WHERE c.network_id=? AND f.id>=? AND f.id<=? AND f.is_remote=0 AND f.is_error=0 ORDER BY f.id",networkID,startFrameID,lastFrameID)
+	if err!=nil{writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read baseline frames: "+err.Error()});return}
+	for rows.Next(){
+		var canID int64;var extended,dlc int;var data []byte
+		if err:=rows.Scan(&canID,&extended,&dlc,&data);err!=nil{_ = rows.Close();writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot read baseline frame: "+err.Error()});return}
+		if dlc<0||dlc>8{continue};if len(data)>dlc{data=data[:dlc]};if len(data)>8{data=data[:8]}
+		key:=messageKey{canID:canID,extended:extended};bits:=snapshot[key];if bits==nil{bits=&[64]bitSnapshot{};snapshot[key]=bits}
+		for byteIndex,value:=range data{for bitIndex:=0;bitIndex<8;bitIndex++{
+			pos:=byteIndex*8+bitIndex;current:=(value>>uint(bitIndex))&1;entry:=&bits[pos]
+			if !entry.seen{entry.seen=true;entry.stable=true;entry.value=current}else if entry.value!=current{entry.stable=false}
+			entry.samples++
+		}}
 	}
-	if err := tx.Commit(); err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot commit activity reset: " + err.Error()})
-		return
+	rowsErr:=rows.Err();_ = rows.Close()
+	if rowsErr!=nil{writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot finish reading baseline frames: "+rowsErr.Error()});return}
+	if _,err:=tx.Exec("DELETE FROM activity_baseline_bits WHERE session_id=?",request.SessionID);err!=nil{
+		writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot replace previous baseline: "+err.Error()});return
 	}
-	writeJSON(w, http.StatusOK, map[string]any{
-		"ok": true, "session_id": request.SessionID,
-		"cleared_through_frame_id": lastFrameID, "next_frame_id": nextFrameID,
-		"raw_frames_retained": true, "persistent_exclusions_unchanged": true,
-	})
+	stmt,err:=tx.Prepare("INSERT INTO activity_baseline_bits(session_id,can_id,is_extended,start_bit,baseline_value,is_stable,sample_count) VALUES(?,?,?,?,?,?,?)")
+	if err!=nil{writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot prepare baseline snapshot: "+err.Error()});return}
+	baselineBits:=0
+	for key,bits:=range snapshot{for bit,entry:=range bits{if !entry.seen{continue};baselineBits++
+		if _,err:=stmt.Exec(request.SessionID,key.canID,key.extended,bit,int(entry.value),backgroundNoiseBoolInt(entry.stable),entry.samples);err!=nil{
+			_ = stmt.Close();writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot save baseline bit: "+err.Error()});return
+		}
+	}}
+	if err:=stmt.Close();err!=nil{writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot finish saving baseline: "+err.Error()});return}
+	nextFrameID:=lastFrameID+1
+	if _,err:=tx.Exec("UPDATE activity_sessions SET activity_start_frame_id=? WHERE id=? AND status='active'",nextFrameID,request.SessionID);err!=nil{
+		writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot save activity boundary: "+err.Error()});return
+	}
+	if err:=tx.Commit();err!=nil{writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Cannot commit baseline snapshot: "+err.Error()});return}
+	writeJSON(w,http.StatusOK,map[string]any{"ok":true,"session_id":request.SessionID,"baseline_messages":len(snapshot),"baseline_bits":baselineBits,"cleared_through_frame_id":lastFrameID,"next_frame_id":nextFrameID,"raw_frames_retained":true,"persistent_exclusions_unchanged":true})
 }

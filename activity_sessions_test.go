@@ -93,6 +93,49 @@ func TestResetActivityWindowHidesEarlierFramesAndKeepsData(t *testing.T) {
 	}
 }
 
+func TestBaselineHidesUnchangedTrafficAndShowsControlChangesAndNewMessages(t *testing.T) {
+	app:=newActivitySessionTestApp(t)
+	start:=httptest.NewRecorder()
+	app.handleActivitySessionStart(start,httptest.NewRequest(http.MethodPost,"/api/activity-sessions/start",nil))
+	if start.Code!=http.StatusOK{t.Fatalf("start: %d %s",start.Code,start.Body.String())}
+	_,err:=app.db.Exec(`INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,dlc,data) VALUES
+		(2,1,'2026-12-12T10:00:01Z','vcan0',291,1,X'00'),
+		(3,1,'2026-12-12T10:00:02Z','vcan0',291,1,X'00')`)
+	if err!=nil{t.Fatal(err)}
+	reset:=httptest.NewRecorder()
+	app.handleResetActivityWindow(reset,httptest.NewRequest(http.MethodPost,"/api/activity-sessions/activity/reset",strings.NewReader(`{"session_id":1}`)))
+	if reset.Code!=http.StatusOK{t.Fatalf("baseline: %d %s",reset.Code,reset.Body.String())}
+	_,err=app.db.Exec(`INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,dlc,data) VALUES
+		(4,1,'2026-12-12T10:00:03Z','vcan0',291,1,X'00'),
+		(5,1,'2026-12-12T10:00:04Z','vcan0',291,1,X'01'),
+		(6,1,'2026-12-12T10:00:05Z','vcan0',292,1,X'55')`)
+	if err!=nil{t.Fatal(err)}
+	response:=httptest.NewRecorder()
+	app.handleRawActivity(response,httptest.NewRequest(http.MethodGet,"/api/activity-sessions/activity?session_id=1",nil))
+	if response.Code!=http.StatusOK{t.Fatalf("activity: %d %s",response.Code,response.Body.String())}
+	var payload struct {
+		Messages []rawActivityMessage `json:"messages"`
+		FrameCount int64 `json:"frame_count"`
+		ObservedFrameCount int64 `json:"observed_frame_count"`
+		BaselineApplied bool `json:"baseline_applied"`
+	}
+	if err:=json.Unmarshal(response.Body.Bytes(),&payload);err!=nil{t.Fatal(err)}
+	if !payload.BaselineApplied{t.Fatal("expected baseline filtering to be active")}
+	if len(payload.Messages)!=2{t.Fatalf("visible messages=%d, want control message and new message",len(payload.Messages))}
+	if payload.FrameCount!=3||payload.ObservedFrameCount!=3{t.Fatalf("visible/observed frame counts=%d/%d, want 3/3",payload.FrameCount,payload.ObservedFrameCount)}
+	foundControl,foundNew:=false,false
+	for _,message:=range payload.Messages{
+		if message.CANID==291{
+			foundControl=true
+			if len(message.Bytes)==0||len(message.Bytes[0].Bits)==0||!message.Bytes[0].Bits[0].BaselineChanged{
+				t.Fatal("expected bit 0 of control message to be marked as changed from baseline")
+			}
+		}
+		if message.CANID==292{foundNew=message.NewSinceBaseline}
+	}
+	if !foundControl||!foundNew{t.Fatalf("control message visible=%v, new message marked new=%v",foundControl,foundNew)}
+}
+
 func TestActivitySessionStartAndEndUseRawFrameBoundaries(t *testing.T) {
 	app := newActivitySessionTestApp(t)
 

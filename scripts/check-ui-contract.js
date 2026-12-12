@@ -26,7 +26,8 @@ requireText(main, 'markBit.disabled=!canAnnotate||activeNoise.has(bitKey)', 'bit
 requireText(main, "manualSelectedSessionID===manualActiveSessionID", 'end button tied to selected active session');
 requireText(main, 'body:JSON.stringify({session_id:sessionID})', 'end request includes exact session ID');
 requireText(main, "manualJSON('/api/activity-sessions/activity/reset'", 'activity reset uses its dedicated endpoint');
-requireText(main, "bulkButton.textContent='Clear current activity'", 'activity reset control has clear semantics');
+requireText(main, "bulkButton.textContent='Exclude baseline'", 'activity baseline control has clear semantics');
+requireText(main, 'payload.baseline_applied&&bit.baseline_changed', 'baseline comparisons reveal changed bits');
 requireText(main, "refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();else{", 'historical sessions are not auto-loaded on startup');
 requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture interface');
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
