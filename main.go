@@ -1165,7 +1165,7 @@ function renderManualActivity() {
   if(!messages.length){
     const empty=document.createElement('div');empty.className='placeholder';
     const strong=document.createElement('strong');strong.textContent='No visible CAN activity';
-    const note=document.createElement('span');note.textContent='This session contains no valid data frames, or all observed fields are currently excluded as background noise.';
+    const note=document.createElement('span');note.textContent='Activity is clear. New CAN messages will appear here as they arrive.';
     empty.append(strong,note);root.appendChild(empty);return;
   }
   const keyFor=message=>manualMessageIdentity(message);

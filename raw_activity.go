@@ -93,6 +93,9 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 	`, sessionID).Scan(&session.ID, &session.NetworkID, &session.Interface,
 		&session.CaptureIDStart, &session.StartedAt, &session.EndedAt,
 		&session.StartFrameID, &activityStartFrameID, &endFrameID, &session.Status)
+	if err == nil {
+		session.ActivityStartFrameID = activityStartFrameID
+	}
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Activity session was not found"})
 		return
