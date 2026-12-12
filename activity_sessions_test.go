@@ -2,6 +2,7 @@ package main
 
 import (
 	"database/sql"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
@@ -41,6 +42,55 @@ func newActivitySessionTestApp(t *testing.T) *App {
 	capture.status = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
 	capture.mu.Unlock()
 	return &App{db: db, capture: capture}
+}
+
+
+func TestResetActivityWindowHidesEarlierFramesAndKeepsData(t *testing.T) {
+	app := newActivitySessionTestApp(t)
+	start := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/start", nil)
+	startResult := httptest.NewRecorder()
+	app.handleActivitySessionStart(startResult, start)
+	if startResult.Code != http.StatusOK {
+		t.Fatalf("start session: status %d body %s", startResult.Code, startResult.Body.String())
+	}
+	_, err := app.db.Exec(`
+		INSERT INTO can_frames (id,capture_id,timestamp,interface,can_id,is_extended,is_remote,is_error,dlc,data)
+		VALUES
+			(2,1,'2026-12-12T10:00:01Z','vcan0',291,0,0,0,1,X'00'),
+			(3,1,'2026-12-12T10:00:02Z','vcan0',291,0,0,0,1,X'01')
+	`)
+	if err != nil { t.Fatal(err) }
+
+	reset := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/activity/reset", strings.NewReader(`{"session_id":1}`))
+	resetResult := httptest.NewRecorder()
+	app.handleResetActivityWindow(resetResult, reset)
+	if resetResult.Code != http.StatusOK {
+		t.Fatalf("reset activity: status %d body %s", resetResult.Code, resetResult.Body.String())
+	}
+	var originalStart, activityStart int64
+	var status string
+	if err := app.db.QueryRow(`SELECT start_frame_id, activity_start_frame_id, status FROM activity_sessions WHERE id=1`).Scan(&originalStart, &activityStart, &status); err != nil { t.Fatal(err) }
+	if originalStart != 2 || activityStart != 4 || status != "active" {
+		t.Fatalf("session boundaries/state = original %d activity %d status %s; want 2, 4, active", originalStart, activityStart, status)
+	}
+	var exclusions int
+	if err := app.db.QueryRow(`SELECT COUNT(*) FROM activity_background_noise`).Scan(&exclusions); err != nil { t.Fatal(err) }
+	if exclusions != 0 { t.Fatalf("reset created %d persistent exclusions; want 0", exclusions) }
+
+	_, err = app.db.Exec(`INSERT INTO can_frames (id,capture_id,timestamp,interface,can_id,dlc,data) VALUES (4,1,'2026-12-12T10:00:03Z','vcan0',291,1,X'02')`)
+	if err != nil { t.Fatal(err) }
+	activityReq := httptest.NewRequest(http.MethodGet, "/api/activity-sessions/activity?session_id=1", nil)
+	activityRes := httptest.NewRecorder()
+	app.handleRawActivity(activityRes, activityReq)
+	if activityRes.Code != http.StatusOK { t.Fatalf("read reset activity: status %d body %s", activityRes.Code, activityRes.Body.String()) }
+	var payload struct {
+		FrameCount int64 `json:"frame_count"`
+		Messages []rawActivityMessage `json:"messages"`
+	}
+	if err := json.Unmarshal(activityRes.Body.Bytes(), &payload); err != nil { t.Fatal(err) }
+	if payload.FrameCount != 1 || len(payload.Messages) != 1 || payload.Messages[0].CANID != 291 {
+		t.Fatalf("post-reset activity frames=%d messages=%d; want one new frame/message", payload.FrameCount, len(payload.Messages))
+	}
 }
 
 func TestActivitySessionStartAndEndUseRawFrameBoundaries(t *testing.T) {

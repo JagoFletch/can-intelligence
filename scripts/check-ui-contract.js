@@ -13,9 +13,9 @@ function requireText(source, text, description) {
 }
 
 requireText(main, 'let manualActivityRequestID = 0;', 'activity request generation counter');
-requireText(main, 'const current=active||sessions[0]||null;', 'single current workspace resumes active or newest session');
+requireText(main, 'const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;', 'workspace resumes only active or explicitly retained session');
 requireText(main, 'const activityLoaded=await loadManualActivity(true);', 'start session forces a fresh activity read after any in-flight poll');
-requireText(main, 'try {await refreshManualSessions();await loadManualActivity(true);}', 'end session forces a fresh completed-session read');
+requireText(main, 'try {await refreshManualSessions(sessionID);await loadManualActivity(true);}', 'end session retains its completed workspace during the current page visit');
 requireText(sessions, 'ORDER BY id DESC', 'session API returns newest session first');
 requireText(main, 'requestID!==manualActivityRequestID||sessionID!==manualSelectedSessionID', 'stale activity response guard');
 requireText(main, "if(!sessionID){", 'empty session selection handling');
@@ -25,6 +25,9 @@ requireText(main, 'markByte.disabled=!canAnnotate||activeNoise.has(byteKey)', 'b
 requireText(main, 'markBit.disabled=!canAnnotate||activeNoise.has(bitKey)', 'bit exclusion disabled during active session');
 requireText(main, "manualSelectedSessionID===manualActiveSessionID", 'end button tied to selected active session');
 requireText(main, 'body:JSON.stringify({session_id:sessionID})', 'end request includes exact session ID');
+requireText(main, "manualJSON('/api/activity-sessions/activity/reset'", 'activity reset uses its dedicated endpoint');
+requireText(main, "bulkButton.textContent='Clear current activity'", 'activity reset control has clear semantics');
+requireText(main, "refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();else{", 'historical sessions are not auto-loaded on startup');
 requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture interface');
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
 requireText(main, 'data-mobile-state="detail"', 'mobile message inspector state');
@@ -53,6 +56,7 @@ for(const route of requestedRoutes)assert.ok(registeredRoutes.has(route), 'Front
 
 
 requireText(sessions, 'SessionID int64 `json:"session_id"`', 'end endpoint request contract');
+requireText(sessions, 'activity_start_frame_id', 'session API exposes the separate live display boundary');
 requireText(sessions, 'WHERE id = ? AND status = \'active\'', 'end endpoint only closes requested active session');
 requireText(sessions, 'no session was ended', 'mismatched session is rejected without side effects');
 

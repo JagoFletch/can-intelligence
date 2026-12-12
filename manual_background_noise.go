@@ -405,3 +405,58 @@ func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Req
 		"raw_frames_retained": true,
 	})
 }
+
+
+// handleResetActivityWindow advances the selected live session's display boundary.
+// Raw frames, the original session boundary and persistent manual exclusions are untouched.
+func (a *App) handleResetActivityWindow(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		w.Header().Set("Allow", "POST")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	var request struct {
+		SessionID int64 `json:"session_id"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil || request.SessionID <= 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Provide a valid session_id"})
+		return
+	}
+	tx, err := a.db.Begin()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot begin activity reset: " + err.Error()})
+		return
+	}
+	defer tx.Rollback()
+
+	var networkID int64
+	if err := tx.QueryRow(`SELECT network_id FROM activity_sessions WHERE id = ? AND status = 'active'`, request.SessionID).Scan(&networkID); err != nil {
+		if err == sql.ErrNoRows {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "Only the currently active session can be cleared"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot verify active session: " + err.Error()})
+		return
+	}
+	var lastFrameID int64
+	if err := tx.QueryRow(`SELECT COALESCE(MAX(f.id), 0) FROM can_frames f
+		JOIN captures c ON c.id = f.capture_id WHERE c.network_id = ?`, networkID).Scan(&lastFrameID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot establish activity reset boundary: " + err.Error()})
+		return
+	}
+	nextFrameID := lastFrameID + 1
+	if _, err := tx.Exec(`UPDATE activity_sessions SET activity_start_frame_id = ?
+		WHERE id = ? AND status = 'active'`, nextFrameID, request.SessionID); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot save activity reset boundary: " + err.Error()})
+		return
+	}
+	if err := tx.Commit(); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot commit activity reset: " + err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "session_id": request.SessionID,
+		"cleared_through_frame_id": lastFrameID, "next_frame_id": nextFrameID,
+		"raw_frames_retained": true, "persistent_exclusions_unchanged": true,
+	})
+}

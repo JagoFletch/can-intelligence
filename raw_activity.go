@@ -83,21 +83,21 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 	}
 
 	var session activitySession
-	var endFrameID int64
+	var endFrameID, activityStartFrameID int64
 	err = a.db.QueryRow(`
 		SELECT id, network_id, interface, capture_id_started, started_at,
-		       COALESCE(ended_at, ''), start_frame_id,
+		       COALESCE(ended_at, ''), start_frame_id, activity_start_frame_id,
 		       COALESCE(end_frame_id, (SELECT COALESCE(MAX(id), 0) FROM can_frames)),
 		       status
 		FROM activity_sessions WHERE id = ?
 	`, sessionID).Scan(&session.ID, &session.NetworkID, &session.Interface,
 		&session.CaptureIDStart, &session.StartedAt, &session.EndedAt,
-		&session.StartFrameID, &endFrameID, &session.Status)
+		&session.StartFrameID, &activityStartFrameID, &endFrameID, &session.Status)
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Activity session was not found"})
 		return
 	}
-	if endFrameID < session.StartFrameID {
+	if endFrameID < activityStartFrameID {
 		writeJSON(w, http.StatusOK, map[string]any{
 			"session": session, "messages": []rawActivityMessage{},
 			"frame_count": 0, "next_frame_id": endFrameID,
@@ -113,7 +113,7 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 		  AND f.id >= ? AND f.id <= ?
 		  AND f.is_remote = 0 AND f.is_error = 0
 		ORDER BY f.id ASC
-	`, session.NetworkID, session.StartFrameID, endFrameID)
+	`, session.NetworkID, activityStartFrameID, endFrameID)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read raw CAN activity: " + err.Error()})
 		return

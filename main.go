@@ -95,6 +95,7 @@ func main() {
 	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
 	mux.HandleFunc("/api/activity-sessions/end", app.handleActivitySessionEnd)
 	mux.HandleFunc("/api/activity-sessions/activity", app.handleRawActivity)
+	mux.HandleFunc("/api/activity-sessions/activity/reset", app.handleResetActivityWindow)
 	mux.HandleFunc("/api/activity-sessions/background-noise", app.handleManualBackgroundNoise)
 	mux.HandleFunc("/api/activity-sessions/background-noise/bulk", app.handleBulkManualBackgroundNoise)
 	mux.HandleFunc("/api/discoveries/manual-messages", app.handleManualMessageDiscoveries)
@@ -1110,14 +1111,15 @@ function updateManualSessionControls() {
   $('manual-session-end').disabled=!selectedIsActive;
   $('manual-session-start').disabled=manualActiveSessionID>0;
 }
-async function refreshManualSessions() {
+async function refreshManualSessions(preferredSessionID=0) {
   const data=await manualJSON('/api/activity-sessions');
   const sessions=data.sessions||[];
   const active=sessions.find(item=>item.status==='active')||null;
   manualActiveSessionID=active?Number(active.id):0;
-  // Keep one current workspace: resume the active session, otherwise show
-  // the most recently created session. Older records remain stored, not selectable.
-  const current=active||sessions[0]||null;
+  // Resume an active session automatically. A completed session is retained
+  // only when the current page explicitly asks to keep that workspace.
+  const preferred=Number(preferredSessionID)||0;
+  const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;
   manualSelectedSessionID=current?Number(current.id):0;
   manualSelectedSessionStatus=current?current.status:'';
   manualSessionStatus=manualSelectedSessionStatus;
@@ -1182,10 +1184,10 @@ function renderManualActivity() {
   const browserTitle=document.createElement('strong');browserTitle.textContent='CAN messages';
   const browserCount=document.createElement('span');browserCount.className='metric-note';browserCount.textContent=filtered.length+' of '+messages.length;
   const bulkButton=document.createElement('button');bulkButton.type='button';bulkButton.className='signal-activity-filter-button';
-  bulkButton.textContent='Exclude all active bits in this session ('+messages.length+' messages)';
-  bulkButton.disabled=!messages.length||!manualSelectedSessionID||!['active','completed','interrupted'].includes(manualSelectedSessionStatus);
-  bulkButton.title='Excludes eligible individual bits across every CAN message recorded in this session, regardless of the current search filter.';
-  bulkButton.addEventListener('click',()=>bulkMarkSessionMessages(messages,bulkButton));
+  bulkButton.textContent='Clear current activity';
+  bulkButton.disabled=!manualSelectedSessionID||manualSelectedSessionStatus!=='active';
+  bulkButton.title='Clear everything observed so far. New CAN activity will appear as it arrives.';
+  bulkButton.addEventListener('click',()=>resetManualActivityWindow(bulkButton));
   browserHead.append(browserTitle,browserCount,bulkButton);
   const browserList=document.createElement('div');browserList.className='message-browser-list';
   if(!filtered.length){
@@ -1338,33 +1340,18 @@ async function loadManualActivity(force=false) {
     if(requestID===manualActivityRequestID)manualActivityBusy=false;
   }
 }
-async function bulkMarkSessionMessages(messages,button) {
-  if(!manualSelectedSessionID||button.disabled||!['active','completed','interrupted'].includes(manualSelectedSessionStatus))return;
-  const activeNoise=new Set(manualNoiseRecords.map(manualNoiseIdentity));
-  let eligibleActiveBits=0;
-  let messagesWithActiveBits=0;
-  for(const message of messages){
-    let messageHasActiveBit=false;
-    for(const byte of message.visibleBytes||message.bytes||[]){
-      for(const bit of byte.bits||[]){
-        const identity=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
-        if(bit.transitions>0&&!activeNoise.has(identity)){
-          eligibleActiveBits++;
-          messageHasActiveBit=true;
-        }
-      }
-    }
-    if(messageHasActiveBit)messagesWithActiveBits++;
-  }
-  if(!eligibleActiveBits){setText('manual-session-status','No unexcluded active bits remain anywhere in this session.');return;}
-  if(!window.confirm('Exclude '+eligibleActiveBits+' individual active bits across '+messagesWithActiveBits+' of '+messages.length+' CAN messages in this entire session? The search filter is ignored. Raw CAN frames, sessions and manual discoveries will be retained.'))return;
+async function resetManualActivityWindow(button) {
+  if(!manualSelectedSessionID||manualSelectedSessionStatus!=='active'||button.disabled)return;
+  if(!window.confirm('Clear all CAN activity observed so far in this session? New frames will appear from this point onwards. Raw CAN frames, the session and all discoveries will be retained.'))return;
   button.disabled=true;
   try{
-    const result=await manualJSON('/api/activity-sessions/background-noise/bulk',{method:'POST',
+    const result=await manualJSON('/api/activity-sessions/activity/reset',{method:'POST',
       headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:manualSelectedSessionID})});
-    await refreshManualNoise();renderManualActivity();
-    setText('manual-session-status','Session-wide exclusion complete: '+result.added+' new exclusions from '+result.active_bits_found+' active bits across '+result.messages_with_active_bits+' messages; '+result.already_excluded+' were already excluded. Raw CAN frames and discoveries retained.');
-  }catch(error){setText('manual-session-status','Session-wide exclusion failed: '+error.message);button.disabled=false;}
+    manualSelectedMessageKey='';
+    manualMessageLastSeen.clear();
+    await loadManualActivity(true);
+    setText('manual-session-status','Activity cleared. Showing new frames from boundary '+result.next_frame_id+'. Raw CAN frames and discoveries retained.');
+  }catch(error){setText('manual-session-status','Could not clear activity: '+error.message);button.disabled=false;}
 }
 async function markManualNoise(message,startBit,bitLength,button) {
   if(!manualSelectedSessionID || !['completed','interrupted'].includes(manualSelectedSessionStatus) || button.disabled)return;
@@ -1425,7 +1412,7 @@ $('manual-session-end').addEventListener('click',async()=>{
     try {await refreshManualSessions();} catch(refreshError) {}
     return;
   }
-  try {await refreshManualSessions();await loadManualActivity(true);}
+  try {await refreshManualSessions(sessionID);await loadManualActivity(true);}
   catch(error){setText('manual-session-status','Session #'+sessionID+' ended, but its view could not be refreshed: '+error.message);}
 });
 $('manual-session-refresh').addEventListener('click',loadManualActivity);
@@ -1442,7 +1429,7 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   finally{button.disabled=false;}
 });
 refresh();
-refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();})
+refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
   .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));

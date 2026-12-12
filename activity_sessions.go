@@ -16,6 +16,7 @@ type activitySession struct {
 	StartedAt      string `json:"started_at"`
 	EndedAt        string `json:"ended_at,omitempty"`
 	StartFrameID   int64  `json:"start_frame_id"`
+	ActivityStartFrameID int64 `json:"activity_start_frame_id"`
 	EndFrameID     *int64 `json:"end_frame_id,omitempty"`
 	Status         string `json:"status"`
 }
@@ -39,7 +40,7 @@ func (a *App) handleActivitySessions(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		rows, err := a.db.Query(`
 			SELECT id, network_id, interface, capture_id_started, started_at,
-			       ended_at, start_frame_id, end_frame_id, status
+			       ended_at, start_frame_id, activity_start_frame_id, end_frame_id, status
 			FROM activity_sessions
 			ORDER BY id DESC
 			LIMIT 25
@@ -56,7 +57,7 @@ func (a *App) handleActivitySessions(w http.ResponseWriter, r *http.Request) {
 			var endFrameID sql.NullInt64
 			if err := rows.Scan(&item.ID, &item.NetworkID, &item.Interface,
 				&item.CaptureIDStart, &item.StartedAt, &endedAt,
-				&item.StartFrameID, &endFrameID, &item.Status); err != nil {
+				&item.StartFrameID, &item.ActivityStartFrameID, &endFrameID, &item.Status); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read activity session: " + err.Error()})
 				return
 			}
@@ -130,9 +131,9 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	result, err := tx.Exec(`
 		INSERT INTO activity_sessions
-			(network_id, interface, capture_id_started, started_at, start_frame_id, status)
-		VALUES (?, ?, ?, ?, ?, 'active')
-	`, networkID, captureStatus.Interface, captureStatus.CaptureID, now, startFrameID)
+			(network_id, interface, capture_id_started, started_at, start_frame_id, activity_start_frame_id, status)
+		VALUES (?, ?, ?, ?, ?, ?, 'active')
+	`, networkID, captureStatus.Interface, captureStatus.CaptureID, now, startFrameID, startFrameID)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "Cannot start activity session: " + err.Error()})
 		return
@@ -150,7 +151,7 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 		"ok": true, "session": activitySession{
 			ID: id, NetworkID: networkID, Interface: captureStatus.Interface,
 			CaptureIDStart: captureStatus.CaptureID, StartedAt: now,
-			StartFrameID: startFrameID, Status: "active",
+			StartFrameID: startFrameID, ActivityStartFrameID: startFrameID, Status: "active",
 		},
 		"receiver_unchanged": true,
 	})
