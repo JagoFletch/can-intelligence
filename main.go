@@ -1351,7 +1351,7 @@ async function bulkMarkDisplayedMessages(messages,button) {
   const activeNoise=new Set(manualNoiseRecords.map(manualNoiseIdentity));
   const selections=[];
   for(const message of messages){
-    for(const byte of message.bytes||[]){
+    for(const byte of message.visibleBytes||message.bytes||[]){
       for(const bit of byte.bits||[]){
         const identity=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
         if(bit.transitions>0&&!activeNoise.has(identity)){
