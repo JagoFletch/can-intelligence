@@ -1183,7 +1183,7 @@ function renderManualActivity() {
   const browserCount=document.createElement('span');browserCount.className='metric-note';browserCount.textContent=filtered.length+' of '+messages.length;
   const bulkButton=document.createElement('button');bulkButton.type='button';bulkButton.className='signal-activity-filter-button';
   bulkButton.textContent='Exclude all active bits in this session ('+messages.length+' messages)';
-  bulkButton.disabled=!messages.length||!manualSelectedSessionID||!canAnnotate;
+  bulkButton.disabled=!messages.length||!manualSelectedSessionID||!['active','completed','interrupted'].includes(manualSelectedSessionStatus);
   bulkButton.title='Excludes eligible individual bits across every CAN message recorded in this session, regardless of the current search filter.';
   bulkButton.addEventListener('click',()=>bulkMarkSessionMessages(messages,bulkButton));
   browserHead.append(browserTitle,browserCount,bulkButton);
@@ -1339,7 +1339,7 @@ async function loadManualActivity(force=false) {
   }
 }
 async function bulkMarkSessionMessages(messages,button) {
-  if(!manualSelectedSessionID||button.disabled||!['completed','interrupted'].includes(manualSelectedSessionStatus))return;
+  if(!manualSelectedSessionID||button.disabled||!['active','completed','interrupted'].includes(manualSelectedSessionStatus))return;
   const activeNoise=new Set(manualNoiseRecords.map(manualNoiseIdentity));
   let eligibleActiveBits=0;
   let messagesWithActiveBits=0;
