@@ -174,19 +174,14 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   const activeInspector=getElement('manual-activity-list').children[0].children[1];
   activeInspector.children[0].children[1].listeners.click();
   assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'list','inspector back control should return to the message browser');
-  const select=getElement('manual-session-select');
-  select.value='';
-  select.listeners.change({target:select});
-  await wait();
-  assert.equal(getElement('manual-activity-list').textContent,'Select a session and refresh its activity.','clearing the selection must clear stale activity');
-
-  // Completed sessions should enable user annotation controls.
+  // The UI exposes one current session, automatically selecting the latest
+  // completed session when no session is active; older sessions are not selectable.
   apiData['/api/activity-sessions'].sessions=[
-    {id:1,status:'completed',started_at:'2026-12-11T12:00:00Z'},
-    {id:2,status:'completed',started_at:'2026-12-11T12:01:00Z'}
+    {id:2,status:'completed',started_at:'2026-12-11T12:01:00Z'},
+    {id:1,status:'completed',started_at:'2026-12-11T12:00:00Z'}
   ];
-  apiData['/api/activity-sessions/activity?session_id=1'].session.status='completed';
-  select.value='1';select.listeners.change({target:select});
+  apiData['/api/activity-sessions/activity?session_id=2'].session.status='completed';
+  await getElement('manual-session-refresh').listeners.click();
   await wait();await wait();
   const completedWorkspace=getElement('manual-activity-list').children[0];
   completedWorkspace.children[0].children[1].children[0].listeners.click();
