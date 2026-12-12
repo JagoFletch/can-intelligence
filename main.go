@@ -867,7 +867,6 @@ td,th { border-bottom-color:var(--line-soft)!important; }
           <button id="manual-session-start" class="signal-activity-filter-button" type="button">Start session</button>
           <button id="manual-session-end" class="signal-activity-filter-button" type="button" disabled>End session</button>
           <button id="manual-session-refresh" class="signal-activity-filter-button" type="button">Refresh activity</button>
-          <select id="manual-session-select" aria-label="Activity session" style="min-width:190px"><option value="">Select a session</option></select>
           <span id="manual-session-status" class="metric-note">Loading sessions…</span>
         </div>
         <div id="manual-session-summary" class="metric-note" style="margin:10px 0" aria-live="polite">Choose or start a session to inspect raw CAN activity.</div>
@@ -1111,30 +1110,22 @@ function updateManualSessionControls() {
   $('manual-session-end').disabled=!selectedIsActive;
   $('manual-session-start').disabled=manualActiveSessionID>0;
 }
-async function refreshManualSessions(selectID=manualSelectedSessionID) {
+async function refreshManualSessions() {
   const data=await manualJSON('/api/activity-sessions');
   const sessions=data.sessions||[];
-  const select=$('manual-session-select');
   const active=sessions.find(item=>item.status==='active')||null;
   manualActiveSessionID=active?Number(active.id):0;
-  select.replaceChildren();
-  const placeholder=document.createElement('option');placeholder.value='';placeholder.textContent='Select a session';select.appendChild(placeholder);
-  for(const session of sessions){
-    const option=document.createElement('option');option.value=String(session.id);
-    option.textContent='#'+session.id+' · '+session.status+' · '+new Date(session.started_at).toLocaleString();
-    select.appendChild(option);
-  }
-  const selected=sessions.find(item=>Number(item.id)===Number(selectID))||active;
-  manualSelectedSessionID=selected?Number(selected.id):0;
-  manualSelectedSessionStatus=selected?selected.status:'';
-  select.value=selected?String(selected.id):'';
+  // Keep one current workspace: resume the active session, otherwise show
+  // the most recently created session. Older records remain stored, not selectable.
+  const current=active||sessions[0]||null;
+  manualSelectedSessionID=current?Number(current.id):0;
+  manualSelectedSessionStatus=current?current.status:'';
   manualSessionStatus=manualSelectedSessionStatus;
   updateManualSessionControls();
   setText('manual-session-status',active
-    ? (selected&&Number(selected.id)===Number(active.id)
-      ? 'Session #'+active.id+' is recording activity; receiver remains running.'
-      : 'Session #'+active.id+' is active. Select it before ending the session.')
-    : selected?'Viewing '+selected.status+' session #'+selected.id+'.':'No session selected; receiver remains available.');
+    ? 'Session #'+active.id+' is recording activity; receiver remains running.'
+    : current?'Current session #'+current.id+' is '+current.status+'. Start a new session when ready.'
+    :'No current session. Start one when ready; receiver remains running.');
 }
 function renderManualActivity() {
   const root=$('manual-activity-list');
@@ -1427,10 +1418,10 @@ $('manual-session-end').addEventListener('click',async()=>{
       body:JSON.stringify({session_id:sessionID})});
   } catch(error) {
     setText('manual-session-status','Could not end session #'+sessionID+': '+error.message);
-    try {await refreshManualSessions(sessionID);} catch(refreshError) {}
+    try {await refreshManualSessions();} catch(refreshError) {}
     return;
   }
-  try {await refreshManualSessions(sessionID);await loadManualActivity();}
+  try {await refreshManualSessions();await loadManualActivity();}
   catch(error){setText('manual-session-status','Session #'+sessionID+' ended, but its view could not be refreshed: '+error.message);}
 });
 $('manual-session-refresh').addEventListener('click',loadManualActivity);
@@ -1446,12 +1437,6 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   }catch(error){setText('manual-session-status','Could not reset exclusions: '+error.message);}
   finally{button.disabled=false;}
 });
-$('manual-session-select').addEventListener('change',event=>{
-  manualSelectedSessionID=Number(event.target.value||0);
-  manualSelectedSessionStatus='';manualActivityPayload=null;manualSelectedMessageKey='';
-  loadManualActivity(true);
-});
-
 refresh();
 refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();})
   .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
