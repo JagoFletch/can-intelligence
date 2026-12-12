@@ -67,6 +67,12 @@ func TestBulkBackgroundNoiseMarksOnlyActiveBitsDuringLiveSession(t *testing.T) {
 
 func TestResetAllBackgroundNoisePreservesRawFramesAndSessions(t *testing.T) {
 	app := newActivitySessionTestApp(t)
+		start := httptest.NewRequest(http.MethodPost, "/api/activity-sessions/start", nil)
+		startResult := httptest.NewRecorder()
+		app.handleActivitySessionStart(startResult, start)
+		if startResult.Code != http.StatusOK {
+			t.Fatalf("start session: status %d body %s", startResult.Code, startResult.Body.String())
+		}
 	_, err := app.db.Exec(`
 		INSERT INTO activity_background_noise
 			(network_id,can_id,is_extended,start_bit,bit_length,byte_order,marked_at,source_session_id)
@@ -93,7 +99,7 @@ func TestResetAllBackgroundNoisePreservesRawFramesAndSessions(t *testing.T) {
 	if err := app.db.QueryRow(`SELECT COUNT(*) FROM activity_sessions`).Scan(&sessions); err != nil {
 		t.Fatal(err)
 	}
-	if exclusions != 0 || frames != 1 || sessions != 0 {
-		t.Fatalf("reset result exclusions=%d frames=%d sessions=%d; want 0,1,0", exclusions, frames, sessions)
+	if exclusions != 0 || frames != 1 || sessions != 1 {
+		t.Fatalf("reset result exclusions=%d frames=%d sessions=%d; want 0,1,1", exclusions, frames, sessions)
 	}
 }
