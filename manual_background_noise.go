@@ -243,16 +243,9 @@ func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	tx, err := a.db.Begin()
-	if err != nil {
-		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot begin session-wide exclusion: " + err.Error()})
-		return
-	}
-	defer tx.Rollback()
-
 	var networkID, startFrameID, endFrameID int64
 	var status string
-	err = tx.QueryRow(`
+	err := a.db.QueryRow(`
 		SELECT network_id, start_frame_id, COALESCE(end_frame_id, 0), status
 		FROM activity_sessions WHERE id = ?
 	`, request.SessionID).Scan(&networkID, &startFrameID, &endFrameID, &status)
@@ -272,7 +265,7 @@ func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Req
 		// Freeze the active session at the latest frame visible in this transaction.
 		// This lets the user exclude everything captured up to the button press
 		// without ending the live session or touching the receiver.
-		if err := tx.QueryRow(`
+		if err := a.db.QueryRow(`
 			SELECT COALESCE(MAX(f.id), 0)
 			FROM can_frames f
 			JOIN captures c ON c.id = f.capture_id
@@ -297,7 +290,7 @@ func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Req
 	}
 	messages := make(map[messageKey]*messageActivity)
 
-	rows, err := tx.Query(`
+	rows, err := a.db.Query(`
 		SELECT f.can_id, f.is_extended, f.data
 		FROM can_frames f
 		JOIN captures c ON c.id = f.capture_id
@@ -346,6 +339,13 @@ func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Req
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot finish reading session CAN frames: " + rowsErr.Error()})
 		return
 	}
+
+	tx, err := a.db.Begin()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot begin exclusion write transaction: " + err.Error()})
+		return
+	}
+	defer tx.Rollback()
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	added, alreadyExcluded, activeBits, messagesWithActiveBits := 0, 0, 0, 0
