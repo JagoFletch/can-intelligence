@@ -221,8 +221,8 @@ func TestBulkBackgroundNoiseDerivesMoreThan4096BitsFromSession(t *testing.T) {
 			}
 			query := fmt.Sprintf(`
 				INSERT INTO can_frames (capture_id, timestamp, interface, can_id, is_extended, is_remote, is_error, dlc, data)
-				VALUES (1, '2026-12-12T00:00:%02dZ', 'vcan0', %d, 0, 0, 0, 8, %s)
-			`, message*2+frame, canID, data)
+				VALUES (1, '2026-12-12T00:%02d:%02dZ', 'vcan0', %d, 0, 0, 0, 8, %s)
+			`, (message*2+frame)/60, (message*2+frame)%60, canID, data)
 			if _, err := app.db.Exec(query); err != nil {
 				t.Fatalf("insert message %d frame %d: %v", message, frame, err)
 			}
@@ -268,7 +268,7 @@ func TestBulkBackgroundNoiseDerivesMoreThan4096BitsFromSession(t *testing.T) {
 	if exclusions != 4160 {
 		t.Fatalf("stored %d exclusions, want 4160", exclusions)
 	}
-	if rawFrames != 130 {
-		t.Fatalf("raw frame count = %d, want 130 retained frames", rawFrames)
+	if rawFrames != 131 {
+		t.Fatalf("raw frame count = %d, want 131 retained frames (including the pre-session fixture)", rawFrames)
 	}
 }
