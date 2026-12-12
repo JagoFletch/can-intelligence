@@ -1205,7 +1205,7 @@ function renderManualActivity() {
     const item=document.createElement('button');item.type='button';item.className='message-list-item';
     item.setAttribute('aria-pressed',key===manualSelectedMessageKey?'true':'false');
     const previousSeen=manualMessageLastSeen.get(key)||'';
-    if(message.last_seen&&message.last_seen!==previousSeen)item.classList.add('is-live-active');
+    item.classList.toggle('is-live-active',!!message.last_seen&&message.last_seen!==previousSeen);
     manualMessageLastSeen.set(key,message.last_seen||previousSeen);
     const top=document.createElement('span');top.className='message-list-top';
     const id=document.createElement('span');id.className='message-list-id mono';id.textContent=message.can_id_hex;
