@@ -75,7 +75,7 @@ ORDER BY c.id;
 
 export_csv "activity-sessions.csv" "
 SELECT id, network_id, interface, capture_id_started, started_at,
-       ended_at, start_frame_id, end_frame_id, status
+       ended_at, start_frame_id, activity_start_frame_id, end_frame_id, status
 FROM activity_sessions
 ORDER BY id;
 "

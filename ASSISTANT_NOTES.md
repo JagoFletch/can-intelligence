@@ -15,11 +15,13 @@ Automatic CAN reception, interface preparation and raw-frame storage remain acti
 
 ### Signal Activity workflow
 
-1. Start a manually defined activity session.
-2. Let the vehicle remain untouched while the changing-bit count settles.
-3. End the session.
-4. Select individual active bits or bytes to register as background noise.
-5. Start a new session to inspect the remaining unexcluded activity.
+1. Start a manually defined activity session; the current activity window starts at its frame boundary.
+2. Observe the live CAN messages while the vehicle is untouched.
+3. Use **Clear current activity** to advance the display boundary. All earlier messages disappear from the workspace, but their raw frames and the original session boundary remain stored.
+4. Operate one switch, pedal or control. Only frames arriving after the clear boundary contribute to the live activity list, including messages/fields already seen before the clear.
+5. End the session when the investigation is complete. Individual fields can then be manually registered as persistent background noise or discoveries.
+
+The clear action is session-local and must not create persistent background-noise exclusions. Existing manually registered exclusions remain persistent across sessions.
 
 Sessions only define raw-frame ID boundaries; they do not start, stop or reconfigure the receiver.
 
