@@ -317,10 +317,12 @@ func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Req
 			message = &messageActivity{}
 			messages[key] = message
 		}
-		for byteIndex, value := range data {
-			if byteIndex >= 8 {
-				break
-			}
+		dataLength := len(data)
+		if dataLength > 8 {
+			dataLength = 8
+		}
+		for byteIndex := 0; byteIndex < dataLength; byteIndex++ {
+			value := data[byteIndex]
 			for bitIndex := 0; bitIndex < 8; bitIndex++ {
 				position := byteIndex*8 + bitIndex
 				bit := &message.bits[position]
@@ -331,6 +333,11 @@ func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Req
 				bit.previous = current
 				bit.seen = true
 			}
+		}
+		// A missing byte is not a sample of zero. Break continuity so a later
+		// reappearing byte cannot create a false transition across a short-DLC frame.
+		for position := dataLength * 8; position < 64; position++ {
+			message.bits[position].seen = false
 		}
 	}
 	rowsErr := rows.Err()
