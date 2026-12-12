@@ -225,8 +225,8 @@ func (a *App) handleManualBackgroundNoise(w http.ResponseWriter, r *http.Request
 }
 
 
-// handleBulkManualBackgroundNoise registers active individual bits from the
-// messages currently displayed. It deliberately never creates whole-message
+// handleBulkManualBackgroundNoise registers validated active individual bits
+// from the selected session. It deliberately never creates whole-message
 // or byte-wide exclusions.
 func (a *App) handleBulkManualBackgroundNoise(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
