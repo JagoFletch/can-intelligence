@@ -20,7 +20,7 @@ func migrateToV21(db *sql.DB) error {
     "INSERT INTO app_preferences(preference_key,value,updated_at) VALUES('default_activity_mode','control',?)",
   }
   for i, statement := range steps {
-    if i == 5 { _, err = tx.Exec(statement, time.Now().UTC().Format(time.RFC3339Nano)) } else { _, err = tx.Exec(statement) }
+    if i == 6 { _, err = tx.Exec(statement, time.Now().UTC().Format(time.RFC3339Nano)) } else { _, err = tx.Exec(statement) }
     if err != nil { return rollback(fmt.Errorf("dual activity mode migration step %d: %w", i+1, err)) }
   }
   if _, err = tx.Exec(`INSERT INTO schema_version(version,applied_at) VALUES(21,?)`, time.Now().UTC().Format(time.RFC3339Nano)); err != nil { return rollback(fmt.Errorf("cannot record schema version 21: %w", err)) }
