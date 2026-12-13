@@ -33,6 +33,7 @@ requireText(main, 'cell.classList.add("field-collapsed")', 'hidden bits collapse
 requireText(grid, "activity_grid_field_filters WHERE session_id=? AND status='hidden'", 'hidden fields are checked during incremental live frame processing');
 requireText(gridFields, 'addStableGridFieldFilters', 'Hide Repeating hides stable fields rather than entire CAN IDs');
 requireText(gridFields, 'resetReactivatedGridFields', 'clearing activity establishes a fresh field baseline');
+requireText(gridFields, 'convertLegacyGridIDFiltersToFields', 'legacy whole-ID exclusions are converted to monitored fields');
 requireText(main, 'Name this CAN message', 'grid message can be manually registered as a discovery');
 requireText(main, 'Name byte ', 'individual bytes can be manually registered');
 requireText(main, 'Name bit', 'individual bits can be manually registered');
