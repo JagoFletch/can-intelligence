@@ -55,16 +55,28 @@ func TestLiveGridHidesRegularMessagesAndCanRestoreThem(t *testing.T) {
 	if filterResult.HiddenCount != 1 { t.Fatalf("hidden_count=%d, want 1; body=%s", filterResult.HiddenCount, hide.Body.String()) }
 
 	code, response, messages, next = read()
-	if code != http.StatusOK || len(messages) != 0 { t.Fatalf("regular ID remained visible: status=%d messages=%+v body=%s", code, messages, response.Body.String()) }
+	if code != http.StatusOK || len(messages) != 1 { t.Fatalf("field-level filtering should keep the CAN ID visible: status=%d messages=%+v body=%s", code, messages, response.Body.String()) }
 	cursor = next
+
+	detail := httptest.NewRecorder()
+	detailReq := httptest.NewRequest(http.MethodGet, "/api/activity-sessions/grid/message?session_id="+strconv.FormatInt(sessionID,10)+"&can_id=291&extended=0", nil)
+	app.handleActivityGridMessage(detail, detailReq)
+	var detailPayload struct { Filters []activityGridFieldFilter `json:"field_filters"` }
+	if err := json.Unmarshal(detail.Body.Bytes(), &detailPayload); err != nil { t.Fatal(err) }
+	if len(detailPayload.Filters) != 1 || detailPayload.Filters[0].BitLength != 8 || detailPayload.Filters[0].Status != "hidden" { t.Fatalf("repeating filter should hide the stable byte, not the CAN ID: %+v", detailPayload.Filters) }
 
 	restore := httptest.NewRecorder()
 	body = "{\"session_id\":" + strconv.FormatInt(sessionID,10) + ",\"action\":\"restore\"}"
 	app.handleActivityGridFilter(restore, httptest.NewRequest(http.MethodPost, "/api/activity-sessions/grid/filter", strings.NewReader(body)))
 	if restore.Code != http.StatusOK { t.Fatalf("restore: %d %s", restore.Code, restore.Body.String()) }
 	code, response, messages, _ = read()
-	if code != http.StatusOK || len(messages) != 1 { t.Fatalf("restore did not show the ID again: status=%d messages=%+v body=%s", code, messages, response.Body.String()) }
+	if code != http.StatusOK || len(messages) != 1 { t.Fatalf("unhide should retain the CAN ID: status=%d messages=%+v body=%s", code, messages, response.Body.String()) }
 	if messages[0].Frames != 8 || !messages[0].Regular { t.Fatalf("restored stats do not include all pre-filter frames: %+v", messages[0]) }
+	detail = httptest.NewRecorder()
+	app.handleActivityGridMessage(detail, detailReq)
+	detailPayload = struct { Filters []activityGridFieldFilter `json:"field_filters"` }{}
+	if err := json.Unmarshal(detail.Body.Bytes(), &detailPayload); err != nil { t.Fatal(err) }
+	if len(detailPayload.Filters) != 1 || detailPayload.Filters[0].Status != "unhidden" { t.Fatalf("restore did not retain the field as unhidden: %+v", detailPayload.Filters) }
 
 	var rawCount int
 	if err := app.db.QueryRow("SELECT COUNT(*) FROM can_frames").Scan(&rawCount); err != nil { t.Fatal(err) }
