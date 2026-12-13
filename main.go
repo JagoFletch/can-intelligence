@@ -1119,9 +1119,11 @@ async function showManualGridMessage(item) {
     const filters=new Map((data.field_filters||[]).map(filter=>[filter.start_bit+":"+filter.bit_length,filter]));
     const addFilterControl=(container,startBit,bitLength,filter,label)=>{
       if(filter&&filter.status==="reactivated") { const notice=document.createElement("span");notice.className="field-reactivated";notice.textContent="Changed — reinstated";container.appendChild(notice); }
-      else if(filter&&filter.status==="hidden") { const notice=document.createElement("span");notice.className="field-hidden";notice.textContent="Hidden · monitoring";container.appendChild(notice); }
-      if(manualSelectedSessionStatus==="active") {
-        const action=filter&&filter.status==="hidden"?"unhide":"hide";
+      else if(filter&&filter.status==="hidden") { const notice=document.createElement("span");notice.className="field-hidden";notice.textContent=manualSelectedSessionStatus==="active"?"Hidden · monitoring":"Hidden in this session";container.appendChild(notice); }
+      const canHide=manualSelectedSessionStatus==="active";
+      const canUnhide=!!filter&&filter.status==="hidden";
+      if(canHide||canUnhide) {
+        const action=canUnhide?"unhide":"hide";
         const control=document.createElement("button");control.type="button";control.className="signal-activity-filter-button";control.textContent=action==="hide"?"Hide "+label:"Unhide "+label;
         control.addEventListener("click",()=>applyManualGridFieldFilter(message,startBit,bitLength,action,control));container.appendChild(control);
       }
@@ -1145,7 +1147,7 @@ async function showManualGridMessage(item) {
   } catch(error) { body.textContent="Could not load message detail: "+error.message; }
 }
 async function applyManualGridFilter(action) {
-  if(!manualSelectedSessionID||manualSelectedSessionStatus!=="active"||manualGridFilterBusy)return;
+  if(!manualSelectedSessionID||(manualSelectedSessionStatus!=="active"&&action!=="restore")||manualGridFilterBusy)return;
   manualGridFilterBusy=true;
   try {
     const names={hide_regular:"identify stable bytes and bits in regularly repeating messages",clear_to_now:"hide the current activity baseline and start a fresh observation window",restore:"unhide all manually hidden CAN IDs, bytes and bits"};
