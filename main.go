@@ -1057,7 +1057,7 @@ async function showManualGridMessage(item) {
 async function applyManualGridFilter(action) {
   if(!manualSelectedSessionID||manualSelectedSessionStatus!=="active")return;
   if(action==="hide_regular") { while(manualGridBusy)await new Promise(resolve=>setTimeout(resolve,25)); await pollManualGrid(); }
-  const names={hide_regular:"hide regularly repeating IDs (at least 8 frames over 3 seconds, up to 10-second intervals, low timing variation)",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
+  const names={hide_regular:"hide regularly repeating IDs (at least 8 frames over 3 seconds, low timing variation)",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
   if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
   try { const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
     
