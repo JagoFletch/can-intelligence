@@ -15,6 +15,8 @@ function requireText(source, text, description) {
 
 requireText(main, 'let manualActivityRequestID = 0;', 'activity request generation counter');
 requireText(main, 'id="manual-analysis-mode"', 'session analysis mode is selected before start');
+requireText(main, 'manualSelectedSessionStartFrameID=current?Number(current.start_frame_id)||1:1;', 'grid session resume honours its original frame boundary');
+requireText(main, 'start_frame_id:manualSelectedSessionStartFrameID', 'resumed grid does not replay pre-session CAN frames');
 requireText(main, 'manualJSON("/api/activity-preferences"', 'remembered activity mode preference is persisted');
 requireText(main, 'id="manual-grid-label-toggle"', 'labelled and compact CAN grid toggle exists');
 requireText(main, 'setInterval(pollManualGrid,250)', 'live grid polls at 250ms while active');
