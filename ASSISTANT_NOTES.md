@@ -46,7 +46,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 
 - Preserve all raw CAN frames and capture history.
 - Preserve historical analysis, training, interpretation and baseline tables/records. Do not drop or rewrite them as part of UI/source retirement.
-- Keep every historical schema migration required to upgrade existing databases. Current application schema version is 21; migration v13 was moved into its own migration file when the old candidate-based hidden-signal implementation was retired.
+- Keep every historical schema migration required to upgrade existing databases. Current application schema version is 22; migration v13 was moved into its own migration file when the old candidate-based hidden-signal implementation was retired.
 - Do not delete data merely because its former UI or analysis code has been retired.
 - Automatic factual CAN-message catalogue maintenance in `discovery.go` is not semantic interpretation and may remain. It is best-effort and runs in a separate transaction after raw-frame commits; catalogue errors must never roll back raw frames or stop the receiver.
 - SocketCAN error frames must retain `is_error=1` and must not be catalogued as ordinary CAN messages.
