@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"strings"
 	"time"
@@ -97,7 +98,7 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 		return
 	}
 	var request struct { AnalysisMode string `json:"analysis_mode"` }
-	if r.Body != nil { _ = json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&request) }
+	if r.Body != nil { if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&request);err!=nil&&err!=io.EOF { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid session analysis mode"});return } }
 	mode := strings.ToLower(strings.TrimSpace(request.AnalysisMode))
 	if mode == "" {
 		if err := a.db.QueryRow("SELECT value FROM app_preferences WHERE preference_key='default_activity_mode'").Scan(&mode); err != nil && err != sql.ErrNoRows { writeJSON(w,500,map[string]string{"error":"Cannot read default activity mode: "+err.Error()}); return }
