@@ -745,6 +745,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 .grid-squircle.has-reactivated { background:#f5d76e; border-color:#b88a16; color:#29220d; box-shadow:0 0 0 2px rgba(245,215,110,.28); }
 .field-hidden,.field-reactivated { display:inline-block; margin:6px 8px 4px 0; padding:3px 7px; border-radius:6px; font-size:12px; }
 .field-hidden { background:var(--surface-raised); color:var(--muted); border:1px solid var(--line); }
+.field-collapsed { opacity:.72; border-style:dashed; }
 .field-reactivated { background:#f5d76e; color:#29220d; border:1px solid #b88a16; font-weight:700; }
 .grid-squircle:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media(max-width:900px) {
@@ -1128,11 +1129,14 @@ async function showManualGridMessage(item) {
     for(const byte of message.bytes||[]) {
       const row=document.createElement("div");row.className="byte-card";const title=document.createElement("strong");title.textContent="Byte "+byte.index+" · latest "+Number(byte.last_value).toString(16).padStart(2,"0").toUpperCase()+" · "+byte.changes+" changes";row.appendChild(title);
       const byteFilter=filters.get(byte.start_bit+":8");addFilterControl(row,byte.start_bit,8,byteFilter,"byte "+byte.index);
+      if(byteFilter&&byteFilter.status==="hidden") { row.classList.add("field-collapsed");body.appendChild(row);continue; }
       if(data.can_save_discoveries&&byte.changes>0) { const saveByte=document.createElement("button");saveByte.type="button";saveByte.className="signal-activity-filter-button";saveByte.textContent="Name byte "+byte.index;saveByte.addEventListener("click",()=>saveGridDiscovery(message,byte.start_bit,8,saveByte));row.appendChild(saveByte); }
       const bits=document.createElement("div");bits.className="bit-grid";
       for(const bit of byte.bits||[]) {
-        const cell=document.createElement("div");cell.className="bit-cell";const label=document.createElement("strong");label.textContent="Bit "+bit.start_bit;const stat=document.createElement("div");stat.className="bit-stats";stat.textContent="0: "+bit.zero_count+" · 1: "+bit.one_count+" · changes: "+bit.transitions;cell.append(label,stat);
-        const bitFilter=filters.get(bit.start_bit+":1");addFilterControl(cell,bit.start_bit,1,bitFilter,"bit "+bit.start_bit);
+        const cell=document.createElement("div");cell.className="bit-cell";const label=document.createElement("strong");label.textContent="Bit "+bit.start_bit;const stat=document.createElement("div");stat.className="bit-stats";stat.textContent="0: "+bit.zero_count+" · 1: "+bit.one_count+" · changes: "+bit.transitions;
+        const bitFilter=filters.get(bit.start_bit+":1");
+        if(bitFilter&&bitFilter.status==="hidden") { cell.classList.add("field-collapsed");cell.appendChild(label);addFilterControl(cell,bit.start_bit,1,bitFilter,"bit "+bit.start_bit);bits.appendChild(cell);continue; }
+        cell.append(label,stat);addFilterControl(cell,bit.start_bit,1,bitFilter,"bit "+bit.start_bit);
         if(data.can_save_discoveries&&bit.transitions>0) { const saveBit=document.createElement("button");saveBit.type="button";saveBit.className="signal-activity-filter-button";saveBit.textContent="Name bit";saveBit.addEventListener("click",()=>saveGridDiscovery(message,bit.start_bit,1,saveBit));cell.appendChild(saveBit); }
         bits.appendChild(cell);
       }
