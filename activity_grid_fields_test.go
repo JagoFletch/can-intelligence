@@ -67,9 +67,19 @@ func TestGridHiddenBitIsMonitoredAndReactivatedIndependently(t *testing.T) {
 	poll()
 	states=readFilters()
 	if states[0]!="reactivated" || states[1]!="reactivated" { t.Fatalf("both independently changed bits should be reinstated: %v",states) }
+	clearBody:=`{"session_id":`+strconv.FormatInt(sid,10)+`,"action":"clear_to_now"}`
+	clear:=httptest.NewRecorder()
+	app.handleActivityGridFilter(clear,httptest.NewRequest(http.MethodPost,"/api/activity-sessions/grid/filter",strings.NewReader(clearBody)))
+	if clear.Code!=http.StatusOK { t.Fatalf("clear baseline: %d %s",clear.Code,clear.Body.String()) }
+	states=readFilters()
+	if states[0]!="hidden" || states[1]!="hidden" { t.Fatalf("new baseline should reset prior reactivations to hidden: %v",states) }
+	insert(5,[]byte{0x02})
+	poll()
+	states=readFilters()
+	if states[0]!="reactivated" || states[1]!="hidden" { t.Fatalf("post-baseline bit change was not isolated: %v",states) }
 	var rawFrames int
 	if err:=app.db.QueryRow("SELECT COUNT(*) FROM can_frames").Scan(&rawFrames);err!=nil { t.Fatal(err) }
-	if rawFrames!=4 { t.Fatalf("raw frames=%d, want 4 retained",rawFrames) }
+	if rawFrames!=5 { t.Fatalf("raw frames=%d, want 5 retained",rawFrames) }
 }
 
 func TestGridHiddenByteIsReactivatedWhenValueChanges(t *testing.T) {
