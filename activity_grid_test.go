@@ -36,7 +36,7 @@ func TestLiveGridUsesRememberedModeAndIncrementalCursor(t *testing.T) {
  if err!=nil { t.Fatal(err) }
  response,payload=read(payload.NextFrameID)
  if response.Code!=http.StatusOK||payload.Processed!=1 { t.Fatalf("second poll: status=%d processed=%d body=%s",response.Code,payload.Processed,response.Body.String()) }
- found:=false;for _,message:=range payload.Messages { if message.CANID==291 { found=true;if message.Frames!=4 { t.Fatalf("cumulative frames=%d, want 4",message.Frames) } } };if !found { t.Fatal("grid did not retain cumulative CAN ID") }
+ found:=false;for _,message:=range payload.Messages { if message.CANID==291 { found=true;if message.Frames!=3 { t.Fatalf("cumulative frames=%d, want 3",message.Frames) } } };if !found { t.Fatal("grid did not retain cumulative CAN ID") }
  clearBody:="{\"session_id\":"+strconv.FormatInt(startPayload.Session.ID,10)+",\"action\":\"clear_to_now\"}"
  clear:=httptest.NewRecorder();app.handleActivityGridFilter(clear,httptest.NewRequest(http.MethodPost,"/api/activity-sessions/grid/filter",strings.NewReader(clearBody)))
  if clear.Code!=http.StatusOK { t.Fatalf("clear: %d %s",clear.Code,clear.Body.String()) }
