@@ -54,7 +54,7 @@ func TestLiveGridHidesStableFieldsInRegularMessagesAndCanRestoreThem(t *testing.
 	if hide.Code != http.StatusOK { t.Fatalf("hide regular: %d %s", hide.Code, hide.Body.String()) }
 	var filterResult struct { HiddenCount int `json:"hidden_count"`; Boundary int64 `json:"boundary_frame_id"` }
 	if err := json.Unmarshal(hide.Body.Bytes(), &filterResult); err != nil { t.Fatal(err) }
-	if filterResult.HiddenCount != 1 { t.Fatalf("hidden_count=%d, want 1; body=%s", filterResult.HiddenCount, hide.Body.String()) }
+	if filterResult.HiddenCount != 7 { t.Fatalf("hidden_count=%d, want 7 stable bits; body=%s", filterResult.HiddenCount, hide.Body.String()) }
 
 	code, response, messages, next = read()
 	if code != http.StatusOK || len(messages) != 1 { t.Fatalf("field-level filtering should keep the CAN ID visible: status=%d messages=%+v body=%s", code, messages, response.Body.String()) }
