@@ -991,8 +991,8 @@ function renderManualGrid(liveKeys=new Set()) {
   }
   setText("manual-grid-status",items.length+" CAN IDs · cursor "+manualGridCursor+" · polling live activity");
 }
-async function pollManualGrid() {
-  if(manualGridBusy||manualGridFilterBusy||!manualSelectedSessionID||manualCurrentSessionMode!=="grid")return;
+async function pollManualGrid(allowDuringFilter=false) {
+  if(manualGridBusy||(manualGridFilterBusy&&!allowDuringFilter)||!manualSelectedSessionID||manualCurrentSessionMode!=="grid")return;
   manualGridBusy=true;
   try {
     const requestStarted=performance.now();
@@ -1058,13 +1058,16 @@ async function showManualGridMessage(item) {
 }
 async function applyManualGridFilter(action) {
   if(!manualSelectedSessionID||manualSelectedSessionStatus!=="active"||manualGridFilterBusy)return;
-  if(action==="hide_regular") { while(manualGridBusy)await new Promise(resolve=>setTimeout(resolve,25)); await pollManualGrid(); }
   manualGridFilterBusy=true;
   try {
     const names={hide_regular:"hide regularly repeating IDs (at least 8 frames over 3 seconds, low timing variation)",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
     if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
+    if(action==="hide_regular") {
+      while(manualGridBusy)await new Promise(resolve=>setTimeout(resolve,25));
+      await pollManualGrid(true);
+    }
     const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
-    await pollManualGrid();
+    await pollManualGrid(true);
     setText("manual-grid-status",action==="clear_to_now"?"Cleared through saved frame "+result.boundary_frame_id+". New activity will appear.":action==="hide_regular"?"Hidden "+result.hidden_count+" regularly repeating CAN IDs. Raw frames retained.":"Restored hidden grid IDs; raw frames retained.");
   } catch(error) { setText("manual-grid-status","Could not update grid filter: "+error.message); }
   finally { manualGridFilterBusy=false; }
