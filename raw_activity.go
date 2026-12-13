@@ -43,6 +43,7 @@ type rawActivityMessage struct {
 	CANIDHex  string `json:"can_id_hex"`
 	Extended  bool `json:"extended"`
 	Frames    int64 `json:"frames"`
+	DLC       int `json:"dlc"`
 	FirstSeen string `json:"first_seen"`
 	LastSeen  string `json:"last_seen"`
 	NewSinceBaseline bool `json:"new_since_baseline"`
@@ -197,6 +198,7 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 			order = append(order, key)
 		}
 		message.item.Frames++
+		message.item.DLC = dlc
 		message.item.LastSeen = timestamp
 		totalFrames++
 

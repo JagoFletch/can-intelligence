@@ -4,7 +4,9 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
+	"strings"
 	"time"
 )
 
@@ -19,6 +21,7 @@ type activitySession struct {
 	ActivityStartFrameID int64 `json:"activity_start_frame_id"`
 	EndFrameID     *int64 `json:"end_frame_id,omitempty"`
 	Status         string `json:"status"`
+	AnalysisMode string `json:"analysis_mode"`
 }
 
 // recoverInterruptedActivitySessions closes any window left active by an
@@ -40,7 +43,7 @@ func (a *App) handleActivitySessions(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		rows, err := a.db.Query(`
 			SELECT id, network_id, interface, capture_id_started, started_at,
-			       ended_at, start_frame_id, activity_start_frame_id, end_frame_id, status
+			       ended_at, start_frame_id, activity_start_frame_id, end_frame_id, status, analysis_mode
 			FROM activity_sessions
 			ORDER BY id DESC
 			LIMIT 25
@@ -57,7 +60,7 @@ func (a *App) handleActivitySessions(w http.ResponseWriter, r *http.Request) {
 			var endFrameID sql.NullInt64
 			if err := rows.Scan(&item.ID, &item.NetworkID, &item.Interface,
 				&item.CaptureIDStart, &item.StartedAt, &endedAt,
-				&item.StartFrameID, &item.ActivityStartFrameID, &endFrameID, &item.Status); err != nil {
+				&item.StartFrameID, &item.ActivityStartFrameID, &endFrameID, &item.Status, &item.AnalysisMode); err != nil {
 				writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot read activity session: " + err.Error()})
 				return
 			}
@@ -94,6 +97,15 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Continuous CAN receiver is not available"})
 		return
 	}
+	var request struct { AnalysisMode string `json:"analysis_mode"` }
+	if r.Body != nil { if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&request);err!=nil&&err!=io.EOF { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid session analysis mode"});return } }
+	mode := strings.ToLower(strings.TrimSpace(request.AnalysisMode))
+	if mode == "" {
+		if err := a.db.QueryRow("SELECT value FROM app_preferences WHERE preference_key='default_activity_mode'").Scan(&mode); err != nil && err != sql.ErrNoRows { writeJSON(w,500,map[string]string{"error":"Cannot read default activity mode: "+err.Error()}); return }
+	}
+	if mode == "" { mode = activityModeControl }
+	if mode != activityModeControl && mode != activityModeGrid { writeJSON(w,400,map[string]string{"error":"analysis_mode must be control or grid"}); return }
+	_, _ = a.db.Exec("INSERT INTO app_preferences(preference_key,value,updated_at) VALUES('default_activity_mode',?,?) ON CONFLICT(preference_key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",mode,time.Now().UTC().Format(time.RFC3339Nano))
 	captureStatus := a.capture.getStatus()
 	if !captureStatus.Running || captureStatus.CaptureID <= 0 {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "Wait for the automatic CAN receiver to be running before starting an activity session"})
@@ -131,9 +143,9 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 	now := time.Now().UTC().Format(time.RFC3339Nano)
 	result, err := tx.Exec(`
 		INSERT INTO activity_sessions
-			(network_id, interface, capture_id_started, started_at, start_frame_id, activity_start_frame_id, status)
-		VALUES (?, ?, ?, ?, ?, ?, 'active')
-	`, networkID, captureStatus.Interface, captureStatus.CaptureID, now, startFrameID, startFrameID)
+			(network_id, interface, capture_id_started, started_at, start_frame_id, activity_start_frame_id, status, analysis_mode)
+		VALUES (?, ?, ?, ?, ?, ?, 'active', ?)
+	`, networkID, captureStatus.Interface, captureStatus.CaptureID, now, startFrameID, startFrameID, mode)
 	if err != nil {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "Cannot start activity session: " + err.Error()})
 		return
@@ -151,9 +163,9 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 		"ok": true, "session": activitySession{
 			ID: id, NetworkID: networkID, Interface: captureStatus.Interface,
 			CaptureIDStart: captureStatus.CaptureID, StartedAt: now,
-			StartFrameID: startFrameID, ActivityStartFrameID: startFrameID, Status: "active",
+			StartFrameID: startFrameID, ActivityStartFrameID: startFrameID, Status: "active", AnalysisMode: mode,
 		},
-		"receiver_unchanged": true,
+		"receiver_unchanged": true, "analysis_mode": mode,
 	})
 }
 
