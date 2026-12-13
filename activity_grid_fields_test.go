@@ -19,12 +19,12 @@ func TestGridHiddenBitIsMonitoredAndReactivatedIndependently(t *testing.T) {
 	var start struct { Session struct { ID int64 `json:"id"`; StartFrameID int64 `json:"start_frame_id"` } `json:"session"` }
 	if err := json.Unmarshal(started.Body.Bytes(),&start); err != nil { t.Fatal(err) }
 	sid := start.Session.ID
-	insert := func(id int, value string) {
+	insert := func(id int, value []byte) {
 		t.Helper()
 		_,err:=app.db.Exec("INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,is_extended,is_remote,is_error,dlc,data) VALUES(?,1,?, 'vcan0',291,0,0,0,1,?)",id,"2026-12-13T00:00:00."+strconv.Itoa(id)+"00Z",value)
 		if err!=nil { t.Fatal(err) }
 	}
-	insert(2,"X'00'")
+	insert(2,[]byte{0x00})
 	cursor:=start.Session.StartFrameID-1
 	poll:=func() {
 		t.Helper()
@@ -58,12 +58,12 @@ func TestGridHiddenBitIsMonitoredAndReactivatedIndependently(t *testing.T) {
 	poll()
 	hide(0)
 	hide(1)
-	insert(3,"X'01'")
+	insert(3,[]byte{0x01})
 	poll()
 	states:=readFilters()
 	if states[0]!="reactivated" { t.Fatalf("changed bit 0 status=%q; states=%v",states[0],states) }
 	if states[1]!="hidden" { t.Fatalf("unchanged bit 1 should remain hidden, got %q",states[1]) }
-	insert(4,"X'03'")
+	insert(4,[]byte{0x03})
 	poll()
 	states=readFilters()
 	if states[0]!="reactivated" || states[1]!="reactivated" { t.Fatalf("both independently changed bits should be reinstated: %v",states) }
