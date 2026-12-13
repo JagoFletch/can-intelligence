@@ -1132,7 +1132,7 @@ async function applyManualGridFilter(action) {
   if(!manualSelectedSessionID||manualSelectedSessionStatus!=="active"||manualGridFilterBusy)return;
   manualGridFilterBusy=true;
   try {
-    const names={hide_regular:"hide regularly repeating IDs (at least 8 frames over 3 seconds, low timing variation)",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
+    const names={hide_regular:"identify stable bytes and bits in regularly repeating messages",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
     if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
     if(action==="hide_regular") {
       while(manualGridBusy)await new Promise(resolve=>setTimeout(resolve,25));
@@ -1140,7 +1140,7 @@ async function applyManualGridFilter(action) {
     }
     const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
     await pollManualGrid(true);
-    setText("manual-grid-status",action==="clear_to_now"?"Cleared through saved frame "+result.boundary_frame_id+". New activity will appear.":action==="hide_regular"?"Hidden "+result.hidden_count+" regularly repeating CAN IDs. Raw frames retained.":"Restored hidden grid IDs; raw frames retained.");
+    setText("manual-grid-status",action==="clear_to_now"?"Cleared through saved frame "+result.boundary_frame_id+". New activity will appear.":action==="hide_regular"?"Hidden "+result.hidden_count+" stable byte/bit fields in regularly repeating messages. Hidden fields remain monitored; raw frames retained.":"Restored hidden grid IDs; raw frames retained.");
   } catch(error) { setText("manual-grid-status","Could not update grid filter: "+error.message); }
   finally { manualGridFilterBusy=false; }
 }
