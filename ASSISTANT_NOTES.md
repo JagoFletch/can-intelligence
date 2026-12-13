@@ -73,6 +73,12 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 - Before deployment, verify branch, local commit, upstream commit and clean worktree. Back up both the live executable and SQLite database, verify checksums, deploy, restart and verify health/capture/session endpoints.
 - Preserve the existing automatic HOME/VAN network selection and receive-only HS-CAN setup.
 
+### SSH testing and CAN mode
+
+- When the user connects to the Raspberry Pi over SSH, they are at home. HOME mode is therefore expected during SSH-based tests, and `vcan0` will be present and shown. Treat `vcan0` in this context as normal expected behaviour, not as evidence of a fault or a failed CANable connection.
+- Do not tell the user to switch to VAN mode, connect the physical CANable, or investigate the absence of the physical CAN interface during an ordinary SSH/home test.
+- Only diagnose physical Transit CAN / VAN-mode operation when the user explicitly says they are carrying out an away-from-home vehicle test or otherwise confirms VAN mode.
+
 ## SSH session safety
 
 - Never include `exit`, `logout`, `exec`, or another shell-terminating command in a block intended for the user's interactive SSH session.
