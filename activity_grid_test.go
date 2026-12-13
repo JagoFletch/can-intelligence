@@ -31,6 +31,7 @@ func TestLiveGridUsesRememberedModeAndIncrementalCursor(t *testing.T) {
  if response.Code!=http.StatusOK { t.Fatalf("grid read: %d %s",response.Code,response.Body.String()) }
  if payload.Processed!=3||payload.NextFrameID!=4 { t.Fatalf("first poll processed=%d cursor=%d, want 3/4",payload.Processed,payload.NextFrameID) }
  if len(payload.Messages)!=2 { t.Fatalf("grid messages=%d, want 2",len(payload.Messages)) }
+ reloadResponse,reloadPayload:=read(0);if reloadResponse.Code!=http.StatusOK||reloadPayload.Processed!=0||len(reloadPayload.Messages)!=2 { t.Fatalf("reloaded grid should resume persisted cursor without replay: status=%d processed=%d messages=%d",reloadResponse.Code,reloadPayload.Processed,len(reloadPayload.Messages)) }
  _,err=app.db.Exec("INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,is_extended,is_remote,is_error,dlc,data) VALUES(5,1,'2026-12-11T00:00:00.400Z','vcan0',291,0,0,0,1,X'04')")
  if err!=nil { t.Fatal(err) }
  response,payload=read(payload.NextFrameID)
