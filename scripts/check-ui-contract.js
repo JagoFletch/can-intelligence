@@ -4,6 +4,7 @@ const vm = require('node:vm');
 
 const main = fs.readFileSync('main.go', 'utf8');
 const sessions = fs.readFileSync('activity_sessions.go', 'utf8');
+const grid = fs.readFileSync('activity_grid.go', 'utf8');
 const recovery = fs.readFileSync('session.go', 'utf8');
 const capture = fs.readFileSync('capture.go', 'utf8');
 const exporter = fs.readFileSync('scripts/export-dataset.sh', 'utf8');
@@ -20,8 +21,8 @@ requireText(main, 'setInterval(pollManualGrid,250)', 'live grid polls at 250ms w
 requireText(main, 'after_frame_id=', 'live grid requests only frames after its incremental cursor');
 requireText(grid, 'activity_grid_session_state', 'session-wide clear-to-now boundary is persisted');
 requireText(main, 'const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;', 'workspace resumes only active or explicitly retained session');
-requireText(main, 'const activityLoaded=await loadManualActivity(true);', 'start session forces a fresh activity read after any in-flight poll');
-requireText(main, 'try {await refreshManualSessions(sessionID);await loadManualActivity(true);}', 'end session retains its completed workspace during the current page visit');
+requireText(main, 'manualAnalysisMode===\'grid\'?(startManualGrid(data.session),true):await loadManualActivity(true)', 'start session opens only its selected analysis mode');
+requireText(main, 'if(manualAnalysisMode===\'grid\')await pollManualGrid();else await loadManualActivity(true);', 'end session retains the correct analysis workspace');
 requireText(sessions, 'ORDER BY id DESC', 'session API returns newest session first');
 requireText(main, 'requestID!==manualActivityRequestID||sessionID!==manualSelectedSessionID', 'stale activity response guard');
 requireText(main, "if(!sessionID){", 'empty session selection handling');
@@ -34,7 +35,7 @@ requireText(main, 'body:JSON.stringify({session_id:sessionID})', 'end request in
 requireText(main, "manualJSON('/api/activity-sessions/activity/reset'", 'activity reset uses its dedicated endpoint');
 requireText(main, "bulkButton.textContent='Exclude baseline'", 'activity baseline control has clear semantics');
 requireText(main, 'payload.baseline_applied&&bit.baseline_changed', 'baseline comparisons reveal changed bits');
-requireText(main, "refreshManualSessions().then(()=>{if(manualSelectedSessionID)loadManualActivity();else{", 'historical sessions are not auto-loaded on startup');
+requireText(main, "loadActivityPreferences().then(()=>refreshManualSessions())", 'activity preferences load before the current session workspace');
 requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture interface');
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
 requireText(main, 'data-mobile-state="detail"', 'mobile message inspector state');
@@ -136,7 +137,8 @@ const apiData={
     database_frames:2,database_captures:1,database_messages:1,receiver_running:true,
     server_time:'2026-12-11T12:00:00Z',interface_exists:false,interface_state:'Not present'
   },
-  '/api/activity-sessions':{sessions:[{id:1,status:'active',started_at:'2026-12-11T12:00:00Z'}]},
+  '/api/activity-preferences':{default_mode:'control'},
+  '/api/activity-sessions':{sessions:[{id:1,status:'active',analysis_mode:'control',started_at:'2026-12-11T12:00:00Z'}]},
   '/api/activity-sessions/activity?session_id=1':{
     session:{id:1,status:'active'},frame_count:2,measurement_only:true,
     messages:[{network_id:1,can_id:291,can_id_hex:'0x123',extended:false,frames:2,
