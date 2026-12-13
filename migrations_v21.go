@@ -15,6 +15,7 @@ func migrateToV21(db *sql.DB) error {
     `CREATE TABLE app_preferences (preference_key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
     `CREATE TABLE activity_grid_message_stats (session_id INTEGER NOT NULL REFERENCES activity_sessions(id) ON DELETE CASCADE, can_id INTEGER NOT NULL, is_extended INTEGER NOT NULL DEFAULT 0, frame_count INTEGER NOT NULL DEFAULT 0, first_seen TEXT NOT NULL, last_seen TEXT NOT NULL, interval_count INTEGER NOT NULL DEFAULT 0, mean_interval_ms REAL NOT NULL DEFAULT 0, m2 REAL NOT NULL DEFAULT 0, last_frame_id INTEGER NOT NULL, PRIMARY KEY(session_id,can_id,is_extended))`,
     `CREATE TABLE activity_grid_filters (session_id INTEGER NOT NULL REFERENCES activity_sessions(id) ON DELETE CASCADE, can_id INTEGER NOT NULL, is_extended INTEGER NOT NULL DEFAULT 0, reason TEXT NOT NULL, through_frame_id INTEGER NOT NULL, created_at TEXT NOT NULL, PRIMARY KEY(session_id,can_id,is_extended))`,
+    `CREATE TABLE activity_grid_session_state (session_id INTEGER PRIMARY KEY REFERENCES activity_sessions(id) ON DELETE CASCADE, clear_through_frame_id INTEGER NOT NULL DEFAULT 0)`,
     `CREATE INDEX idx_activity_grid_stats_session_last ON activity_grid_message_stats(session_id,last_frame_id)`,
     "INSERT INTO app_preferences(preference_key,value,updated_at) VALUES('default_activity_mode','control',?)",
   }
