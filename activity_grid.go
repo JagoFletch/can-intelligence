@@ -24,6 +24,7 @@ func (a *App) handleActivityPreferences(w http.ResponseWriter,r *http.Request) {
  }
 }
 func (a *App) handleActivityGrid(w http.ResponseWriter,r *http.Request) {
+ requestStarted:=time.Now()
  if r.Method!=http.MethodGet { w.Header().Set("Allow","GET");writeJSON(w,405,map[string]string{"error":"GET required"});return }
  sid,e:=strconv.ParseInt(r.URL.Query().Get("session_id"),10,64);if e!=nil||sid<=0 { writeJSON(w,400,map[string]string{"error":"Valid session_id required"});return }
  cursor,e:=strconv.ParseInt(r.URL.Query().Get("after_frame_id"),10,64);if e!=nil||cursor<0 { writeJSON(w,400,map[string]string{"error":"Valid after_frame_id required"});return }
@@ -47,9 +48,9 @@ func (a *App) handleActivityGrid(w http.ResponseWriter,r *http.Request) {
  }
  if e=tx.Commit();e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return }
  stats,e:=a.db.Query("SELECT s.can_id,s.is_extended,s.frame_count,s.first_seen,s.last_seen,s.interval_count,s.mean_interval_ms,s.m2,s.last_frame_id,COALESCE(f.through_frame_id,-1),COALESCE(g.clear_through_frame_id,0) FROM activity_grid_message_stats s LEFT JOIN activity_grid_filters f ON f.session_id=s.session_id AND f.can_id=s.can_id AND f.is_extended=s.is_extended LEFT JOIN activity_grid_session_state g ON g.session_id=s.session_id WHERE s.session_id=? ORDER BY s.last_frame_id DESC",sid)
- if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };messages:=[]gridStat{}
- for stats.Next() { var x gridStat;var ext int;var ic,through,clearThrough int64;var m2 float64;if e=stats.Scan(&x.CANID,&ext,&x.Frames,&x.FirstSeen,&x.LastSeen,&ic,&x.MeanIntervalMS,&m2,&x.LastFrameID,&through,&clearThrough);e!=nil { _=stats.Close();writeJSON(w,500,map[string]string{"error":e.Error()});return };x.Extended=ext!=0;x.CANIDHex=fmt.Sprintf("0x%X",x.CANID);if ic>=7&&x.MeanIntervalMS>0 { x.IntervalCV=math.Sqrt(math.Max(0,m2/float64(ic)))/x.MeanIntervalMS;x.Regular=x.Frames>=8&&x.MeanIntervalMS<=2000&&x.IntervalCV<=0.15 };if x.LastFrameID>through && x.LastFrameID>clearThrough { messages=append(messages,x) } }
- e=stats.Err();_ = stats.Close();if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };writeJSON(w,200,map[string]any{"session_id":sid,"mode":mode,"messages":messages,"next_frame_id":end,"processed_frames":processed,"server_time":time.Now().UTC().Format(time.RFC3339Nano),"incremental":true})
+ if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };messages:=[]gridStat{};latestFrameAgeMS:=int64(-1)
+ for stats.Next() { var x gridStat;var ext int;var ic,through,clearThrough int64;var m2 float64;if e=stats.Scan(&x.CANID,&ext,&x.Frames,&x.FirstSeen,&x.LastSeen,&ic,&x.MeanIntervalMS,&m2,&x.LastFrameID,&through,&clearThrough);e!=nil { _=stats.Close();writeJSON(w,500,map[string]string{"error":e.Error()});return };x.Extended=ext!=0;x.CANIDHex=fmt.Sprintf("0x%X",x.CANID);if stamp,err:=time.Parse(time.RFC3339Nano,x.LastSeen);err==nil { age:=time.Since(stamp).Milliseconds();if age<0 { age=0 };if latestFrameAgeMS<0||age<latestFrameAgeMS { latestFrameAgeMS=age } };if ic>=7&&x.MeanIntervalMS>0 { x.IntervalCV=math.Sqrt(math.Max(0,m2/float64(ic)))/x.MeanIntervalMS;x.Regular=x.Frames>=8&&x.MeanIntervalMS<=2000&&x.IntervalCV<=0.15 };if x.LastFrameID>through && x.LastFrameID>clearThrough { messages=append(messages,x) } }
+ e=stats.Err();_ = stats.Close();if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };writeJSON(w,200,map[string]any{"session_id":sid,"mode":mode,"messages":messages,"next_frame_id":end,"processed_frames":processed,"server_time":time.Now().UTC().Format(time.RFC3339Nano),"api_processing_ms":time.Since(requestStarted).Milliseconds(),"latest_frame_age_ms":latestFrameAgeMS,"incremental":true})
 }
 func (a *App) handleActivityGridFilter(w http.ResponseWriter,r *http.Request) {
  if r.Method!=http.MethodPost { w.Header().Set("Allow","POST");writeJSON(w,405,map[string]string{"error":"POST required"});return }
