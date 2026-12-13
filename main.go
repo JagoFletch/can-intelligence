@@ -1223,6 +1223,7 @@ function updateManualSessionControls() {
     manualSelectedSessionStatus==='active';
   $('manual-session-end').disabled=!selectedIsActive;
   $('manual-session-start').disabled=manualActiveSessionID>0;
+  $('manual-analysis-mode').disabled=manualActiveSessionID>0;
 }
 async function refreshManualSessions(preferredSessionID=0) {
   const data=await manualJSON('/api/activity-sessions');
@@ -1527,7 +1528,7 @@ $('manual-session-end').addEventListener('click',async()=>{
     try {await refreshManualSessions();} catch(refreshError) {}
     return;
   }
-  try {await refreshManualSessions(sessionID);await loadManualActivity(true);}
+  try {await refreshManualSessions(sessionID);if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}if(manualAnalysisMode==='grid')await pollManualGrid();else await loadManualActivity(true);}
   catch(error){setText('manual-session-status','Session #'+sessionID+' ended, but its view could not be refreshed: '+error.message);}
 });
 $('manual-session-refresh').addEventListener('click',()=>manualAnalysisMode==='grid'?pollManualGrid():loadManualActivity(true));
