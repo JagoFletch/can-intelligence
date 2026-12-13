@@ -1061,7 +1061,7 @@ async function applyManualGridFilter(action) {
   if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
   try { const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
     
-    await pollManualGrid();setText("manual-grid-status",action==="clear_to_now"?"Cleared through saved frame "+result.boundary_frame_id+". New activity will appear.":"Grid filter updated; raw frames retained.");
+    await pollManualGrid();setText("manual-grid-status",action==="clear_to_now"?"Cleared through saved frame "+result.boundary_frame_id+". New activity will appear.":action==="hide_regular"?"Hidden "+result.hidden_count+" regularly repeating CAN IDs. Raw frames retained.":"Restored hidden grid IDs; raw frames retained.");
   } catch(error) { setText("manual-grid-status","Could not update grid filter: "+error.message); }
 }
 $("manual-analysis-mode").addEventListener("change",async event=>{
