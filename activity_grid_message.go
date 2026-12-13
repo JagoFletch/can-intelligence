@@ -21,5 +21,6 @@ func (a *App) handleActivityGridMessage(w http.ResponseWriter,r *http.Request) {
  }
  if e=rows.Err();e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };if message.Frames==0 { writeJSON(w,404,map[string]string{"error":"This CAN ID was not observed in the selected session"});return }
  sort.Ints(order);for _,i:=range order { b:=bytes[i];item:=rawActivityByte{Index:i,StartBit:i*8,BitLength:8,ByteOrder:"little_endian",Samples:b.samples,UniqueValues:len(b.values),Changes:b.changes,FirstValue:int(b.first),LastValue:int(b.last),Minimum:int(b.min),Maximum:int(b.max)};for bitIndex,v:=range b.bits { item.Bits=append(item.Bits,rawActivityBit{StartBit:i*8+bitIndex,BitLength:1,ByteOrder:"little_endian",Samples:v.samples,ZeroCount:v.zeros,OneCount:v.ones,Transitions:v.transitions,FirstValue:int(v.first),LastValue:int(v.last)}) };message.Bytes=append(message.Bytes,item) }
- writeJSON(w,200,map[string]any{"session_id":sid,"message":message,"sample_limit":1000,"samples_truncated":message.Frames>=1000,"can_save_discoveries":status=="completed"||status=="interrupted"})
+ filters,filterErr:=a.activityGridFieldFilters(sid,cid,ext!=0);if filterErr!=nil { writeJSON(w,500,map[string]string{"error":"Cannot read field filter state: "+filterErr.Error()});return }
+ writeJSON(w,200,map[string]any{"session_id":sid,"message":message,"field_filters":filters,"sample_limit":1000,"samples_truncated":message.Frames>=1000,"can_save_discoveries":status=="completed"||status=="interrupted"})
 }
