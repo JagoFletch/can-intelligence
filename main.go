@@ -874,7 +874,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
       <div class="panel-body">
         <div class="eyebrow">MANUAL INVESTIGATION</div>
         <h2 style="margin:4px 0 10px">Raw CAN activity</h2>
-        <p class="metric-note">Sessions mark a section of the continuous capture. They do not start or stop the receiver. Only bytes and individual bits that actually changed in the selected session can be registered as background noise.</p>
+        <p class="metric-note">Sessions mark a section of the continuous capture. They do not start or stop the receiver. Choose one analysis mode before starting; each session uses only that workflow.</p>
         <div class="signal-activity-toolbar" aria-label="Activity session controls">
           <label class="activity-mode-picker">Analysis mode<select id="manual-analysis-mode"><option value="control">Control-related discovery</option><option value="grid">Live CAN activity grid</option></select></label>
           <button id="manual-session-start" class="signal-activity-filter-button" type="button">Start session</button>
