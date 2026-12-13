@@ -95,6 +95,7 @@ func main() {
 	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
 	mux.HandleFunc("/api/activity-preferences", app.handleActivityPreferences)
 	mux.HandleFunc("/api/activity-sessions/grid", app.handleActivityGrid)
+	mux.HandleFunc("/api/activity-sessions/grid/message", app.handleActivityGridMessage)
 	mux.HandleFunc("/api/activity-sessions/grid/filter", app.handleActivityGridFilter)
 	mux.HandleFunc("/api/activity-sessions/end", app.handleActivitySessionEnd)
 	mux.HandleFunc("/api/activity-sessions/activity", app.handleRawActivity)
@@ -1011,15 +1012,40 @@ function startManualGrid(session) {
   $("manual-grid-detail").hidden=true;renderManualGrid();pollManualGrid();
   if(session.status==="active")manualGridTimer=setInterval(pollManualGrid,250);
 }
-async function showManualGridMessage(item) {
-  const panel=$("manual-grid-detail");const body=$("manual-grid-detail-body");panel.hidden=false;body.textContent="Loading recent byte and bit activity for "+item.can_id_hex+"…";
+async function saveGridDiscovery(item,startBit,bitLength,button) {
+  if(!["completed","interrupted"].includes(manualSelectedSessionStatus))return;
+  const name=window.prompt("Name this "+(bitLength===8?"byte":"bit"));if(!name||!name.trim())return;
+  const category=window.prompt("Category for this discovery","Vehicle control");if(!category||!category.trim())return;
+  button.disabled=true;
   try {
-    const data=await manualJSON("/api/activity-sessions/activity?session_id="+manualSelectedSessionID);
-    const message=(data.messages||[]).find(x=>Number(x.can_id)===Number(item.can_id)&&!!x.extended===!!item.extended);
-    body.replaceChildren();
-    const heading=document.createElement("strong");heading.textContent=item.can_id_hex+" · "+item.frames+" observed frames";body.appendChild(heading);
-    if(!message) { const note=document.createElement("p");note.textContent="No byte/bit measurements are available for this message in the current activity window.";body.appendChild(note);return; }
-    for(const byte of message.bytes||[]) { const row=document.createElement("div");row.className="byte-card";const title=document.createElement("strong");title.textContent="Byte "+byte.index+" · latest "+Number(byte.last_value).toString(16).padStart(2,"0").toUpperCase()+" · "+byte.changes+" changes";row.appendChild(title);const bits=document.createElement("div");bits.className="bit-grid";for(const bit of byte.bits||[]) { const cell=document.createElement("div");cell.className="bit-cell";const label=document.createElement("strong");label.textContent="Bit "+bit.start_bit;const stat=document.createElement("div");stat.className="bit-stats";stat.textContent="0: "+bit.zero_count+" · 1: "+bit.one_count+" · changes: "+bit.transitions;cell.append(label,stat);bits.appendChild(cell); }row.appendChild(bits);body.appendChild(row); }
+    await manualJSON("/api/discoveries/manual-fields",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,network_id:item.network_id,can_id:item.can_id,extended:item.extended,start_bit:startBit,bit_length:bitLength,byte_order:"little_endian",name:name.trim(),category:category.trim(),description:""})});
+    await refreshManualDiscoveries();button.textContent="Saved";
+  } catch(error) { button.disabled=false;setText("manual-grid-status","Could not save field discovery: "+error.message); }
+}
+async function saveGridMessageDiscovery(item,button) {
+  const name=window.prompt("Name this CAN message");if(!name||!name.trim())return;
+  const category=window.prompt("Category for this discovery","Vehicle control");if(!category||!category.trim())return;
+  button.disabled=true;
+  try { await manualJSON("/api/discoveries/manual-messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,network_id:item.network_id,can_id:item.can_id,extended:item.extended,name:name.trim(),category:category.trim(),description:""})});await refreshManualDiscoveries();button.textContent="Saved to Discoveries"; }
+  catch(error) { button.disabled=false;setText("manual-grid-status","Could not save message discovery: "+error.message); }
+}
+async function showManualGridMessage(item) {
+  const panel=$("manual-grid-detail");const body=$("manual-grid-detail-body");panel.hidden=false;body.textContent="Loading byte and bit activity for "+item.can_id_hex+"…";
+  try {
+    const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+manualSelectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
+    const message=data.message;body.replaceChildren();
+    const heading=document.createElement("strong");heading.textContent=item.can_id_hex+" · "+item.frames+" frames · "+(item.extended?"extended":"standard");body.appendChild(heading);
+    const meta=document.createElement("p");meta.className="metric-note";meta.textContent="Showing "+message.frames+" recent frames; bytes and bits are factual measurements only.";body.appendChild(meta);
+    if(data.can_save_discoveries) { const save=document.createElement("button");save.type="button";save.className="signal-activity-filter-button";save.textContent="Name this CAN message";save.addEventListener("click",()=>saveGridMessageDiscovery(message,save));body.appendChild(save); }
+    for(const byte of message.bytes||[]) {
+      const row=document.createElement("div");row.className="byte-card";const title=document.createElement("strong");title.textContent="Byte "+byte.index+" · latest "+Number(byte.last_value).toString(16).padStart(2,"0").toUpperCase()+" · "+byte.changes+" changes";row.appendChild(title);
+      if(data.can_save_discoveries&&byte.changes>0) { const saveByte=document.createElement("button");saveByte.type="button";saveByte.className="signal-activity-filter-button";saveByte.textContent="Name byte "+byte.index;saveByte.addEventListener("click",()=>saveGridDiscovery(message,byte.start_bit,8,saveByte));row.appendChild(saveByte); }
+      const bits=document.createElement("div");bits.className="bit-grid";
+      for(const bit of byte.bits||[]) { const cell=document.createElement("div");cell.className="bit-cell";const label=document.createElement("strong");label.textContent="Bit "+bit.start_bit;const stat=document.createElement("div");stat.className="bit-stats";stat.textContent="0: "+bit.zero_count+" · 1: "+bit.one_count+" · changes: "+bit.transitions;cell.append(label,stat);
+        if(data.can_save_discoveries&&bit.transitions>0) { const saveBit=document.createElement("button");saveBit.type="button";saveBit.className="signal-activity-filter-button";saveBit.textContent="Name bit";saveBit.addEventListener("click",()=>saveGridDiscovery(message,bit.start_bit,1,saveBit));cell.appendChild(saveBit); }
+        bits.appendChild(cell); }
+      row.appendChild(bits);body.appendChild(row);
+    }
   } catch(error) { body.textContent="Could not load message detail: "+error.message; }
 }
 async function applyManualGridFilter(action) {
