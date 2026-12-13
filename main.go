@@ -921,9 +921,9 @@ td,th { border-bottom-color:var(--line-soft)!important; }
         <div id="manual-activity-list" class="signal-activity-list" aria-live="polite"></div>
         <div id="manual-grid-workspace" hidden>
           <div class="signal-activity-toolbar">
-            <button id="manual-grid-hide-regular" class="signal-activity-filter-button" type="button">Hide regularly repeating IDs</button>
-            <button id="manual-grid-clear" class="signal-activity-filter-button" type="button">Clear all seen so far</button>
-            <button id="manual-grid-restore" class="signal-activity-filter-button" type="button">Restore hidden IDs</button>
+            <button id="manual-grid-hide-regular" class="signal-activity-filter-button" type="button">Hide Repeating</button>
+            <button id="manual-grid-clear" class="signal-activity-filter-button" type="button">Hide baseline</button>
+            <button id="manual-grid-restore" class="signal-activity-filter-button" type="button">Unhide IDs</button>
           </div>
           <div id="manual-grid-status" class="metric-note" aria-live="polite">Waiting for live CAN messages…</div>
           <div id="manual-grid" class="activity-grid" aria-label="Live CAN message activity"></div>
