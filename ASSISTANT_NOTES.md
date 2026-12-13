@@ -72,6 +72,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 - The Pi has **not** received the current manual-workflow redesign. Do not assume its checkout or schema is current.
 - Before deployment, verify branch, local commit, upstream commit and clean worktree. Back up both the live executable and SQLite database, verify checksums, deploy, restart and verify health/capture/session endpoints.
 - Preserve the existing automatic HOME/VAN network selection and receive-only HS-CAN setup.
+- SSH access to the Pi is used from home. During SSH-based development and testing, HOME mode and `vcan0` are expected. Do not treat virtual mode or the presence of `vcan0` as an unexpected configuration, a fault, or evidence that the CANable is disconnected. Physical `can0` and VAN mode are expected when testing at the Transit with the network selector in VAN mode.
 
 ## SSH session safety
 
