@@ -930,6 +930,7 @@ let manualMessageFilter = '';
 let manualDiscoveryFilter = '';
 let manualMessageLastSeen = new Map();
 let manualAnalysisMode = "control";
+let manualCurrentSessionMode = "control";
 let manualGridCursor = 0;
 let manualGridMessages = new Map();
 let manualGridBusy = false;
@@ -965,7 +966,7 @@ async function loadActivityPreferences() {
   renderActivityMode();
 }
 function renderActivityMode() {
-  const grid=manualAnalysisMode==="grid";
+  const grid=(manualSelectedSessionID>0?manualCurrentSessionMode:manualAnalysisMode)==="grid";
   $("manual-grid-workspace").hidden=!grid;
   $("manual-activity-list").hidden=grid;
   $("manual-activity-tools").hidden=grid;
@@ -989,7 +990,7 @@ function renderManualGrid(liveKeys=new Set()) {
   setText("manual-grid-status",items.length+" CAN IDs · cursor "+manualGridCursor+" · polling live activity");
 }
 async function pollManualGrid() {
-  if(manualGridBusy||!manualSelectedSessionID||manualAnalysisMode!=="grid")return;
+  if(manualGridBusy||!manualSelectedSessionID||manualCurrentSessionMode!=="grid")return;
   manualGridBusy=true;
   try {
     const requestStarted=performance.now();
@@ -1267,7 +1268,7 @@ async function refreshManualSessions(preferredSessionID=0) {
   const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;
   manualSelectedSessionID=current?Number(current.id):0;
   manualSelectedSessionStatus=current?current.status:'';
-  if(current&&current.analysis_mode){manualAnalysisMode=current.analysis_mode;$("manual-analysis-mode").value=manualAnalysisMode;renderActivityMode();}
+  if(current&&current.analysis_mode){manualCurrentSessionMode=current.analysis_mode;if(active){manualAnalysisMode=current.analysis_mode;$("manual-analysis-mode").value=manualAnalysisMode;}}else{manualCurrentSessionMode=manualAnalysisMode;}renderActivityMode();
   manualSessionStatus=manualSelectedSessionStatus;
   updateManualSessionControls();
   setText('manual-session-status',active
@@ -1541,7 +1542,8 @@ $('manual-session-start').addEventListener('click',async()=>{
   } catch(error) {
     setText('manual-session-status','Session #'+createdSessionID+' started, but the session list could not be refreshed: '+error.message);
   }
-  const activityLoaded=manualAnalysisMode==='grid'?(startManualGrid(data.session),true):await loadManualActivity(true);
+  manualCurrentSessionMode=manualAnalysisMode;renderActivityMode();
+  const activityLoaded=manualCurrentSessionMode==='grid'?(startManualGrid(data.session),true):await loadManualActivity(true);
   if(createdSessionID===manualSelectedSessionID)
     setText('manual-session-status',activityLoaded
       ? 'Session #'+createdSessionID+' started. Receiver remains running.'
@@ -1559,10 +1561,10 @@ $('manual-session-end').addEventListener('click',async()=>{
     try {await refreshManualSessions();} catch(refreshError) {}
     return;
   }
-  try {await refreshManualSessions(sessionID);if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}if(manualAnalysisMode==='grid'){await pollManualGrid();setText("manual-grid-status","Session ended · "+manualGridMessages.size+" CAN IDs retained for inspection.");}else await loadManualActivity(true);}
+  try {await refreshManualSessions(sessionID);if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}if(manualCurrentSessionMode==='grid'){await pollManualGrid();setText("manual-grid-status","Session ended · "+manualGridMessages.size+" CAN IDs retained for inspection.");}else await loadManualActivity(true);}
   catch(error){setText('manual-session-status','Session #'+sessionID+' ended, but its view could not be refreshed: '+error.message);}
 });
-$('manual-session-refresh').addEventListener('click',()=>manualAnalysisMode==='grid'?pollManualGrid():loadManualActivity(true));
+$('manual-session-refresh').addEventListener('click',()=>manualCurrentSessionMode==='grid'?pollManualGrid():loadManualActivity(true));
 $('manual-noise-reset').addEventListener('click',async()=>{
   if(!manualNoiseRecords.length){setText('manual-session-status','There are no background-noise exclusions to reset.');return;}
   if(!window.confirm('Remove all '+manualNoiseRecords.length+' background-noise exclusions? Raw CAN frames, activity sessions and manual discoveries will remain untouched.'))return;
@@ -1576,13 +1578,13 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   finally{button.disabled=false;}
 });
 refresh();
-loadActivityPreferences().then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualAnalysisMode==='grid'){const activeSession={start_frame_id:1,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
+loadActivityPreferences().then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:1,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
   .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
 setInterval(refresh,3000);
 setInterval(()=>{
-  if(manualSelectedSessionID>0&&manualSelectedSessionID===manualActiveSessionID&&manualSelectedSessionStatus==='active'&&manualAnalysisMode==='control')
+  if(manualSelectedSessionID>0&&manualSelectedSessionID===manualActiveSessionID&&manualSelectedSessionStatus==='active'&&manualCurrentSessionMode==='control')
     loadManualActivity();
 },1500);
 </script>
