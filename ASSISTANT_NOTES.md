@@ -13,17 +13,24 @@ The only navigation sections are:
 
 Automatic CAN reception, interface preparation and raw-frame storage remain active. The receiver is independent of activity sessions and must not be started or stopped by the Signal Activity controls.
 
-### Signal Activity workflow
+### Signal Activity modes
 
-1. Start a manually defined activity session; live CAN messages appear immediately.
-2. Leave the vehicle untouched long enough to establish its ordinary background traffic.
-3. Press **Exclude baseline**. The application snapshots each message and bit observed so far, including whether each bit remained stable. Baseline traffic is hidden from the workspace, but raw frames remain stored.
-4. Operate one switch, pedal or control. Existing messages appear only when a bit that was stable in the baseline changes; messages not seen in the baseline appear when first received. Bits that were already fluctuating in the baseline are ignored as background.
-5. End the session when the investigation is complete. Individual fields can then be manually registered as discoveries or persistent background noise.
+Each session selects exactly one analysis mode before it starts. The selected default is stored in `app_preferences` and remembered for later sessions; the mode is also stored on the session record. The receiver remains independent and is never started, stopped or reconfigured by session controls.
 
-The baseline is session-local and does not create persistent background-noise exclusions. Existing manually registered exclusions remain persistent across sessions. Re-taking the baseline replaces the previous snapshot using all frames observed so far in that session.
+**Control-related discovery (`control`)** retains the baseline workflow:
+1. Start a session and allow ordinary background traffic to settle.
+2. Press **Exclude baseline** to snapshot observed message/bit values and stability.
+3. Operate one vehicle control. New IDs and changes to previously stable bits are revealed; already fluctuating bits remain suppressed.
+4. End the session and manually name messages, bytes or bits as discoveries.
 
-Sessions only define raw-frame ID boundaries; they do not start, stop or reconfigure the receiver.
+**Live CAN activity grid (`grid`)** uses a separate session-local view:
+- One squircle per standard/extended CAN ID; orange indicates recent received activity. Polling uses an incremental saved-frame cursor, not a full-session rescan.
+- The grid can show CAN ID labels or a compact unlabelled layout. Compact preference is browser-local and independent of the remembered analysis mode.
+- **Hide regularly repeating IDs** requires at least 8 frames, 7 intervals, mean interval no more than 2 seconds and coefficient of variation no more than 0.15. This is a conservative timing filter, not a semantic classification.
+- **Clear all seen so far** records a session-wide saved-frame boundary. Messages observed after that boundary can reappear. **Restore hidden IDs** reverses grid filters.
+- Selecting an ID opens a targeted detail query for up to 1,000 recent frames, with byte/bit measurements. Once the session ends, message/byte/bit names can be manually saved to Discoveries.
+
+All grid filters and baseline snapshots are session-local. They never delete or alter raw CAN frames or create persistent global exclusions. Sessions only define raw-frame ID boundaries; they do not start, stop or reconfigure the receiver.
 
 Background-noise exclusions are persistent and keyed by network, CAN ID, standard/extended format, start bit, bit length and byte order. Only the selected active field is excluded. Never mark an entire CAN frame or message as noise when only selected fields are active. Removal restores one selected exclusion; bulk reset is not supported.
 
@@ -39,7 +46,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 
 - Preserve all raw CAN frames and capture history.
 - Preserve historical analysis, training, interpretation and baseline tables/records. Do not drop or rewrite them as part of UI/source retirement.
-- Keep every historical schema migration required to upgrade existing databases. Current application schema version is 20; migration v13 was moved into its own migration file when the old candidate-based hidden-signal implementation was retired.
+- Keep every historical schema migration required to upgrade existing databases. Current application schema version is 21; migration v13 was moved into its own migration file when the old candidate-based hidden-signal implementation was retired.
 - Do not delete data merely because its former UI or analysis code has been retired.
 - Automatic factual CAN-message catalogue maintenance in `discovery.go` is not semantic interpretation and may remain. It is best-effort and runs in a separate transaction after raw-frame commits; catalogue errors must never roll back raw frames or stop the receiver.
 - SocketCAN error frames must retain `is_error=1` and must not be catalogued as ordinary CAN messages.
@@ -49,7 +56,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 ## Repository and operating boundaries
 
 - Work only in `JagoFletch/can-intelligence`.
-- Current working branch: `feature/unified-capture-controller`.
+- Implementation branch: `feature/dual-signal-activity-modes`; pull request #21 is a draft against `feature/unified-capture-controller`.
 - Inspect committed/pushed GitHub source rather than asking the user to paste source code.
 - Do not start physical CAN capture or perform vehicle tests during code changes. Never transmit CAN.
 - Do not deploy to the Raspberry Pi without explicit user approval.
