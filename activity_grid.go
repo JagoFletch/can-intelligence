@@ -68,6 +68,7 @@ func (a *App) handleActivityGridFilter(w http.ResponseWriter,r *http.Request) {
  // Bring the incremental grid statistics fully up to date before taking the
  // filter boundary. The nested grid request uses the persisted cursor and
  // processes every saved frame through its own exact high-water mark.
+ if a.capture!=nil { if e:=a.capture.waitForSavedFrames(3*time.Second);e!=nil { writeJSON(w,503,map[string]string{"error":e.Error()});return } }
  internalRequest, requestErr := http.NewRequest(http.MethodGet, fmt.Sprintf("/api/activity-sessions/grid?session_id=%d&after_frame_id=0", req.SessionID), nil)
  if requestErr != nil { writeJSON(w,500,map[string]string{"error":requestErr.Error()});return }
  internalResponse := &gridInternalResponseWriter{}
