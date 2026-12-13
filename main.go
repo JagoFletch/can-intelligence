@@ -883,7 +883,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
           <span id="manual-session-status" class="metric-note">Loading sessions…</span>
         </div>
         <div id="manual-session-summary" class="metric-note" style="margin:10px 0" aria-live="polite">Choose or start a session to inspect raw CAN activity.</div>
-        <div class="activity-tools"><label>Find a CAN message<input id="manual-message-search" type="search" placeholder="Search CAN ID" autocomplete="off"></label><span class="metric-note">Select a message to inspect its bytes and bits.</span></div>
+        <div id="manual-activity-tools" class="activity-tools"><label>Find a CAN message<input id="manual-message-search" type="search" placeholder="Search CAN ID" autocomplete="off"></label><span class="metric-note">Select a message to inspect its bytes and bits.</span></div>
         <div id="manual-activity-list" class="signal-activity-list" aria-live="polite"></div>
         <div id="manual-grid-workspace" hidden>
           <div class="signal-activity-toolbar">
@@ -968,6 +968,7 @@ function renderActivityMode() {
   const grid=manualAnalysisMode==="grid";
   $("manual-grid-workspace").hidden=!grid;
   $("manual-activity-list").hidden=grid;
+  $("manual-activity-tools").hidden=grid;
   $("manual-noise-reset").hidden=grid;
   $("manual-noise-details").hidden=grid;
   $("manual-grid").classList.toggle("compact",manualGridCompact);
@@ -1052,7 +1053,8 @@ async function showManualGridMessage(item) {
 }
 async function applyManualGridFilter(action) {
   if(!manualSelectedSessionID||manualSelectedSessionStatus!=="active")return;
-  const names={hide_regular:"hide regularly repeating IDs",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
+  if(action==="hide_regular"&&!manualGridBusy)await pollManualGrid();
+  const names={hide_regular:"hide regularly repeating IDs (at least 8 frames, 7 intervals, low timing variation)",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
   if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
   try { const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
     
@@ -1555,7 +1557,7 @@ $('manual-session-end').addEventListener('click',async()=>{
     try {await refreshManualSessions();} catch(refreshError) {}
     return;
   }
-  try {await refreshManualSessions(sessionID);if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}if(manualAnalysisMode==='grid')await pollManualGrid();else await loadManualActivity(true);}
+  try {await refreshManualSessions(sessionID);if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}if(manualAnalysisMode==='grid'){await pollManualGrid();setText("manual-grid-status","Session ended · "+manualGridMessages.size+" CAN IDs retained for inspection.");}else await loadManualActivity(true);}
   catch(error){setText('manual-session-status','Session #'+sessionID+' ended, but its view could not be refreshed: '+error.message);}
 });
 $('manual-session-refresh').addEventListener('click',()=>manualAnalysisMode==='grid'?pollManualGrid():loadManualActivity(true));
