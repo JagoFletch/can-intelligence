@@ -73,7 +73,7 @@ func (a *App) handleActivityGridFieldFilter(w http.ResponseWriter, r *http.Reque
 	if req.Action == "unhide" {
 		_, err := a.db.Exec(`UPDATE activity_grid_field_filters SET status='unhidden',updated_at=?
 			WHERE session_id=? AND can_id=? AND is_extended=? AND start_bit=? AND bit_length=?`,
-			time.Now().UTC().Format(time.RFC3339Nano), req.SessionID, req.CANID, boolInt(req.Extended), req.StartBit, req.BitLength)
+			time.Now().UTC().Format(time.RFC3339Nano), req.SessionID, req.CANID, activityGridBoolInt(req.Extended), req.StartBit, req.BitLength)
 		if err != nil {
 			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot unhide field: " + err.Error()})
 			return
@@ -89,7 +89,7 @@ func (a *App) handleActivityGridFieldFilter(w http.ResponseWriter, r *http.Reque
 		WHERE c.network_id=? AND f.can_id=? AND f.is_extended=? AND f.id>=
 		(SELECT start_frame_id FROM activity_sessions WHERE id=?)
 		AND f.is_remote=0 AND f.is_error=0 ORDER BY f.id DESC LIMIT 1`,
-		networkID, req.CANID, boolInt(req.Extended), req.SessionID).Scan(&frameID, &dlc, &data)
+		networkID, req.CANID, activityGridBoolInt(req.Extended), req.SessionID).Scan(&frameID, &dlc, &data)
 	if err == sql.ErrNoRows {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "This field has not appeared in the selected session yet"})
 		return
@@ -110,7 +110,7 @@ func (a *App) handleActivityGridFieldFilter(w http.ResponseWriter, r *http.Reque
 		ON CONFLICT(session_id,can_id,is_extended,start_bit,bit_length) DO UPDATE SET
 		status='hidden',last_value=excluded.last_value,last_checked_frame_id=excluded.last_checked_frame_id,
 		reactivated_at_frame_id=NULL,reactivated_value=NULL,updated_at=excluded.updated_at`,
-		req.SessionID, req.CANID, boolInt(req.Extended), req.StartBit, req.BitLength, value, frameID, now, now)
+		req.SessionID, req.CANID, activityGridBoolInt(req.Extended), req.StartBit, req.BitLength, value, frameID, now, now)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot save field filter: " + err.Error()})
 		return
@@ -118,7 +118,7 @@ func (a *App) handleActivityGridFieldFilter(w http.ResponseWriter, r *http.Reque
 	writeJSON(w, http.StatusOK, map[string]any{"ok": true, "status": "hidden", "last_value": value, "last_checked_frame_id": frameID})
 }
 
-func boolInt(value bool) int {
+func activityGridBoolInt(value bool) int {
 	if value { return 1 }
 	return 0
 }
@@ -127,7 +127,7 @@ func (a *App) activityGridFieldFilters(sessionID, canID int64, extended bool) ([
 	rows, err := a.db.Query(`SELECT start_bit,bit_length,status,last_value,last_checked_frame_id,
 		reactivated_at_frame_id,reactivated_value
 		FROM activity_grid_field_filters WHERE session_id=? AND can_id=? AND is_extended=?
-		ORDER BY start_bit,bit_length`, sessionID, canID, boolInt(extended))
+		ORDER BY start_bit,bit_length`, sessionID, canID, activityGridBoolInt(extended))
 	if err != nil { return nil, err }
 	defer rows.Close()
 	result := []activityGridFieldFilter{}
