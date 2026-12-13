@@ -17,7 +17,7 @@ func TestLiveGridHidesRegularMessagesAndCanRestoreThem(t *testing.T) {
  var session struct { ID int64 `json:"id"`; StartFrameID int64 `json:"start_frame_id"` }
  var startPayload struct { Session struct { ID int64 `json:"id"`; StartFrameID int64 `json:"start_frame_id"` } `json:"session"` }
  if err:=json.Unmarshal(started.Body.Bytes(),&startPayload);err!=nil { t.Fatal(err) };session.ID=startPayload.Session.ID;session.StartFrameID=startPayload.Session.StartFrameID
- values:=make([]string,0,8);for i:=0;i<8;i++ { values=append(values,fmt.Sprintf("(%d,1,'2026-12-11T00:00:00.%03dZ','vcan0',291,0,0,0,1,X'01')",2+i,100+i*100)) }
+ values:=make([]string,0,8);for i:=0;i<8;i++ { seconds:=i/2;millis:=100+(i%2)*500;values=append(values,fmt.Sprintf("(%d,1,'2026-12-11T00:00:%02d.%03dZ','vcan0',291,0,0,0,1,X'01')",2+i,seconds,millis)) }
  if _,err=app.db.Exec("INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,is_extended,is_remote,is_error,dlc,data) VALUES "+strings.Join(values,","));err!=nil { t.Fatal(err) }
  cursor:=int64(1)
  read:=func() (int,*httptest.ResponseRecorder,[]gridStat,int64) {
