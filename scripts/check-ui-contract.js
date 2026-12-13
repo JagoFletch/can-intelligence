@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const main = fs.readFileSync('main.go', 'utf8');
 const sessions = fs.readFileSync('activity_sessions.go', 'utf8');
 const grid = fs.readFileSync('activity_grid.go', 'utf8');
+const grid = fs.readFileSync('activity_grid.go', 'utf8');
 const recovery = fs.readFileSync('session.go', 'utf8');
 const capture = fs.readFileSync('capture.go', 'utf8');
 const exporter = fs.readFileSync('scripts/export-dataset.sh', 'utf8');
