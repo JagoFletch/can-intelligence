@@ -66,8 +66,8 @@ func (a *App) handleActivityGridFieldFilter(w http.ResponseWriter, r *http.Reque
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Activity session not found"})
 		return
 	}
-	if mode != activityModeGrid || status != "active" {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "Field filters require an active Live CAN grid session"})
+	if mode != activityModeGrid || (status != "active" && req.Action == "hide") {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "Hiding fields requires an active Live CAN grid session"})
 		return
 	}
 	if req.Action == "unhide" {
