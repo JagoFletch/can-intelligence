@@ -3,9 +3,7 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net/http"
-	"strconv"
 	"time"
 )
 
@@ -146,15 +144,77 @@ func (a *App) activityGridFieldFilters(sessionID, canID int64, extended bool) ([
 	return result, rows.Err()
 }
 
-func (f activityGridFieldFilter) label() string {
-	if f.BitLength == 8 { return fmt.Sprintf("Byte %d",f.StartBit/8) }
-	return fmt.Sprintf("Bit %d",f.StartBit)
-}
 
-func parseGridFieldFilterQuery(r *http.Request) (int64,int64,bool,error) {
-	sid,err:=strconv.ParseInt(r.URL.Query().Get("session_id"),10,64)
-	if err!=nil || sid<=0 { return 0,0,false,fmt.Errorf("valid session_id required") }
-	cid,err:=strconv.ParseInt(r.URL.Query().Get("can_id"),0,64)
-	if err!=nil || cid<0 { return 0,0,false,fmt.Errorf("valid can_id required") }
-	return sid,cid,r.URL.Query().Get("extended")=="1",nil
+func addStableGridFieldFilters(tx *sql.Tx, networkID, sessionID, canID int64, extended int, startFrameID, boundaryFrameID int64, now string) (int, error) {
+	type fieldSamples struct {
+		samples int
+		first byte
+		last byte
+		stable bool
+		seen bool
+	}
+	var bytes [8]fieldSamples
+	var bits [64]fieldSamples
+	frameCount := 0
+	lastFrameID := int64(0)
+	rows, err := tx.Query(`SELECT f.id,f.dlc,f.data FROM can_frames f JOIN captures c ON c.id=f.capture_id
+		WHERE c.network_id=? AND f.can_id=? AND f.is_extended=? AND f.id>=? AND f.id<=?
+		AND f.is_remote=0 AND f.is_error=0
+		ORDER BY f.id DESC LIMIT 1000`, networkID, canID, extended, startFrameID, boundaryFrameID)
+	if err != nil { return 0, err }
+	for rows.Next() {
+		var frameID int64
+		var dlc int
+		var data []byte
+		if err := rows.Scan(&frameID,&dlc,&data); err != nil { _=rows.Close(); return 0,err }
+		if frameCount == 0 { lastFrameID = frameID }
+		frameCount++
+		if dlc < 0 { dlc = 0 }; if dlc > 8 { dlc = 8 }; if len(data) > dlc { data = data[:dlc] }; if len(data) > 8 { data = data[:8] }
+		for byteIndex := 0; byteIndex < 8; byteIndex++ {
+			if byteIndex >= dlc || byteIndex >= len(data) { continue }
+			value := data[byteIndex]
+			b := &bytes[byteIndex]
+			if !b.seen { b.seen=true; b.first=value; b.stable=true } else if b.first != value { b.stable=false }
+			b.samples++; b.last=value
+			for bitIndex := 0; bitIndex < 8; bitIndex++ {
+				position := byteIndex*8+bitIndex
+				bitValue := (value >> uint(bitIndex)) & 1
+				v := &bits[position]
+				if !v.seen { v.seen=true; v.first=bitValue; v.stable=true } else if v.first != bitValue { v.stable=false }
+				v.samples++; v.last=bitValue
+			}
+		}
+	}
+	if err := rows.Err(); err != nil { _=rows.Close(); return 0,err }
+	if err := rows.Close(); err != nil { return 0,err }
+	if frameCount == 0 { return 0,nil }
+	added := 0
+	for byteIndex := 0; byteIndex < 8; byteIndex++ {
+		b := bytes[byteIndex]
+		if b.seen && b.samples == frameCount && b.stable {
+			_,err=tx.Exec(`INSERT INTO activity_grid_field_filters
+				(session_id,can_id,is_extended,start_bit,bit_length,status,last_value,last_checked_frame_id,created_at,updated_at)
+				VALUES(?,?,?,?,?,'hidden',?,?,?,?)
+				ON CONFLICT(session_id,can_id,is_extended,start_bit,bit_length) DO UPDATE SET
+				status='hidden',last_value=excluded.last_value,last_checked_frame_id=excluded.last_checked_frame_id,
+				reactivated_at_frame_id=NULL,reactivated_value=NULL,updated_at=excluded.updated_at`,
+				sessionID,canID,extended,byteIndex*8,8,int(b.last),lastFrameID,now,now)
+			if err != nil { return added,err }; added++
+			continue
+		}
+		for bitIndex := 0; bitIndex < 8; bitIndex++ {
+			position := byteIndex*8+bitIndex
+			v := bits[position]
+			if !v.seen || v.samples != frameCount || !v.stable { continue }
+			_,err=tx.Exec(`INSERT INTO activity_grid_field_filters
+				(session_id,can_id,is_extended,start_bit,bit_length,status,last_value,last_checked_frame_id,created_at,updated_at)
+				VALUES(?,?,?,?,?,'hidden',?,?,?,?)
+				ON CONFLICT(session_id,can_id,is_extended,start_bit,bit_length) DO UPDATE SET
+				status='hidden',last_value=excluded.last_value,last_checked_frame_id=excluded.last_checked_frame_id,
+				reactivated_at_frame_id=NULL,reactivated_value=NULL,updated_at=excluded.updated_at`,
+				sessionID,canID,extended,position,1,int(v.last),lastFrameID,now,now)
+			if err != nil { return added,err }; added++
+		}
+	}
+	return added,nil
 }
