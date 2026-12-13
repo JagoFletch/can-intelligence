@@ -248,6 +248,9 @@ func resetReactivatedGridFields(tx *sql.Tx, networkID, sessionID, boundaryFrameI
 }
 
 func convertLegacyGridIDFiltersToFields(db *sql.DB, networkID, sessionID, startFrameID, boundaryFrameID int64) error {
+	var legacyCount int
+	if err:=db.QueryRow("SELECT COUNT(*) FROM activity_grid_filters WHERE session_id=? AND reason='regular'",sessionID).Scan(&legacyCount);err!=nil{return err}
+	if legacyCount==0{return nil}
 	tx,err:=db.Begin()
 	if err!=nil{return err}
 	defer tx.Rollback()
