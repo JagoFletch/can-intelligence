@@ -28,6 +28,8 @@ requireText(main, 'after_frame_id=', 'live grid requests only frames after its i
 requireText(main, 'manualJSON("/api/activity-sessions/grid/message?', 'selected grid IDs open targeted byte/bit detail');
 requireText(main, 'manualJSON("/api/activity-sessions/grid/field-filter"', 'individual bytes and bits can be hidden and unhidden');
 requireText(main, 'Changed — reinstated', 'automatically reactivated fields are visibly distinguished');
+requireText(main, 'row.classList.add("field-collapsed")', 'hidden bytes collapse out of the detail view');
+requireText(main, 'cell.classList.add("field-collapsed")', 'hidden bits collapse out of the detail view');
 requireText(grid, "activity_grid_field_filters WHERE session_id=? AND status='hidden'", 'hidden fields are checked during incremental live frame processing');
 requireText(gridFields, 'addStableGridFieldFilters', 'Hide Repeating hides stable fields rather than entire CAN IDs');
 requireText(gridFields, 'resetReactivatedGridFields', 'clearing activity establishes a fresh field baseline');
