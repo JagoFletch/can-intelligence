@@ -20,6 +20,9 @@ requireText(main, 'start_frame_id:manualSelectedSessionStartFrameID', 'resumed g
 requireText(main, 'manualJSON("/api/activity-preferences"', 'remembered activity mode preference is persisted');
 requireText(main, 'id="manual-grid-label-toggle"', 'labelled and compact CAN grid toggle exists');
 requireText(main, 'setInterval(pollManualGrid,250)', 'live grid polls at 250ms while active');
+requireText(main, 'async function pollManualGrid(allowDuringFilter=false)', 'filter actions can explicitly request a synchronised grid refresh');
+requireText(main, 'manualGridFilterBusy&&!allowDuringFilter', 'ordinary polling remains paused while a filter is being applied');
+requireText(main, 'await pollManualGrid(true);', 'filter action refreshes the grid despite its own busy guard');
 requireText(main, 'after_frame_id=', 'live grid requests only frames after its incremental cursor');
 requireText(main, 'manualJSON("/api/activity-sessions/grid/message?', 'selected grid IDs open targeted byte/bit detail');
 requireText(main, 'Name this CAN message', 'grid message can be manually registered as a discovery');
