@@ -10,7 +10,7 @@ import (
  "time"
 )
 const ( activityModeControl = "control"; activityModeGrid = "grid" )
-type gridStat struct { CANID int64 `json:"can_id"`; Extended bool `json:"extended"`; Frames int64 `json:"frames"`; FirstSeen string `json:"first_seen"`; LastSeen string `json:"last_seen"`; LastFrameID int64 `json:"last_frame_id"`; Regular bool `json:"regular"`; MeanIntervalMS float64 `json:"mean_interval_ms"`; IntervalCV float64 `json:"interval_cv"` }
+type gridStat struct { CANID int64 `json:"can_id"`; CANIDHex string `json:"can_id_hex"`; Extended bool `json:"extended"`; Frames int64 `json:"frames"`; FirstSeen string `json:"first_seen"`; LastSeen string `json:"last_seen"`; LastFrameID int64 `json:"last_frame_id"`; Regular bool `json:"regular"`; MeanIntervalMS float64 `json:"mean_interval_ms"`; IntervalCV float64 `json:"interval_cv"` }
 func (a *App) handleActivityPreferences(w http.ResponseWriter,r *http.Request) {
  switch r.Method {
  case http.MethodGet:
