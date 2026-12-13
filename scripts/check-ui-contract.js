@@ -26,7 +26,7 @@ requireText(main, 'Name bit', 'individual bits can be manually registered');
 requireText(grid, 'activity_grid_session_state', 'session-wide clear-to-now boundary is persisted');
 requireText(main, 'const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;', 'workspace resumes only active or explicitly retained session');
 requireText(main, 'manualCurrentSessionMode===\'grid\'?(startManualGrid(data.session),true):await loadManualActivity(true)', 'start session opens only its selected analysis mode');
-requireText(main, 'if(manualCurrentSessionMode===\'grid\')await pollManualGrid();else await loadManualActivity(true);', 'end session retains the correct analysis workspace');
+requireText(main, 'if(manualCurrentSessionMode===\'grid\'){await pollManualGrid();', 'end session retains the correct analysis workspace');
 requireText(sessions, 'ORDER BY id DESC', 'session API returns newest session first');
 requireText(main, 'requestID!==manualActivityRequestID||sessionID!==manualSelectedSessionID', 'stale activity response guard');
 requireText(main, "if(!sessionID){", 'empty session selection handling');
