@@ -17,7 +17,7 @@ func migrateToV22(db *sql.DB) error {
       is_extended INTEGER NOT NULL DEFAULT 0,
       start_bit INTEGER NOT NULL,
       bit_length INTEGER NOT NULL CHECK(bit_length IN (1,8)),
-      status TEXT NOT NULL DEFAULT 'hidden' CHECK(status IN ('hidden','reactivated')),
+      status TEXT NOT NULL DEFAULT 'hidden' CHECK(status IN ('hidden','reactivated','unhidden')),
       last_value INTEGER NOT NULL,
       last_checked_frame_id INTEGER NOT NULL,
       reactivated_at_frame_id INTEGER,
