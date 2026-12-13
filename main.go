@@ -730,6 +730,12 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 }
 .activity-mode-button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .activity-mode-button:disabled { opacity:.45; cursor:not-allowed; }
+.activity-mode-button.session-start { color:#36b37e; border-color:#27845c; }
+.activity-mode-button.session-start:hover { color:#65d6a2; border-color:#36b37e; }
+.activity-mode-button.session-end { color:#e06b6b; border-color:#a94343; }
+.activity-mode-button.session-end:hover { color:#ff8585; border-color:#e06b6b; }
+.activity-mode-button.session-refresh { color:var(--muted); }
+.activity-mode-button.session-action:disabled { opacity:.4; }
 .activity-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); gap:8px; margin-top:12px; }
 .activity-grid.compact { grid-template-columns:repeat(auto-fill,minmax(31px,1fr)); gap:5px; }
 .grid-squircle { min-width:0; aspect-ratio:1.12; display:flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:12px; background:var(--surface-raised); color:var(--text); font-size:12px; font-weight:750; font-variant-numeric:tabular-nums; overflow:hidden; }
@@ -895,10 +901,19 @@ td,th { border-bottom-color:var(--line-soft)!important; }
             <button id="manual-analysis-mode-grid" class="activity-mode-button" type="button" aria-label="Grid view" title="Grid view" aria-pressed="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
             </button>
+            <button id="manual-grid-label-toggle" class="activity-mode-button" type="button" aria-label="Compact grid" title="Compact grid" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="10" y="3" width="5" height="5" rx="1"/><rect x="17" y="3" width="4" height="5" rx="1"/><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="17" y="10" width="4" height="5" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/><rect x="10" y="17" width="5" height="4" rx="1"/><rect x="17" y="17" width="4" height="4" rx="1"/></svg>
+            </button>
           </div>
-          <button id="manual-session-start" class="signal-activity-filter-button" type="button">Start session</button>
-          <button id="manual-session-end" class="signal-activity-filter-button" type="button" disabled>End session</button>
-          <button id="manual-session-refresh" class="signal-activity-filter-button" type="button">Refresh activity</button>
+          <button id="manual-session-start" class="activity-mode-button session-action session-start" type="button" aria-label="Start session" title="Start session">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none"/></svg>
+          </button>
+          <button id="manual-session-end" class="activity-mode-button session-action session-end" type="button" aria-label="End session" title="End session" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+          </button>
+          <button id="manual-session-refresh" class="activity-mode-button session-action session-refresh" type="button" aria-label="Refresh activity" title="Refresh activity">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M4.9 9a8 8 0 0 1 13.3-3L20 12M4 17v-5h5"/><path d="M19.1 15a8 8 0 0 1-13.3 3L4 12"/></svg>
+          </button>
           <span id="manual-session-status" class="metric-note">Loading sessions…</span>
         </div>
         <div id="manual-session-summary" class="metric-note" style="margin:10px 0" aria-live="polite">Choose or start a session to inspect raw CAN activity.</div>
@@ -906,7 +921,6 @@ td,th { border-bottom-color:var(--line-soft)!important; }
         <div id="manual-activity-list" class="signal-activity-list" aria-live="polite"></div>
         <div id="manual-grid-workspace" hidden>
           <div class="signal-activity-toolbar">
-            <button id="manual-grid-label-toggle" class="signal-activity-filter-button" type="button">Compact grid</button>
             <button id="manual-grid-hide-regular" class="signal-activity-filter-button" type="button">Hide regularly repeating IDs</button>
             <button id="manual-grid-clear" class="signal-activity-filter-button" type="button">Clear all seen so far</button>
             <button id="manual-grid-restore" class="signal-activity-filter-button" type="button">Restore hidden IDs</button>
@@ -999,7 +1013,10 @@ function renderActivityMode() {
   $("manual-noise-reset").hidden=grid;
   $("manual-noise-details").hidden=grid;
   $("manual-grid").classList.toggle("compact",manualGridCompact);
-  $("manual-grid-label-toggle").textContent=manualGridCompact?"Show CAN IDs":"Compact grid";
+  $("manual-grid-label-toggle").setAttribute("aria-label",manualGridCompact?"Show CAN IDs":"Compact grid");
+  $("manual-grid-label-toggle").title=manualGridCompact?"Show CAN IDs":"Compact grid";
+  $("manual-grid-label-toggle").setAttribute("aria-pressed",String(manualGridCompact));
+  $("manual-grid-label-toggle").classList.toggle("active",manualGridCompact);
 }
 function renderManualGrid(liveKeys=new Set()) {
   const root=$("manual-grid");if(!root)return;root.replaceChildren();
