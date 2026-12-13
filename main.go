@@ -1041,7 +1041,7 @@ async function showManualGridMessage(item) {
     const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+manualSelectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
     const message=data.message;body.replaceChildren();
     const heading=document.createElement("strong");heading.textContent=item.can_id_hex+" · "+item.frames+" frames · "+(item.extended?"extended":"standard");body.appendChild(heading);
-    const meta=document.createElement("p");meta.className="metric-note";meta.textContent="Showing "+message.frames+" recent frames; bytes and bits are factual measurements only.";body.appendChild(meta);
+    const meta=document.createElement("p");meta.className="metric-note";meta.textContent="DLC "+message.dlc+" · showing "+message.frames+" recent frames; bytes and bits are factual measurements only.";body.appendChild(meta);
     if(data.can_save_discoveries) { const save=document.createElement("button");save.type="button";save.className="signal-activity-filter-button";save.textContent="Name this CAN message";save.addEventListener("click",()=>saveGridMessageDiscovery(message,save));body.appendChild(save); }
     for(const byte of message.bytes||[]) {
       const row=document.createElement("div");row.className="byte-card";const title=document.createElement("strong");title.textContent="Byte "+byte.index+" · latest "+Number(byte.last_value).toString(16).padStart(2,"0").toUpperCase()+" · "+byte.changes+" changes";row.appendChild(title);
