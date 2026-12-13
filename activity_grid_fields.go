@@ -246,3 +246,27 @@ func resetReactivatedGridFields(tx *sql.Tx, networkID, sessionID, boundaryFrameI
 	}
 	return nil
 }
+
+func convertLegacyGridIDFiltersToFields(db *sql.DB, networkID, sessionID, startFrameID, boundaryFrameID int64) error {
+	tx,err:=db.Begin()
+	if err!=nil{return err}
+	defer tx.Rollback()
+	rows,err:=tx.Query("SELECT can_id,is_extended FROM activity_grid_filters WHERE session_id=? AND reason='regular'",sessionID)
+	if err!=nil{return err}
+	type candidate struct{canID int64;extended int}
+	candidates:=[]candidate{}
+	for rows.Next(){var item candidate;if err:=rows.Scan(&item.canID,&item.extended);err!=nil{_=rows.Close();return err};candidates=append(candidates,item)}
+	if err:=rows.Err();err!=nil{_=rows.Close();return err}
+	if err:=rows.Close();err!=nil{return err}
+	now:=time.Now().UTC().Format(time.RFC3339Nano)
+	for _,item:=range candidates{
+		count,err:=addStableGridFieldFilters(tx,networkID,sessionID,item.canID,item.extended,startFrameID,boundaryFrameID,now)
+		if err!=nil{return err}
+		if count==0{
+			if _,err=tx.Exec("DELETE FROM activity_grid_filters WHERE session_id=? AND can_id=? AND is_extended=? AND reason='regular'",sessionID,item.canID,item.extended);err!=nil{return err}
+		}else{
+			if _,err=tx.Exec("UPDATE activity_grid_filters SET reason='field_migrated',created_at=? WHERE session_id=? AND can_id=? AND is_extended=? AND reason='regular'",now,sessionID,item.canID,item.extended);err!=nil{return err}
+		}
+	}
+	return tx.Commit()
+}
