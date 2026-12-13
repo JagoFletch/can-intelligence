@@ -174,14 +174,14 @@ func addStableGridFieldFilters(tx *sql.Tx, networkID, sessionID, canID int64, ex
 			if byteIndex >= dlc || byteIndex >= len(data) { continue }
 			value := data[byteIndex]
 			b := &bytes[byteIndex]
-			if !b.seen { b.seen=true; b.first=value; b.stable=true } else if b.first != value { b.stable=false }
-			b.samples++; b.last=value
+			if !b.seen { b.seen=true; b.first=value; b.last=value; b.stable=true } else if b.first != value { b.stable=false }
+			b.samples++
 			for bitIndex := 0; bitIndex < 8; bitIndex++ {
 				position := byteIndex*8+bitIndex
 				bitValue := (value >> uint(bitIndex)) & 1
 				v := &bits[position]
-				if !v.seen { v.seen=true; v.first=bitValue; v.stable=true } else if v.first != bitValue { v.stable=false }
-				v.samples++; v.last=bitValue
+				if !v.seen { v.seen=true; v.first=bitValue; v.last=bitValue; v.stable=true } else if v.first != bitValue { v.stable=false }
+				v.samples++
 			}
 		}
 	}
@@ -217,4 +217,32 @@ func addStableGridFieldFilters(tx *sql.Tx, networkID, sessionID, canID int64, ex
 		}
 	}
 	return added,nil
+}
+
+func resetReactivatedGridFields(tx *sql.Tx, networkID, sessionID, boundaryFrameID int64, now string) error {
+	rows, err := tx.Query(`SELECT can_id,is_extended,start_bit,bit_length FROM activity_grid_field_filters
+		WHERE session_id=? AND status='reactivated'`,sessionID)
+	if err != nil { return err }
+	type field struct { canID int64; extended,startBit,bitLength int }
+	fields:=[]field{}
+	for rows.Next() { var f field; if err:=rows.Scan(&f.canID,&f.extended,&f.startBit,&f.bitLength);err!=nil { _=rows.Close();return err };fields=append(fields,f) }
+	if err:=rows.Err();err!=nil { _=rows.Close();return err };if err:=rows.Close();err!=nil{return err}
+	for _,f:=range fields {
+		var value int
+		var frameID int64
+		var dlc int
+		var data []byte
+		err:=tx.QueryRow(`SELECT f.id,f.dlc,f.data FROM can_frames f JOIN captures c ON c.id=f.capture_id
+			WHERE c.network_id=? AND f.can_id=? AND f.is_extended=? AND f.id<=?
+			AND f.is_remote=0 AND f.is_error=0 ORDER BY f.id DESC LIMIT 1`,
+			networkID,f.canID,f.extended,boundaryFrameID).Scan(&frameID,&dlc,&data)
+		if err==sql.ErrNoRows { continue };if err!=nil{return err}
+		value,ok:=activityGridFieldValue(data,dlc,f.startBit,f.bitLength);if !ok { continue }
+		_,err=tx.Exec(`UPDATE activity_grid_field_filters SET status='hidden',last_value=?,last_checked_frame_id=?,
+			reactivated_at_frame_id=NULL,reactivated_value=NULL,updated_at=?
+			WHERE session_id=? AND can_id=? AND is_extended=? AND start_bit=? AND bit_length=? AND status='reactivated'`,
+			value,frameID,now,sessionID,f.canID,f.extended,f.startBit,f.bitLength)
+		if err!=nil{return err}
+	}
+	return nil
 }
