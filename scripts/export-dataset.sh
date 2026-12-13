@@ -98,7 +98,7 @@ FROM activity_grid_filters ORDER BY session_id,can_id,is_extended;
 "
 
 export_csv "activity-grid-session-state.csv" "
-SELECT session_id,clear_through_frame_id FROM activity_grid_session_state ORDER BY session_id;
+SELECT session_id,clear_through_frame_id,last_processed_frame_id FROM activity_grid_session_state ORDER BY session_id;
 "
 
 export_csv "app-preferences.csv" "
