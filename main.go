@@ -972,6 +972,7 @@ let manualAnalysisMode = "control";
 let manualCurrentSessionMode = "control";
 let manualGridCursor = 0;
 let manualGridMessages = new Map();
+let manualGridSelectedMessageKey = "";
 let manualGridBusy = false;
 let manualGridFilterBusy = false;
 let manualGridCompact = false;
@@ -1049,14 +1050,23 @@ async function pollManualGrid(allowDuringFilter=false) {
     manualGridCursor=Math.max(manualGridCursor,Number(data.next_frame_id)||0);
     const live=new Set();
     const previousMessages=manualGridMessages;
+    let refreshSelectedGridDetail=false;
     manualGridMessages=new Map();
     for(const item of data.messages||[]) {
       const key=Number(item.can_id)+":"+(item.extended?1:0);
       const previous=previousMessages.get(key);
       if(!previous||Number(item.last_frame_id)>Number(previous.last_frame_id))live.add(key);
+      if(Number(item.reactivated_fields||0)>Number(previous?.reactivated_fields||0)) {
+        live.add(key);
+        if(manualGridSelectedMessageKey===key)refreshSelectedGridDetail=true;
+      }
       manualGridMessages.set(key,item);
     }
     renderManualGrid(live);
+    if(refreshSelectedGridDetail) {
+      const selected=manualGridMessages.get(manualGridSelectedMessageKey);
+      if(selected&&!$("manual-grid-detail").hidden)showManualGridMessage(selected);
+    }
     const age=Number(data.latest_frame_age_ms);setText("manual-grid-status",manualGridMessages.size+" CAN IDs · "+Number(data.processed_frames||0)+" new frames · "+Math.round(roundTripMS)+" ms round trip · "+Number(data.api_processing_ms||0)+" ms API · latest frame age "+(age>=0?age+" ms":"not available"));
   } catch(error) { setText("manual-grid-status","Live grid update failed: "+error.message); }
   finally { manualGridBusy=false; }
@@ -1064,6 +1074,7 @@ async function pollManualGrid(allowDuringFilter=false) {
 function startManualGrid(session) {
   if(manualGridTimer)clearInterval(manualGridTimer);
   manualGridMessages=new Map();manualGridCursor=Math.max(0,Number(session.start_frame_id||session.startFrameID||1)-1);
+  manualGridSelectedMessageKey="";
   $("manual-grid-detail").hidden=true;renderManualGrid();pollManualGrid();
   if(session.status==="active")manualGridTimer=setInterval(pollManualGrid,250);
 }
@@ -1096,6 +1107,7 @@ async function applyManualGridFieldFilter(item,startBit,bitLength,action,button)
   }
 }
 async function showManualGridMessage(item) {
+  manualGridSelectedMessageKey=Number(item.can_id)+":"+(item.extended?1:0);
   const panel=$("manual-grid-detail");const body=$("manual-grid-detail-body");panel.hidden=false;body.textContent="Loading byte and bit activity for "+item.can_id_hex+"…";
   try {
     const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+manualSelectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
