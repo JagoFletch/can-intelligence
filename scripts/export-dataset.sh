@@ -75,7 +75,7 @@ ORDER BY c.id;
 
 export_csv "activity-sessions.csv" "
 SELECT id, network_id, interface, capture_id_started, started_at,
-       ended_at, start_frame_id, activity_start_frame_id, end_frame_id, status
+       ended_at, start_frame_id, activity_start_frame_id, end_frame_id, status, analysis_mode
 FROM activity_sessions
 ORDER BY id;
 "
@@ -87,6 +87,23 @@ FROM activity_baseline_bits
 ORDER BY session_id, can_id, is_extended, start_bit;
 "
 
+export_csv "activity-grid-message-stats.csv" "
+SELECT session_id, can_id, is_extended, frame_count, first_seen, last_seen, interval_count, mean_interval_ms, m2, last_frame_id
+FROM activity_grid_message_stats ORDER BY session_id,can_id,is_extended;
+"
+
+export_csv "activity-grid-filters.csv" "
+SELECT session_id, can_id, is_extended, reason, through_frame_id, created_at
+FROM activity_grid_filters ORDER BY session_id,can_id,is_extended;
+"
+
+export_csv "activity-grid-session-state.csv" "
+SELECT session_id,clear_through_frame_id FROM activity_grid_session_state ORDER BY session_id;
+"
+
+export_csv "app-preferences.csv" "
+SELECT preference_key,value,updated_at FROM app_preferences ORDER BY preference_key;
+"
 export_csv "activity-background-noise.csv" "
 SELECT id, network_id, printf('0x%X', can_id) AS can_id, is_extended,
        start_bit, bit_length, byte_order, marked_at, source_session_id
