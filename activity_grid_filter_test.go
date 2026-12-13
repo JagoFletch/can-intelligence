@@ -10,7 +10,7 @@ import (
 	"testing"
 )
 
-func TestLiveGridHidesRegularMessagesAndCanRestoreThem(t *testing.T) {
+func TestLiveGridHidesStableFieldsInRegularMessagesAndCanRestoreThem(t *testing.T) {
 	app := newActivitySessionTestApp(t)
 	_, err := app.db.Exec("INSERT INTO app_preferences(preference_key,value,updated_at) VALUES('default_activity_mode','grid','2026-12-11T00:00:00Z') ON CONFLICT(preference_key) DO UPDATE SET value='grid'")
 	if err != nil { t.Fatal(err) }
@@ -42,7 +42,9 @@ func TestLiveGridHidesRegularMessagesAndCanRestoreThem(t *testing.T) {
 	for i := 0; i < 8; i++ {
 		seconds := i / 2
 		millis := 100 + (i%2)*500
-		values = append(values, fmt.Sprintf("(%d,1,'2026-12-11T00:00:%02d.%03dZ','vcan0',291,0,0,0,1,X'01')", 2+i, seconds, millis))
+		value := "01"
+		if i%2 == 1 { value = "03" }
+		values = append(values, fmt.Sprintf("(%d,1,'2026-12-11T00:00:%02d.%03dZ','vcan0',291,0,0,0,1,X'%s')", 2+i, seconds, millis, value))
 	}
 	if _, err = app.db.Exec("INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,is_extended,is_remote,is_error,dlc,data) VALUES " + strings.Join(values, ",")); err != nil { t.Fatal(err) }
 
@@ -63,7 +65,10 @@ func TestLiveGridHidesRegularMessagesAndCanRestoreThem(t *testing.T) {
 	app.handleActivityGridMessage(detail, detailReq)
 	var detailPayload struct { Filters []activityGridFieldFilter `json:"field_filters"` }
 	if err := json.Unmarshal(detail.Body.Bytes(), &detailPayload); err != nil { t.Fatal(err) }
-	if len(detailPayload.Filters) != 1 || detailPayload.Filters[0].BitLength != 8 || detailPayload.Filters[0].Status != "hidden" { t.Fatalf("repeating filter should hide the stable byte, not the CAN ID: %+v", detailPayload.Filters) }
+	if len(detailPayload.Filters) != 7 { t.Fatalf("repeating filter should hide seven stable bits in the variable byte, got %+v", detailPayload.Filters) }
+	for _, filter := range detailPayload.Filters {
+		if filter.BitLength != 1 || filter.StartBit == 1 || filter.Status != "hidden" { t.Fatalf("only stable bits should be hidden; changing bit 1 must remain visible: %+v", detailPayload.Filters) }
+	}
 
 	restore := httptest.NewRecorder()
 	body = "{\"session_id\":" + strconv.FormatInt(sessionID,10) + ",\"action\":\"restore\"}"
@@ -76,7 +81,8 @@ func TestLiveGridHidesRegularMessagesAndCanRestoreThem(t *testing.T) {
 	app.handleActivityGridMessage(detail, detailReq)
 	detailPayload = struct { Filters []activityGridFieldFilter `json:"field_filters"` }{}
 	if err := json.Unmarshal(detail.Body.Bytes(), &detailPayload); err != nil { t.Fatal(err) }
-	if len(detailPayload.Filters) != 1 || detailPayload.Filters[0].Status != "unhidden" { t.Fatalf("restore did not retain the field as unhidden: %+v", detailPayload.Filters) }
+	if len(detailPayload.Filters) != 7 { t.Fatalf("restore lost field filter history: %+v", detailPayload.Filters) }
+	for _, filter := range detailPayload.Filters { if filter.Status != "unhidden" { t.Fatalf("restore did not unhide all fields: %+v", detailPayload.Filters) } }
 
 	var rawCount int
 	if err := app.db.QueryRow("SELECT COUNT(*) FROM can_frames").Scan(&rawCount); err != nil { t.Fatal(err) }
