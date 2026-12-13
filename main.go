@@ -717,7 +717,19 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 #manual-session-summary { margin:10px 0; font-variant-numeric:tabular-nums; }
 #manual-session-status { flex:1 1 100%; }
 #manual-noise-list > div { gap:10px; padding:9px 0!important; border-bottom:1px solid var(--line-soft)!important; }
-.activity-mode-picker { min-width:220px; }
+.activity-mode-switch { display:flex; align-items:center; gap:6px; }
+.activity-mode-button {
+  width:42px; height:42px; padding:0; display:grid; place-items:center;
+  border:1px solid var(--line); border-radius:9px;
+  background:var(--surface-raised); color:var(--muted); cursor:pointer;
+}
+.activity-mode-button svg { width:19px; height:19px; display:block; }
+.activity-mode-button.active {
+  background:var(--accent-soft); border-color:var(--accent);
+  color:var(--accent);
+}
+.activity-mode-button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
+.activity-mode-button:disabled { opacity:.45; cursor:not-allowed; }
 .activity-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); gap:8px; margin-top:12px; }
 .activity-grid.compact { grid-template-columns:repeat(auto-fill,minmax(31px,1fr)); gap:5px; }
 .grid-squircle { min-width:0; aspect-ratio:1.12; display:flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:12px; background:var(--surface-raised); color:var(--text); font-size:12px; font-weight:750; font-variant-numeric:tabular-nums; overflow:hidden; }
@@ -876,7 +888,14 @@ td,th { border-bottom-color:var(--line-soft)!important; }
         <h2 style="margin:4px 0 10px">Raw CAN activity</h2>
         <p class="metric-note">Sessions mark a section of the continuous capture. They do not start or stop the receiver. Choose one analysis mode before starting; each session uses only that workflow.</p>
         <div class="signal-activity-toolbar" aria-label="Activity session controls">
-          <label class="activity-mode-picker">Analysis mode<select id="manual-analysis-mode"><option value="control">Control-related discovery</option><option value="grid">Live CAN activity grid</option></select></label>
+          <div class="activity-mode-switch" role="group" aria-label="Activity view">
+            <button id="manual-analysis-mode-control" class="activity-mode-button" type="button" aria-label="List view" title="List view" aria-pressed="true">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h12M9 12h12M9 18h12"/><path d="M3 6h.01M3 12h.01M3 18h.01"/></svg>
+            </button>
+            <button id="manual-analysis-mode-grid" class="activity-mode-button" type="button" aria-label="Grid view" title="Grid view" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
+            </button>
+          </div>
           <button id="manual-session-start" class="signal-activity-filter-button" type="button">Start session</button>
           <button id="manual-session-end" class="signal-activity-filter-button" type="button" disabled>End session</button>
           <button id="manual-session-refresh" class="signal-activity-filter-button" type="button">Refresh activity</button>
@@ -963,12 +982,17 @@ $('manual-discovery-search').addEventListener('input',event=>{manualDiscoveryFil
 async function loadActivityPreferences() {
   const preference=await manualJSON("/api/activity-preferences");
   manualAnalysisMode=preference.default_mode==="grid"?"grid":"control";
-  $("manual-analysis-mode").value=manualAnalysisMode;
   try { manualGridCompact=localStorage.getItem("can-grid-compact")==="1"; } catch(error) {}
   renderActivityMode();
 }
 function renderActivityMode() {
   const grid=(manualSelectedSessionID>0?manualCurrentSessionMode:manualAnalysisMode)==="grid";
+  $("manual-analysis-mode-control").classList.toggle("active",!grid);
+  $("manual-analysis-mode-control").setAttribute("aria-pressed",String(!grid));
+  $("manual-analysis-mode-grid").classList.toggle("active",grid);
+  $("manual-analysis-mode-grid").setAttribute("aria-pressed",String(grid));
+  $("manual-analysis-mode-control").disabled=manualActiveSessionID>0;
+  $("manual-analysis-mode-grid").disabled=manualActiveSessionID>0;
   $("manual-grid-workspace").hidden=!grid;
   $("manual-activity-list").hidden=grid;
   $("manual-activity-tools").hidden=grid;
@@ -1072,11 +1096,19 @@ async function applyManualGridFilter(action) {
   } catch(error) { setText("manual-grid-status","Could not update grid filter: "+error.message); }
   finally { manualGridFilterBusy=false; }
 }
-$("manual-analysis-mode").addEventListener("change",async event=>{
-  manualAnalysisMode=event.target.value==="grid"?"grid":"control";
-  try { await manualJSON("/api/activity-preferences",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({default_mode:manualAnalysisMode})});renderActivityMode();setText("manual-session-status","Default analysis mode saved. It will be used for subsequent sessions."); }
-  catch(error) { setText("manual-session-status","Could not save analysis mode: "+error.message); }
-});
+async function selectManualAnalysisMode(mode) {
+  if(manualActiveSessionID>0)return;
+  manualAnalysisMode=mode==="grid"?"grid":"control";
+  renderActivityMode();
+  try {
+    await manualJSON("/api/activity-preferences",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({default_mode:manualAnalysisMode})});
+    setText("manual-session-status","Default view saved for subsequent sessions.");
+  } catch(error) {
+    setText("manual-session-status","Could not save view: "+error.message);
+  }
+}
+$("manual-analysis-mode-control").addEventListener("click",()=>selectManualAnalysisMode("control"));
+$("manual-analysis-mode-grid").addEventListener("click",()=>selectManualAnalysisMode("grid"));
 $("manual-grid-label-toggle").addEventListener("click",()=>{manualGridCompact=!manualGridCompact;try{localStorage.setItem("can-grid-compact",manualGridCompact?"1":"0");}catch(error){}renderActivityMode();renderManualGrid();});
 $("manual-grid-hide-regular").addEventListener("click",()=>applyManualGridFilter("hide_regular"));
 $("manual-grid-clear").addEventListener("click",()=>applyManualGridFilter("clear_to_now"));
@@ -1263,7 +1295,6 @@ function updateManualSessionControls() {
     manualSelectedSessionStatus==='active';
   $('manual-session-end').disabled=!selectedIsActive;
   $('manual-session-start').disabled=manualActiveSessionID>0;
-  $('manual-analysis-mode').disabled=manualActiveSessionID>0;
 }
 async function refreshManualSessions(preferredSessionID=0) {
   const data=await manualJSON('/api/activity-sessions');
@@ -1277,7 +1308,7 @@ async function refreshManualSessions(preferredSessionID=0) {
   manualSelectedSessionID=current?Number(current.id):0;
   manualSelectedSessionStartFrameID=current?Number(current.start_frame_id)||1:1;
   manualSelectedSessionStatus=current?current.status:'';
-  if(current&&current.analysis_mode){manualCurrentSessionMode=current.analysis_mode;if(active){manualAnalysisMode=current.analysis_mode;$("manual-analysis-mode").value=manualAnalysisMode;}}else{manualCurrentSessionMode=manualAnalysisMode;}renderActivityMode();
+  if(current&&current.analysis_mode){manualCurrentSessionMode=current.analysis_mode;if(active){manualAnalysisMode=current.analysis_mode;}}else{manualCurrentSessionMode=manualAnalysisMode;}renderActivityMode();
   manualSessionStatus=manualSelectedSessionStatus;
   updateManualSessionControls();
   setText('manual-session-status',active
