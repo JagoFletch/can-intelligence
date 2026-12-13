@@ -20,6 +20,10 @@ requireText(main, 'manualJSON("/api/activity-preferences"', 'remembered activity
 requireText(main, 'id="manual-grid-label-toggle"', 'labelled and compact CAN grid toggle exists');
 requireText(main, 'setInterval(pollManualGrid,250)', 'live grid polls at 250ms while active');
 requireText(main, 'after_frame_id=', 'live grid requests only frames after its incremental cursor');
+requireText(main, 'manualJSON("/api/activity-sessions/grid/message?', 'selected grid IDs open targeted byte/bit detail');
+requireText(main, 'Name this CAN message', 'grid message can be manually registered as a discovery');
+requireText(main, 'Name byte ', 'individual bytes can be manually registered');
+requireText(main, 'Name bit', 'individual bits can be manually registered');
 requireText(grid, 'activity_grid_session_state', 'session-wide clear-to-now boundary is persisted');
 requireText(main, 'const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;', 'workspace resumes only active or explicitly retained session');
 requireText(main, 'manualAnalysisMode===\'grid\'?(startManualGrid(data.session),true):await loadManualActivity(true)', 'start session opens only its selected analysis mode');
