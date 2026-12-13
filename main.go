@@ -898,7 +898,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
         <div style="display:flex;justify-content:flex-end;margin-top:12px">
           <button id="manual-noise-reset" class="signal-activity-filter-button" type="button">Reset all exclusions</button>
         </div>
-        <details style="margin-top:8px">
+        <details id="manual-noise-details" style="margin-top:8px">
           <summary>Registered background-noise exclusions</summary>
           <div id="manual-noise-list" class="metric-note" style="margin-top:10px" aria-live="polite">Loading exclusions…</div>
         </details>
@@ -968,8 +968,7 @@ function renderActivityMode() {
   $("manual-grid-workspace").hidden=!grid;
   $("manual-activity-list").hidden=grid;
   $("manual-noise-reset").hidden=grid;
-  const noiseDetails=$("manual-noise-reset").parentElement.nextElementSibling;
-  if(noiseDetails)noiseDetails.hidden=grid;
+  $("manual-noise-details").hidden=grid;
   $("manual-grid").classList.toggle("compact",manualGridCompact);
   $("manual-grid-label-toggle").textContent=manualGridCompact?"Show CAN IDs":"Compact grid";
 }
