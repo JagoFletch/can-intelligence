@@ -140,7 +140,7 @@ func TestLegacyWholeIDExclusionBecomesMonitoredFields(t *testing.T) {
 		return append([]gridStat{{LastFrameID:result.Next}},result.Messages...)
 	}
 	first:=poll(start.Session.StartFrameID-1)
-	if len(first)!=1{t.Fatalf("legacy ID should remain hidden until one of its monitored fields changes: %+v",first)}
+	if len(first)!=2||first[1].CANID!=291||first[1].ReactivatedFields!=0{t.Fatalf("legacy ID should remain visible with stable fields filtered individually: %+v",first)}
 	var filterReason string
 	if err:=app.db.QueryRow("SELECT reason FROM activity_grid_filters WHERE session_id=?",start.Session.ID).Scan(&filterReason);err!=nil{t.Fatal(err)}
 	if filterReason!="field_migrated"{t.Fatalf("legacy filter reason=%q, want field_migrated",filterReason)}
