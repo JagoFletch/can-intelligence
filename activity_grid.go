@@ -10,14 +10,14 @@ import (
  "time"
 )
 const ( activityModeControl = "control"; activityModeGrid = "grid" )
-type gridStat struct { CANID int64 ` + "`json:"can_id"`" + `; Extended bool ` + "`json:"extended"`" + `; Frames int64 ` + "`json:"frames"`" + `; FirstSeen string ` + "`json:"first_seen"`" + `; LastSeen string ` + "`json:"last_seen"`" + `; LastFrameID int64 ` + "`json:"last_frame_id"`" + `; Regular bool ` + "`json:"regular"`" + `; MeanIntervalMS float64 ` + "`json:"mean_interval_ms"`" + `; IntervalCV float64 ` + "`json:"interval_cv"`" + ` }
+type gridStat struct { CANID int64 `json:"can_id"`; Extended bool `json:"extended"`; Frames int64 `json:"frames"`; FirstSeen string `json:"first_seen"`; LastSeen string `json:"last_seen"`; LastFrameID int64 `json:"last_frame_id"`; Regular bool `json:"regular"`; MeanIntervalMS float64 `json:"mean_interval_ms"`; IntervalCV float64 `json:"interval_cv"` }
 func (a *App) handleActivityPreferences(w http.ResponseWriter,r *http.Request) {
  switch r.Method {
  case http.MethodGet:
   var mode string; err:=a.db.QueryRow("SELECT value FROM app_preferences WHERE preference_key='default_activity_mode'").Scan(&mode)
   if err!=nil && err!=sql.ErrNoRows { writeJSON(w,500,map[string]string{"error":err.Error()});return }; if mode=="" { mode=activityModeControl }; writeJSON(w,200,map[string]any{"default_mode":mode})
  case http.MethodPost:
-  var req struct { DefaultMode string ` + "`json:"default_mode"`" + ` }; if json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&req)!=nil { writeJSON(w,400,map[string]string{"error":"Invalid preference"});return }
+  var req struct { DefaultMode string `json:"default_mode"` }; if json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&req)!=nil { writeJSON(w,400,map[string]string{"error":"Invalid preference"});return }
   mode:=strings.ToLower(strings.TrimSpace(req.DefaultMode)); if mode!=activityModeControl && mode!=activityModeGrid { writeJSON(w,400,map[string]string{"error":"default_mode must be control or grid"});return }
   _,err:=a.db.Exec("INSERT INTO app_preferences(preference_key,value,updated_at) VALUES('default_activity_mode',?,?) ON CONFLICT(preference_key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",mode,time.Now().UTC().Format(time.RFC3339Nano)); if err!=nil { writeJSON(w,500,map[string]string{"error":err.Error()});return }; writeJSON(w,200,map[string]any{"ok":true,"default_mode":mode})
  default: w.Header().Set("Allow","GET, POST");writeJSON(w,405,map[string]string{"error":"GET or POST required"})
@@ -34,7 +34,7 @@ func (a *App) handleActivityGrid(w http.ResponseWriter,r *http.Request) {
  rows,e:=a.db.Query("SELECT f.id,f.can_id,f.is_extended,f.timestamp FROM can_frames f JOIN captures c ON c.id=f.capture_id WHERE c.network_id=? AND f.id>? AND f.id<=? AND f.is_remote=0 AND f.is_error=0 ORDER BY f.id",network,cursor,end)
  if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return }
  type batchStat struct { count int64; first,last string; lastID int64; times []time.Time }
- batch:=map[string]*batchStat{};for rows.Next() { var id,cid int64;var ext int;var ts string;if e=rows.Scan(&id,&cid,&ext,&ts);e!=nil { _=rows.Close();writeJSON(w,500,map[string]string{"error":e.Error()});return };k:=fmt.Sprintf("%d:%d",cid,ext);b:=batch[k];if b==nil { b=&batchStat{first:ts};batch[k]=b };b.count++;b.last=ts;b.lastID=id;if t,err:=time.Parse(time.RFC3339Nano,ts);err==nil { b.times=append(b.times,t) } }
+ batch:=map[string]*batchStat{};processed:=int64(0);for rows.Next() { processed++; var id,cid int64;var ext int;var ts string;if e=rows.Scan(&id,&cid,&ext,&ts);e!=nil { _=rows.Close();writeJSON(w,500,map[string]string{"error":e.Error()});return };k:=fmt.Sprintf("%d:%d",cid,ext);b:=batch[k];if b==nil { b=&batchStat{first:ts};batch[k]=b };b.count++;b.last=ts;b.lastID=id;if t,err:=time.Parse(time.RFC3339Nano,ts);err==nil { b.times=append(b.times,t) } }
  if e=rows.Err();e!=nil { _=rows.Close();writeJSON(w,500,map[string]string{"error":e.Error()});return };_ = rows.Close()
  tx,e:=a.db.Begin();if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };defer tx.Rollback()
  for k,b:=range batch { var cid int64;var ext int;_,_=fmt.Sscanf(k,"%d:%d",&cid,&ext);var count,ic,lastID int64;var first,last string;var mean,m2 float64
@@ -49,12 +49,11 @@ func (a *App) handleActivityGrid(w http.ResponseWriter,r *http.Request) {
  stats,e:=a.db.Query("SELECT s.can_id,s.is_extended,s.frame_count,s.first_seen,s.last_seen,s.interval_count,s.mean_interval_ms,s.m2,s.last_frame_id,COALESCE(f.through_frame_id,-1) FROM activity_grid_message_stats s LEFT JOIN activity_grid_filters f ON f.session_id=s.session_id AND f.can_id=s.can_id AND f.is_extended=s.is_extended WHERE s.session_id=? ORDER BY s.last_frame_id DESC",sid)
  if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };messages:=[]gridStat{}
  for stats.Next() { var x gridStat;var ext int;var ic,through int64;var m2 float64;if e=stats.Scan(&x.CANID,&ext,&x.Frames,&x.FirstSeen,&x.LastSeen,&ic,&x.MeanIntervalMS,&m2,&x.LastFrameID,&through);e!=nil { _=stats.Close();writeJSON(w,500,map[string]string{"error":e.Error()});return };x.Extended=ext!=0;x.CANIDHex=fmt.Sprintf("0x%X",x.CANID);if ic>=7&&x.MeanIntervalMS>0 { x.IntervalCV=math.Sqrt(math.Max(0,m2/float64(ic)))/x.MeanIntervalMS;x.Regular=x.Frames>=8&&x.MeanIntervalMS<=2000&&x.IntervalCV<=0.15 };if x.LastFrameID>through { messages=append(messages,x) } }
- e=stats.Err();_ = stats.Close();if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };writeJSON(w,200,map[string]any{"session_id":sid,"mode":mode,"messages":messages,"next_frame_id":end,"processed_frames":lenFrameCount(batch),"server_time":time.Now().UTC().Format(time.RFC3339Nano),"incremental":true})
+ e=stats.Err();_ = stats.Close();if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };writeJSON(w,200,map[string]any{"session_id":sid,"mode":mode,"messages":messages,"next_frame_id":end,"processed_frames":processed,"server_time":time.Now().UTC().Format(time.RFC3339Nano),"incremental":true})
 }
-func lenFrameCount(m map[string]*struct{count int64}) int { return len(m) }
 func (a *App) handleActivityGridFilter(w http.ResponseWriter,r *http.Request) {
  if r.Method!=http.MethodPost { w.Header().Set("Allow","POST");writeJSON(w,405,map[string]string{"error":"POST required"});return }
- var req struct { SessionID int64 ` + "`json:"session_id"`" + `; Action string ` + "`json:"action"`" + ` };if json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&req)!=nil||req.SessionID<=0 { writeJSON(w,400,map[string]string{"error":"Valid session_id required"});return }
+ var req struct { SessionID int64 `json:"session_id"`; Action string `json:"action"` };if json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&req)!=nil||req.SessionID<=0 { writeJSON(w,400,map[string]string{"error":"Valid session_id required"});return }
  var mode,status string;if e:=a.db.QueryRow("SELECT analysis_mode,status FROM activity_sessions WHERE id=?",req.SessionID).Scan(&mode,&status);e!=nil { writeJSON(w,404,map[string]string{"error":"Session not found"});return };if mode!=activityModeGrid||status!="active" { writeJSON(w,409,map[string]string{"error":"Grid filters require an active Live CAN grid session"});return }
  if req.Action=="restore" { _,e:=a.db.Exec("DELETE FROM activity_grid_filters WHERE session_id=?",req.SessionID);if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };writeJSON(w,200,map[string]any{"ok":true,"restored":true});return }
  if req.Action!="hide_regular"&&req.Action!="clear_to_now" { writeJSON(w,400,map[string]string{"error":"action must be hide_regular, clear_to_now or restore"});return }
