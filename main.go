@@ -916,6 +916,7 @@ const $ = id => document.getElementById(id);
 
 // Explicit state for the manual Signal Activity workflow.
 let manualSelectedSessionID = 0;
+let manualSelectedSessionStartFrameID = 1;
 let manualActivityBusy = false;
 let manualActivityPayload = null;
 let manualNoiseRecords = [];
@@ -1271,6 +1272,7 @@ async function refreshManualSessions(preferredSessionID=0) {
   const preferred=Number(preferredSessionID)||0;
   const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;
   manualSelectedSessionID=current?Number(current.id):0;
+  manualSelectedSessionStartFrameID=current?Number(current.start_frame_id)||1:1;
   manualSelectedSessionStatus=current?current.status:'';
   if(current&&current.analysis_mode){manualCurrentSessionMode=current.analysis_mode;if(active){manualAnalysisMode=current.analysis_mode;$("manual-analysis-mode").value=manualAnalysisMode;}}else{manualCurrentSessionMode=manualAnalysisMode;}renderActivityMode();
   manualSessionStatus=manualSelectedSessionStatus;
@@ -1582,7 +1584,7 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   finally{button.disabled=false;}
 });
 refresh();
-loadActivityPreferences().then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:1,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
+loadActivityPreferences().then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
   .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
