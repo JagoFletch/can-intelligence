@@ -24,9 +24,9 @@ Each session selects exactly one analysis mode before it starts. The selected de
 4. End the session and manually name messages, bytes or bits as discoveries.
 
 **Live CAN activity grid (`grid`)** uses a separate session-local view:
-- One squircle per standard/extended CAN ID; orange indicates recent received activity. Polling uses an incremental saved-frame cursor, not a full-session rescan.
+- One squircle per standard/extended CAN ID; orange indicates recent received activity. Grid order is fixed by first observation for the session and never changes because of later traffic. New IDs append at the end; hidden IDs are removed and the remaining grid closes gaps automatically. Polling uses an incremental saved-frame cursor, not a full-session rescan.
 - The grid can show CAN ID labels or a compact unlabelled layout. Compact preference is browser-local and independent of the remembered analysis mode.
-- **Hide regularly repeating IDs** requires at least 8 frames, 7 intervals, mean interval no more than 2 seconds and coefficient of variation no more than 0.15. This is a conservative timing filter, not a semantic classification.
+- **Hide regularly repeating IDs** requires at least 8 frames over at least 3 seconds and interval coefficient of variation no more than 0.15. There is no maximum mean interval. Before applying a filter, the server processes all saved frames through an exact high-water mark so activity received since the last browser poll is included. This is a conservative timing filter, not a semantic classification.
 - **Clear all seen so far** records a session-wide saved-frame boundary. Messages observed after that boundary can reappear. **Restore hidden IDs** reverses grid filters.
 - Selecting an ID opens a targeted detail query for up to 1,000 recent frames, with byte/bit measurements. Once the session ends, message/byte/bit names can be manually saved to Discoveries.
 
