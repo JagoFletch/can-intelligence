@@ -96,6 +96,7 @@ func main() {
 	mux.HandleFunc("/api/activity-preferences", app.handleActivityPreferences)
 	mux.HandleFunc("/api/activity-sessions/grid", app.handleActivityGrid)
 	mux.HandleFunc("/api/activity-sessions/grid/message", app.handleActivityGridMessage)
+	mux.HandleFunc("/api/activity-sessions/grid/field-filter", app.handleActivityGridFieldFilter)
 	mux.HandleFunc("/api/activity-sessions/grid/filter", app.handleActivityGridFilter)
 	mux.HandleFunc("/api/activity-sessions/end", app.handleActivitySessionEnd)
 	mux.HandleFunc("/api/activity-sessions/activity", app.handleRawActivity)
