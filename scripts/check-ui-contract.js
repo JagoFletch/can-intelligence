@@ -13,6 +13,12 @@ function requireText(source, text, description) {
 }
 
 requireText(main, 'let manualActivityRequestID = 0;', 'activity request generation counter');
+requireText(main, 'id="manual-analysis-mode"', 'session analysis mode is selected before start');
+requireText(main, 'manualJSON("/api/activity-preferences"', 'remembered activity mode preference is persisted');
+requireText(main, 'id="manual-grid-label-toggle"', 'labelled and compact CAN grid toggle exists');
+requireText(main, 'setInterval(pollManualGrid,250)', 'live grid polls at 250ms while active');
+requireText(main, 'after_frame_id=', 'live grid requests only frames after its incremental cursor');
+requireText(grid, 'activity_grid_session_state', 'session-wide clear-to-now boundary is persisted');
 requireText(main, 'const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;', 'workspace resumes only active or explicitly retained session');
 requireText(main, 'const activityLoaded=await loadManualActivity(true);', 'start session forces a fresh activity read after any in-flight poll');
 requireText(main, 'try {await refreshManualSessions(sessionID);await loadManualActivity(true);}', 'end session retains its completed workspace during the current page visit');
