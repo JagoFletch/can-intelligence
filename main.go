@@ -1097,7 +1097,7 @@ async function saveGridMessageDiscovery(item,button) {
   catch(error) { button.disabled=false;setText("manual-grid-status","Could not save message discovery: "+error.message); }
 }
 async function applyManualGridFieldFilter(item,startBit,bitLength,action,button) {
-  if(!manualSelectedSessionID||manualSelectedSessionStatus!=="active")return;
+  if(!manualSelectedSessionID||(manualSelectedSessionStatus!=="active"&&action==="hide"))return;
   button.disabled=true;
   try {
     await manualJSON("/api/activity-sessions/grid/field-filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,can_id:item.can_id,extended:item.extended,start_bit:startBit,bit_length:bitLength,action})});
