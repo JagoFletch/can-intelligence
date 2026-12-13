@@ -991,7 +991,9 @@ async function pollManualGrid() {
   if(manualGridBusy||!manualSelectedSessionID||manualAnalysisMode!=="grid")return;
   manualGridBusy=true;
   try {
+    const requestStarted=performance.now();
     const data=await manualJSON("/api/activity-sessions/grid?session_id="+manualSelectedSessionID+"&after_frame_id="+manualGridCursor);
+    const roundTripMS=performance.now()-requestStarted;
     if(manualSelectedSessionID!==Number(data.session_id))return;
     manualGridCursor=Math.max(manualGridCursor,Number(data.next_frame_id)||0);
     const live=new Set();
@@ -1002,7 +1004,7 @@ async function pollManualGrid() {
       manualGridMessages.set(key,item);
     }
     renderManualGrid(live);
-    if(live.size) { setText("manual-grid-status",manualGridMessages.size+" CAN IDs · "+data.processed_frames+" new frames · latest saved frame "+manualGridCursor); }
+    if(live.size) { setText("manual-grid-status",manualGridMessages.size+" CAN IDs · "+data.processed_frames+" new frames · "+Math.round(roundTripMS)+" ms round trip · "+data.api_processing_ms+" ms API · latest frame age "+data.latest_frame_age_ms+" ms"); }
   } catch(error) { setText("manual-grid-status","Live grid update failed: "+error.message); }
   finally { manualGridBusy=false; }
 }
@@ -1053,7 +1055,7 @@ async function applyManualGridFilter(action) {
   const names={hide_regular:"hide regularly repeating IDs",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
   if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
   try { const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
-    if(action==="clear_to_now")manualGridCursor=Math.max(manualGridCursor,Number(result.boundary_frame_id)||0);
+    
     await pollManualGrid();setText("manual-grid-status",action==="clear_to_now"?"Cleared through saved frame "+result.boundary_frame_id+". New activity will appear.":"Grid filter updated; raw frames retained.");
   } catch(error) { setText("manual-grid-status","Could not update grid filter: "+error.message); }
 }
