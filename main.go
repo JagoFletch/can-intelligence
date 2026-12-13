@@ -934,6 +934,7 @@ let manualCurrentSessionMode = "control";
 let manualGridCursor = 0;
 let manualGridMessages = new Map();
 let manualGridBusy = false;
+let manualGridFilterBusy = false;
 let manualGridCompact = false;
 let manualGridTimer = null;
 
@@ -978,7 +979,7 @@ function renderActivityMode() {
 function renderManualGrid(liveKeys=new Set()) {
   const root=$("manual-grid");if(!root)return;root.replaceChildren();
   root.classList.toggle("compact",manualGridCompact);
-  const items=Array.from(manualGridMessages.values()).sort((a,b)=>b.last_frame_id-a.last_frame_id);
+  const items=Array.from(manualGridMessages.values()).sort((a,b)=>String(a.first_seen).localeCompare(String(b.first_seen))||Number(a.can_id)-Number(b.can_id)||Number(a.extended)-Number(b.extended));
   for(const item of items) {
     const button=document.createElement("button");button.type="button";button.className="grid-squircle";
     button.textContent=manualGridCompact?"":item.can_id_hex;
@@ -990,7 +991,7 @@ function renderManualGrid(liveKeys=new Set()) {
   setText("manual-grid-status",items.length+" CAN IDs · cursor "+manualGridCursor+" · polling live activity");
 }
 async function pollManualGrid() {
-  if(manualGridBusy||!manualSelectedSessionID||manualCurrentSessionMode!=="grid")return;
+  if(manualGridBusy||manualGridFilterBusy||!manualSelectedSessionID||manualCurrentSessionMode!=="grid")return;
   manualGridBusy=true;
   try {
     const requestStarted=performance.now();
@@ -1008,7 +1009,7 @@ async function pollManualGrid() {
       manualGridMessages.set(key,item);
     }
     renderManualGrid(live);
-    if(live.size) { setText("manual-grid-status",manualGridMessages.size+" CAN IDs · "+data.processed_frames+" new frames · "+Math.round(roundTripMS)+" ms round trip · "+data.api_processing_ms+" ms API · latest frame age "+data.latest_frame_age_ms+" ms"); }
+    const age=Number(data.latest_frame_age_ms);setText("manual-grid-status",manualGridMessages.size+" CAN IDs · "+Number(data.processed_frames||0)+" new frames · "+Math.round(roundTripMS)+" ms round trip · "+Number(data.api_processing_ms||0)+" ms API · latest frame age "+(age>=0?age+" ms":"not available"));
   } catch(error) { setText("manual-grid-status","Live grid update failed: "+error.message); }
   finally { manualGridBusy=false; }
 }
@@ -1055,14 +1056,17 @@ async function showManualGridMessage(item) {
   } catch(error) { body.textContent="Could not load message detail: "+error.message; }
 }
 async function applyManualGridFilter(action) {
-  if(!manualSelectedSessionID||manualSelectedSessionStatus!=="active")return;
+  if(!manualSelectedSessionID||manualSelectedSessionStatus!=="active"||manualGridFilterBusy)return;
   if(action==="hide_regular") { while(manualGridBusy)await new Promise(resolve=>setTimeout(resolve,25)); await pollManualGrid(); }
-  const names={hide_regular:"hide regularly repeating IDs (at least 8 frames over 3 seconds, low timing variation)",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
-  if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
-  try { const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
-    
-    await pollManualGrid();setText("manual-grid-status",action==="clear_to_now"?"Cleared through saved frame "+result.boundary_frame_id+". New activity will appear.":action==="hide_regular"?"Hidden "+result.hidden_count+" regularly repeating CAN IDs. Raw frames retained.":"Restored hidden grid IDs; raw frames retained.");
+  manualGridFilterBusy=true;
+  try {
+    const names={hide_regular:"hide regularly repeating IDs (at least 8 frames over 3 seconds, low timing variation)",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
+    if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
+    const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
+    await pollManualGrid();
+    setText("manual-grid-status",action==="clear_to_now"?"Cleared through saved frame "+result.boundary_frame_id+". New activity will appear.":action==="hide_regular"?"Hidden "+result.hidden_count+" regularly repeating CAN IDs. Raw frames retained.":"Restored hidden grid IDs; raw frames retained.");
   } catch(error) { setText("manual-grid-status","Could not update grid filter: "+error.message); }
+  finally { manualGridFilterBusy=false; }
 }
 $("manual-analysis-mode").addEventListener("change",async event=>{
   manualAnalysisMode=event.target.value==="grid"?"grid":"control";
