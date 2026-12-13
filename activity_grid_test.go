@@ -37,6 +37,13 @@ func TestLiveGridUsesRememberedModeAndIncrementalCursor(t *testing.T) {
  response,payload=read(payload.NextFrameID)
  if response.Code!=http.StatusOK||payload.Processed!=1 { t.Fatalf("second poll: status=%d processed=%d body=%s",response.Code,payload.Processed,response.Body.String()) }
  found:=false;for _,message:=range payload.Messages { if message.CANID==291 { found=true;if message.Frames!=3 { t.Fatalf("cumulative frames=%d, want 3",message.Frames) } } };if !found { t.Fatal("grid did not retain cumulative CAN ID") }
+ detail:=httptest.NewRecorder()
+ detailReq:=httptest.NewRequest(http.MethodGet,"/api/activity-sessions/grid/message?session_id="+strconv.FormatInt(startPayload.Session.ID,10)+"&can_id=291&extended=0",nil)
+ app.handleActivityGridMessage(detail,detailReq)
+ if detail.Code!=http.StatusOK { t.Fatalf("grid message detail: %d %s",detail.Code,detail.Body.String()) }
+ var detailPayload struct { Message rawActivityMessage `json:"message"` }
+ if err:=json.Unmarshal(detail.Body.Bytes(),&detailPayload);err!=nil { t.Fatal(err) }
+ if detailPayload.Message.DLC!=1||detailPayload.Message.Frames!=3||len(detailPayload.Message.Bytes)!=1 { t.Fatalf("unexpected selected message detail: %+v",detailPayload.Message) }
  clearBody:="{\"session_id\":"+strconv.FormatInt(startPayload.Session.ID,10)+",\"action\":\"clear_to_now\"}"
  clear:=httptest.NewRecorder();app.handleActivityGridFilter(clear,httptest.NewRequest(http.MethodPost,"/api/activity-sessions/grid/filter",strings.NewReader(clearBody)))
  if clear.Code!=http.StatusOK { t.Fatalf("clear: %d %s",clear.Code,clear.Body.String()) }
