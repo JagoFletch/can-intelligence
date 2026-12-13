@@ -115,3 +115,40 @@ func TestGridHiddenByteIsReactivatedWhenValueChanges(t *testing.T) {
 	if err:=json.Unmarshal(detail.Body.Bytes(),&result);err!=nil { t.Fatal(err) }
 	if len(result.Filters)!=1 || result.Filters[0].BitLength!=8 || result.Filters[0].Status!="reactivated" { t.Fatalf("byte did not automatically reactivate: %+v body=%s",result.Filters,detail.Body.String()) }
 }
+
+
+func TestLegacyWholeIDExclusionBecomesMonitoredFields(t *testing.T) {
+	app:=newActivitySessionTestApp(t)
+	_,err:=app.db.Exec("INSERT INTO app_preferences(preference_key,value,updated_at) VALUES('default_activity_mode','grid','2026-12-13T00:00:00Z') ON CONFLICT(preference_key) DO UPDATE SET value='grid'")
+	if err!=nil{t.Fatal(err)}
+	started:=httptest.NewRecorder()
+	app.handleActivitySessionStart(started,httptest.NewRequest(http.MethodPost,"/api/activity-sessions/start",nil))
+	if started.Code!=http.StatusOK{t.Fatalf("start: %d %s",started.Code,started.Body.String())}
+	var start struct{Session struct{ID int64 `json:"id"`;StartFrameID int64 `json:"start_frame_id"`}`json:"session"`}
+	if err:=json.Unmarshal(started.Body.Bytes(),&start);err!=nil{t.Fatal(err)}
+	_,err=app.db.Exec("INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,is_extended,is_remote,is_error,dlc,data) VALUES(2,1,'2026-12-13T00:00:00.200Z','vcan0',291,0,0,0,1,X'01'),(3,1,'2026-12-13T00:00:00.300Z','vcan0',291,0,0,0,1,X'01')")
+	if err!=nil{t.Fatal(err)}
+	_,err=app.db.Exec("INSERT INTO activity_grid_filters(session_id,can_id,is_extended,reason,through_frame_id,created_at) VALUES(?,291,0,'regular',9223372036854775807,'2026-12-13T00:00:00Z')",start.Session.ID)
+	if err!=nil{t.Fatal(err)}
+	poll:=func(cursor int64) []gridStat{
+		t.Helper();response:=httptest.NewRecorder()
+		req:=httptest.NewRequest(http.MethodGet,"/api/activity-sessions/grid?session_id="+strconv.FormatInt(start.Session.ID,10)+"&after_frame_id="+strconv.FormatInt(cursor,10),nil)
+		app.handleActivityGrid(response,req)
+		if response.Code!=http.StatusOK{t.Fatalf("poll: %d %s",response.Code,response.Body.String())}
+		var result struct{Next int64 `json:"next_frame_id"`;Messages []gridStat `json:"messages"`}
+		if err:=json.Unmarshal(response.Body.Bytes(),&result);err!=nil{t.Fatal(err)}
+		return append([]gridStat{{LastFrameID:result.Next}},result.Messages...)
+	}
+	first:=poll(start.Session.StartFrameID-1)
+	if len(first)!=1{t.Fatalf("legacy ID should remain hidden until one of its monitored fields changes: %+v",first)}
+	var filterReason string
+	if err:=app.db.QueryRow("SELECT reason FROM activity_grid_filters WHERE session_id=?",start.Session.ID).Scan(&filterReason);err!=nil{t.Fatal(err)}
+	if filterReason!="field_migrated"{t.Fatalf("legacy filter reason=%q, want field_migrated",filterReason)}
+	var hiddenCount int
+	if err:=app.db.QueryRow("SELECT COUNT(*) FROM activity_grid_field_filters WHERE session_id=? AND status='hidden'",start.Session.ID).Scan(&hiddenCount);err!=nil{t.Fatal(err)}
+	if hiddenCount!=1{t.Fatalf("converted hidden field count=%d, want 1 byte",hiddenCount)}
+	_,err=app.db.Exec("INSERT INTO can_frames(id,capture_id,timestamp,interface,can_id,is_extended,is_remote,is_error,dlc,data) VALUES(4,1,'2026-12-13T00:00:00.400Z','vcan0',291,0,0,0,1,X'02')")
+	if err!=nil{t.Fatal(err)}
+	second:=poll(3)
+	if len(second)!=2||second[1].CANID!=291||second[1].ReactivatedFields!=1{t.Fatalf("legacy whole-ID filter suppressed changed field: %+v",second)}
+}
