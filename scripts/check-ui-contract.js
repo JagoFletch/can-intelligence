@@ -92,7 +92,7 @@ assert.ok(!exporter.includes('A capture is still running. Stop it before exporti
 for (const filename of [
   'schema-versions.csv','activity-sessions.csv','activity-background-noise.csv',
   'manual-message-discoveries.csv','manual-field-discoveries.csv',
-  'activity-grid-message-stats.csv','activity-grid-filters.csv','activity-grid-session-state.csv','app-preferences.csv',
+  'activity-grid-message-stats.csv','activity-grid-filters.csv','activity-grid-field-filters.csv','activity-grid-session-state.csv','app-preferences.csv',
   'training-sessions.csv','training-phases.csv','vehicle-baselines.csv',
   'bitrate-sweeps.csv','bitrate-sweep-results.csv',
   'signal-context-observations.csv','legacy-signal-activity-hidden.csv',
