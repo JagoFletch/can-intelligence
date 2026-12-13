@@ -96,6 +96,7 @@ func main() {
 	mux.HandleFunc("/api/activity-preferences", app.handleActivityPreferences)
 	mux.HandleFunc("/api/activity-sessions/grid", app.handleActivityGrid)
 	mux.HandleFunc("/api/activity-sessions/grid/message", app.handleActivityGridMessage)
+	mux.HandleFunc("/api/activity-sessions/grid/field-filter", app.handleActivityGridFieldFilter)
 	mux.HandleFunc("/api/activity-sessions/grid/filter", app.handleActivityGridFilter)
 	mux.HandleFunc("/api/activity-sessions/end", app.handleActivitySessionEnd)
 	mux.HandleFunc("/api/activity-sessions/activity", app.handleRawActivity)
@@ -730,11 +731,22 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 }
 .activity-mode-button:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .activity-mode-button:disabled { opacity:.45; cursor:not-allowed; }
+.activity-mode-button.session-start { color:#36b37e; border-color:#27845c; }
+.activity-mode-button.session-start:hover { color:#65d6a2; border-color:#36b37e; }
+.activity-mode-button.session-end { color:#e06b6b; border-color:#a94343; }
+.activity-mode-button.session-end:hover { color:#ff8585; border-color:#e06b6b; }
+.activity-mode-button.session-refresh { color:var(--muted); }
+.activity-mode-button.session-action:disabled { opacity:.4; }
 .activity-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); gap:8px; margin-top:12px; }
 .activity-grid.compact { grid-template-columns:repeat(auto-fill,minmax(31px,1fr)); gap:5px; }
 .grid-squircle { min-width:0; aspect-ratio:1.12; display:flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:12px; background:var(--surface-raised); color:var(--text); font-size:12px; font-weight:750; font-variant-numeric:tabular-nums; overflow:hidden; }
 .activity-grid.compact .grid-squircle { aspect-ratio:1; border-radius:8px; }
 .grid-squircle.is-live { background:#f28c28; border-color:#ffad55; color:#151515; box-shadow:0 0 0 2px rgba(242,140,40,.2); }
+.grid-squircle.has-reactivated { background:#f5d76e; border-color:#b88a16; color:#29220d; box-shadow:0 0 0 2px rgba(245,215,110,.28); }
+.field-hidden,.field-reactivated { display:inline-block; margin:6px 8px 4px 0; padding:3px 7px; border-radius:6px; font-size:12px; }
+.field-hidden { background:var(--surface-raised); color:var(--muted); border:1px solid var(--line); }
+.field-collapsed { opacity:.72; border-style:dashed; }
+.field-reactivated { background:#f5d76e; color:#29220d; border:1px solid #b88a16; font-weight:700; }
 .grid-squircle:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 @media(max-width:900px) {
   main { width:min(100% - 36px,1160px); }
@@ -895,10 +907,19 @@ td,th { border-bottom-color:var(--line-soft)!important; }
             <button id="manual-analysis-mode-grid" class="activity-mode-button" type="button" aria-label="Grid view" title="Grid view" aria-pressed="false">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>
             </button>
+            <button id="manual-grid-label-toggle" class="activity-mode-button" type="button" aria-label="Compact grid" title="Compact grid" aria-pressed="false">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="10" y="3" width="5" height="5" rx="1"/><rect x="17" y="3" width="4" height="5" rx="1"/><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="17" y="10" width="4" height="5" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/><rect x="10" y="17" width="5" height="4" rx="1"/><rect x="17" y="17" width="4" height="4" rx="1"/></svg>
+            </button>
           </div>
-          <button id="manual-session-start" class="signal-activity-filter-button" type="button">Start session</button>
-          <button id="manual-session-end" class="signal-activity-filter-button" type="button" disabled>End session</button>
-          <button id="manual-session-refresh" class="signal-activity-filter-button" type="button">Refresh activity</button>
+          <button id="manual-session-start" class="activity-mode-button session-action session-start" type="button" aria-label="Start session" title="Start session">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none"/></svg>
+          </button>
+          <button id="manual-session-end" class="activity-mode-button session-action session-end" type="button" aria-label="End session" title="End session" disabled>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
+          </button>
+          <button id="manual-session-refresh" class="activity-mode-button session-action session-refresh" type="button" aria-label="Refresh activity" title="Refresh activity">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M4.9 9a8 8 0 0 1 13.3-3L20 12M4 17v-5h5"/><path d="M19.1 15a8 8 0 0 1-13.3 3L4 12"/></svg>
+          </button>
           <span id="manual-session-status" class="metric-note">Loading sessions…</span>
         </div>
         <div id="manual-session-summary" class="metric-note" style="margin:10px 0" aria-live="polite">Choose or start a session to inspect raw CAN activity.</div>
@@ -906,10 +927,9 @@ td,th { border-bottom-color:var(--line-soft)!important; }
         <div id="manual-activity-list" class="signal-activity-list" aria-live="polite"></div>
         <div id="manual-grid-workspace" hidden>
           <div class="signal-activity-toolbar">
-            <button id="manual-grid-label-toggle" class="signal-activity-filter-button" type="button">Compact grid</button>
-            <button id="manual-grid-hide-regular" class="signal-activity-filter-button" type="button">Hide regularly repeating IDs</button>
-            <button id="manual-grid-clear" class="signal-activity-filter-button" type="button">Clear all seen so far</button>
-            <button id="manual-grid-restore" class="signal-activity-filter-button" type="button">Restore hidden IDs</button>
+            <button id="manual-grid-hide-regular" class="signal-activity-filter-button" type="button">Hide Repeating</button>
+            <button id="manual-grid-clear" class="signal-activity-filter-button" type="button">Hide baseline</button>
+            <button id="manual-grid-restore" class="signal-activity-filter-button" type="button">Unhide IDs</button>
           </div>
           <div id="manual-grid-status" class="metric-note" aria-live="polite">Waiting for live CAN messages…</div>
           <div id="manual-grid" class="activity-grid" aria-label="Live CAN message activity"></div>
@@ -953,6 +973,7 @@ let manualAnalysisMode = "control";
 let manualCurrentSessionMode = "control";
 let manualGridCursor = 0;
 let manualGridMessages = new Map();
+let manualGridSelectedMessageKey = "";
 let manualGridBusy = false;
 let manualGridFilterBusy = false;
 let manualGridCompact = false;
@@ -999,7 +1020,10 @@ function renderActivityMode() {
   $("manual-noise-reset").hidden=grid;
   $("manual-noise-details").hidden=grid;
   $("manual-grid").classList.toggle("compact",manualGridCompact);
-  $("manual-grid-label-toggle").textContent=manualGridCompact?"Show CAN IDs":"Compact grid";
+  $("manual-grid-label-toggle").setAttribute("aria-label",manualGridCompact?"Show CAN IDs":"Compact grid");
+  $("manual-grid-label-toggle").title=manualGridCompact?"Show CAN IDs":"Compact grid";
+  $("manual-grid-label-toggle").setAttribute("aria-pressed",String(manualGridCompact));
+  $("manual-grid-label-toggle").classList.toggle("active",manualGridCompact);
 }
 function renderManualGrid(liveKeys=new Set()) {
   const root=$("manual-grid");if(!root)return;root.replaceChildren();
@@ -1011,6 +1035,7 @@ function renderManualGrid(liveKeys=new Set()) {
     button.title=item.can_id_hex+" · "+item.frames+" frames · last seen "+item.last_seen;
     button.setAttribute("aria-label",item.can_id_hex+" CAN message");
     if(liveKeys.has(item.can_id+":"+(item.extended?1:0)))button.classList.add("is-live");
+    if(Number(item.reactivated_fields||0)>0) { button.classList.add("has-reactivated");button.title+=" · "+item.reactivated_fields+" field(s) automatically reinstated"; }
     button.addEventListener("click",()=>showManualGridMessage(item));root.appendChild(button);
   }
   setText("manual-grid-status",items.length+" CAN IDs · cursor "+manualGridCursor+" · polling live activity");
@@ -1026,14 +1051,23 @@ async function pollManualGrid(allowDuringFilter=false) {
     manualGridCursor=Math.max(manualGridCursor,Number(data.next_frame_id)||0);
     const live=new Set();
     const previousMessages=manualGridMessages;
+    let refreshSelectedGridDetail=false;
     manualGridMessages=new Map();
     for(const item of data.messages||[]) {
       const key=Number(item.can_id)+":"+(item.extended?1:0);
       const previous=previousMessages.get(key);
       if(!previous||Number(item.last_frame_id)>Number(previous.last_frame_id))live.add(key);
+      if(Number(item.reactivated_fields||0)>Number(previous?.reactivated_fields||0)) {
+        live.add(key);
+        if(manualGridSelectedMessageKey===key)refreshSelectedGridDetail=true;
+      }
       manualGridMessages.set(key,item);
     }
     renderManualGrid(live);
+    if(refreshSelectedGridDetail) {
+      const selected=manualGridMessages.get(manualGridSelectedMessageKey);
+      if(selected&&!$("manual-grid-detail").hidden)showManualGridMessage(selected);
+    }
     const age=Number(data.latest_frame_age_ms);setText("manual-grid-status",manualGridMessages.size+" CAN IDs · "+Number(data.processed_frames||0)+" new frames · "+Math.round(roundTripMS)+" ms round trip · "+Number(data.api_processing_ms||0)+" ms API · latest frame age "+(age>=0?age+" ms":"not available"));
   } catch(error) { setText("manual-grid-status","Live grid update failed: "+error.message); }
   finally { manualGridBusy=false; }
@@ -1041,6 +1075,7 @@ async function pollManualGrid(allowDuringFilter=false) {
 function startManualGrid(session) {
   if(manualGridTimer)clearInterval(manualGridTimer);
   manualGridMessages=new Map();manualGridCursor=Math.max(0,Number(session.start_frame_id||session.startFrameID||1)-1);
+  manualGridSelectedMessageKey="";
   $("manual-grid-detail").hidden=true;renderManualGrid();pollManualGrid();
   if(session.status==="active")manualGridTimer=setInterval(pollManualGrid,250);
 }
@@ -1061,30 +1096,61 @@ async function saveGridMessageDiscovery(item,button) {
   try { await manualJSON("/api/discoveries/manual-messages",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,network_id:item.network_id,can_id:item.can_id,extended:item.extended,name:name.trim(),category:category.trim(),description:""})});await refreshManualDiscoveries();button.textContent="Saved to Discoveries"; }
   catch(error) { button.disabled=false;setText("manual-grid-status","Could not save message discovery: "+error.message); }
 }
+async function applyManualGridFieldFilter(item,startBit,bitLength,action,button) {
+  if(!manualSelectedSessionID||(manualSelectedSessionStatus!=="active"&&action==="hide"))return;
+  button.disabled=true;
+  try {
+    await manualJSON("/api/activity-sessions/grid/field-filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,can_id:item.can_id,extended:item.extended,start_bit:startBit,bit_length:bitLength,action})});
+    await showManualGridMessage(item);
+  } catch(error) {
+    button.disabled=false;
+    setText("manual-grid-status","Could not "+action+" field: "+error.message);
+  }
+}
 async function showManualGridMessage(item) {
+  manualGridSelectedMessageKey=Number(item.can_id)+":"+(item.extended?1:0);
   const panel=$("manual-grid-detail");const body=$("manual-grid-detail-body");panel.hidden=false;body.textContent="Loading byte and bit activity for "+item.can_id_hex+"…";
   try {
     const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+manualSelectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
     const message=data.message;body.replaceChildren();
     const heading=document.createElement("strong");heading.textContent=item.can_id_hex+" · "+item.frames+" frames · "+(item.extended?"extended":"standard");body.appendChild(heading);
-    const meta=document.createElement("p");meta.className="metric-note";meta.textContent="DLC "+message.dlc+" · showing "+message.frames+" recent frames; bytes and bits are factual measurements only.";body.appendChild(meta);
+    const meta=document.createElement("p");meta.className="metric-note";meta.textContent="DLC "+message.dlc+" · showing "+message.frames+" recent frames. Hidden fields continue to be monitored.";body.appendChild(meta);
     if(data.can_save_discoveries) { const save=document.createElement("button");save.type="button";save.className="signal-activity-filter-button";save.textContent="Name this CAN message";save.addEventListener("click",()=>saveGridMessageDiscovery(message,save));body.appendChild(save); }
+    const filters=new Map((data.field_filters||[]).map(filter=>[filter.start_bit+":"+filter.bit_length,filter]));
+    const addFilterControl=(container,startBit,bitLength,filter,label)=>{
+      if(filter&&filter.status==="reactivated") { const notice=document.createElement("span");notice.className="field-reactivated";notice.textContent="Changed — reinstated";container.appendChild(notice); }
+      else if(filter&&filter.status==="hidden") { const notice=document.createElement("span");notice.className="field-hidden";notice.textContent=manualSelectedSessionStatus==="active"?"Hidden · monitoring":"Hidden in this session";container.appendChild(notice); }
+      const canHide=manualSelectedSessionStatus==="active";
+      const canUnhide=!!filter&&filter.status==="hidden";
+      if(canHide||canUnhide) {
+        const action=canUnhide?"unhide":"hide";
+        const control=document.createElement("button");control.type="button";control.className="signal-activity-filter-button";control.textContent=action==="hide"?"Hide "+label:"Unhide "+label;
+        control.addEventListener("click",()=>applyManualGridFieldFilter(message,startBit,bitLength,action,control));container.appendChild(control);
+      }
+    };
     for(const byte of message.bytes||[]) {
       const row=document.createElement("div");row.className="byte-card";const title=document.createElement("strong");title.textContent="Byte "+byte.index+" · latest "+Number(byte.last_value).toString(16).padStart(2,"0").toUpperCase()+" · "+byte.changes+" changes";row.appendChild(title);
+      const byteFilter=filters.get(byte.start_bit+":8");addFilterControl(row,byte.start_bit,8,byteFilter,"byte "+byte.index);
+      if(byteFilter&&byteFilter.status==="hidden") { row.classList.add("field-collapsed");body.appendChild(row);continue; }
       if(data.can_save_discoveries&&byte.changes>0) { const saveByte=document.createElement("button");saveByte.type="button";saveByte.className="signal-activity-filter-button";saveByte.textContent="Name byte "+byte.index;saveByte.addEventListener("click",()=>saveGridDiscovery(message,byte.start_bit,8,saveByte));row.appendChild(saveByte); }
       const bits=document.createElement("div");bits.className="bit-grid";
-      for(const bit of byte.bits||[]) { const cell=document.createElement("div");cell.className="bit-cell";const label=document.createElement("strong");label.textContent="Bit "+bit.start_bit;const stat=document.createElement("div");stat.className="bit-stats";stat.textContent="0: "+bit.zero_count+" · 1: "+bit.one_count+" · changes: "+bit.transitions;cell.append(label,stat);
+      for(const bit of byte.bits||[]) {
+        const cell=document.createElement("div");cell.className="bit-cell";const label=document.createElement("strong");label.textContent="Bit "+bit.start_bit;const stat=document.createElement("div");stat.className="bit-stats";stat.textContent="0: "+bit.zero_count+" · 1: "+bit.one_count+" · changes: "+bit.transitions;
+        const bitFilter=filters.get(bit.start_bit+":1");
+        if(bitFilter&&bitFilter.status==="hidden") { cell.classList.add("field-collapsed");cell.appendChild(label);addFilterControl(cell,bit.start_bit,1,bitFilter,"bit "+bit.start_bit);bits.appendChild(cell);continue; }
+        cell.append(label,stat);addFilterControl(cell,bit.start_bit,1,bitFilter,"bit "+bit.start_bit);
         if(data.can_save_discoveries&&bit.transitions>0) { const saveBit=document.createElement("button");saveBit.type="button";saveBit.className="signal-activity-filter-button";saveBit.textContent="Name bit";saveBit.addEventListener("click",()=>saveGridDiscovery(message,bit.start_bit,1,saveBit));cell.appendChild(saveBit); }
-        bits.appendChild(cell); }
+        bits.appendChild(cell);
+      }
       row.appendChild(bits);body.appendChild(row);
     }
   } catch(error) { body.textContent="Could not load message detail: "+error.message; }
 }
 async function applyManualGridFilter(action) {
-  if(!manualSelectedSessionID||manualSelectedSessionStatus!=="active"||manualGridFilterBusy)return;
+  if(!manualSelectedSessionID||(manualSelectedSessionStatus!=="active"&&action!=="restore")||manualGridFilterBusy)return;
   manualGridFilterBusy=true;
   try {
-    const names={hide_regular:"hide regularly repeating IDs (at least 8 frames over 3 seconds, low timing variation)",clear_to_now:"clear all messages seen so far",restore:"restore hidden IDs"};
+    const names={hide_regular:"identify stable bytes and bits in regularly repeating messages",clear_to_now:"hide the current activity baseline and start a fresh observation window",restore:"unhide all manually hidden CAN IDs, bytes and bits"};
     if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
     if(action==="hide_regular") {
       while(manualGridBusy)await new Promise(resolve=>setTimeout(resolve,25));
@@ -1092,7 +1158,7 @@ async function applyManualGridFilter(action) {
     }
     const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
     await pollManualGrid(true);
-    setText("manual-grid-status",action==="clear_to_now"?"Cleared through saved frame "+result.boundary_frame_id+". New activity will appear.":action==="hide_regular"?"Hidden "+result.hidden_count+" regularly repeating CAN IDs. Raw frames retained.":"Restored hidden grid IDs; raw frames retained.");
+    setText("manual-grid-status",action==="clear_to_now"?"Baseline hidden through saved frame "+result.boundary_frame_id+". New changes will appear; previous field changes have been reset for monitoring.":action==="hide_regular"?"Hidden "+result.hidden_count+" stable byte/bit fields in regularly repeating messages. Hidden fields remain monitored; raw frames retained.":"Unhid all filtered CAN IDs, bytes and bits. Raw frames retained.");
   } catch(error) { setText("manual-grid-status","Could not update grid filter: "+error.message); }
   finally { manualGridFilterBusy=false; }
 }

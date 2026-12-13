@@ -97,6 +97,11 @@ SELECT session_id, can_id, is_extended, reason, through_frame_id, created_at
 FROM activity_grid_filters ORDER BY session_id,can_id,is_extended;
 "
 
+export_csv "activity-grid-field-filters.csv" "
+SELECT session_id,printf('0x%X',can_id) AS can_id,is_extended,start_bit,bit_length,status,last_value,last_checked_frame_id,reactivated_at_frame_id,reactivated_value,created_at,updated_at
+FROM activity_grid_field_filters ORDER BY session_id,can_id,is_extended,start_bit,bit_length;
+"
+
 export_csv "activity-grid-session-state.csv" "
 SELECT session_id,clear_through_frame_id,last_processed_frame_id FROM activity_grid_session_state ORDER BY session_id;
 "

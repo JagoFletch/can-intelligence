@@ -5,6 +5,7 @@ const vm = require('node:vm');
 const main = fs.readFileSync('main.go', 'utf8');
 const sessions = fs.readFileSync('activity_sessions.go', 'utf8');
 const grid = fs.readFileSync('activity_grid.go', 'utf8');
+const gridFields = fs.readFileSync('activity_grid_fields.go', 'utf8');
 const recovery = fs.readFileSync('session.go', 'utf8');
 const capture = fs.readFileSync('capture.go', 'utf8');
 const exporter = fs.readFileSync('scripts/export-dataset.sh', 'utf8');
@@ -14,7 +15,7 @@ function requireText(source, text, description) {
 }
 
 requireText(main, 'let manualActivityRequestID = 0;', 'activity request generation counter');
-requireText(main, 'id="manual-analysis-mode"', 'session analysis mode is selected before start');
+requireText(main, 'id="manual-analysis-mode-control"', 'session analysis mode is selected before start');
 requireText(main, 'manualSelectedSessionStartFrameID=current?Number(current.start_frame_id)||1:1;', 'grid session resume honours its original frame boundary');
 requireText(main, 'start_frame_id:manualSelectedSessionStartFrameID', 'resumed grid does not replay pre-session CAN frames');
 requireText(main, 'manualJSON("/api/activity-preferences"', 'remembered activity mode preference is persisted');
@@ -25,6 +26,14 @@ requireText(main, 'manualGridFilterBusy&&!allowDuringFilter', 'ordinary polling 
 requireText(main, 'await pollManualGrid(true);', 'filter action refreshes the grid despite its own busy guard');
 requireText(main, 'after_frame_id=', 'live grid requests only frames after its incremental cursor');
 requireText(main, 'manualJSON("/api/activity-sessions/grid/message?', 'selected grid IDs open targeted byte/bit detail');
+requireText(main, 'manualJSON("/api/activity-sessions/grid/field-filter"', 'individual bytes and bits can be hidden and unhidden');
+requireText(main, 'Changed — reinstated', 'automatically reactivated fields are visibly distinguished');
+requireText(main, 'row.classList.add("field-collapsed")', 'hidden bytes collapse out of the detail view');
+requireText(main, 'cell.classList.add("field-collapsed")', 'hidden bits collapse out of the detail view');
+requireText(grid, "activity_grid_field_filters WHERE session_id=? AND status='hidden'", 'hidden fields are checked during incremental live frame processing');
+requireText(gridFields, 'addStableGridFieldFilters', 'Hide Repeating hides stable fields rather than entire CAN IDs');
+requireText(gridFields, 'resetReactivatedGridFields', 'clearing activity establishes a fresh field baseline');
+requireText(gridFields, 'convertLegacyGridIDFiltersToFields', 'legacy whole-ID exclusions are converted to monitored fields');
 requireText(main, 'Name this CAN message', 'grid message can be manually registered as a discovery');
 requireText(main, 'Name byte ', 'individual bytes can be manually registered');
 requireText(main, 'Name bit', 'individual bits can be manually registered');
@@ -92,7 +101,7 @@ assert.ok(!exporter.includes('A capture is still running. Stop it before exporti
 for (const filename of [
   'schema-versions.csv','activity-sessions.csv','activity-background-noise.csv',
   'manual-message-discoveries.csv','manual-field-discoveries.csv',
-  'activity-grid-message-stats.csv','activity-grid-filters.csv','activity-grid-session-state.csv','app-preferences.csv',
+  'activity-grid-message-stats.csv','activity-grid-filters.csv','activity-grid-field-filters.csv','activity-grid-session-state.csv','app-preferences.csv',
   'training-sessions.csv','training-phases.csv','vehicle-baselines.csv',
   'bitrate-sweeps.csv','bitrate-sweep-results.csv',
   'signal-context-observations.csv','legacy-signal-activity-hidden.csv',
