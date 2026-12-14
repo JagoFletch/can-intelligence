@@ -99,6 +99,8 @@ requireText(capture, 'errorFrame', 'raw CAN error flag persisted to SQLite');
 requireText(exporter, 'SOURCE_DB=', 'exporter reads the configured live database');
 requireText(exporter, '.backup', 'exporter creates a consistent SQLite snapshot');
 assert.ok(!exporter.includes('A capture is still running. Stop it before exporting.'), 'export must not require stopping the automatic receiver');
+for (const column of ['signal_type','signed','value_map','scale','offset','unit','minimum','maximum','confidence','status'])
+  requireText(exporter, column, 'signal definition export includes '+column);
 for (const filename of [
   'schema-versions.csv','activity-sessions.csv','activity-background-noise.csv',
   'manual-message-discoveries.csv','manual-field-discoveries.csv',
@@ -119,6 +121,8 @@ requireText(main, 'value_map:labels', 'enumerated and boolean value labels are p
 requireText(main, 'bit_length:Number(length.value)', 'multi-bit signal lengths can be registered');
 requireText(main, 'scale:Number(scale.value)', 'physical scaling is persisted');
 requireText(main, 'unit:unit.value', 'signal units are persisted');
+requireText(main, 'Define this bit', 'bit-level definitions can be opened directly from the bit cell');
+requireText(main, "confidence '+Math.round(Number(item.confidence||0)*100)+'%", 'saved confidence is shown in the discovery catalogue');
 requireText(main, "addFieldDiscoveryEditor(container,item,startBit,bitLength)", 'grid view opens the full signal definition editor');
 
 // Execute the real page script against a small DOM/API harness. This catches
