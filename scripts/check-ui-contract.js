@@ -35,7 +35,7 @@ requireText(gridFields, 'addStableGridFieldFilters', 'Hide Repeating hides stabl
 requireText(gridFields, 'resetReactivatedGridFields', 'clearing activity establishes a fresh field baseline');
 requireText(gridFields, 'convertLegacyGridIDFiltersToFields', 'legacy whole-ID exclusions are converted to monitored fields');
 requireText(main, 'Name this CAN message', 'grid message can be manually registered as a discovery');
-requireText(main, 'Define this byte', 'individual bytes can be manually registered through the signal definition editor');
+requireText(main, "bitLength===8?'byte':'bit'", 'individual bytes and bits can be registered through the signal definition editor');
 requireText(main, 'Define this bit', 'individual bits can be registered with the signal definition editor');
 requireText(grid, 'activity_grid_session_state', 'session-wide clear-to-now boundary is persisted');
 requireText(main, 'const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;', 'workspace resumes only active or explicitly retained session');
