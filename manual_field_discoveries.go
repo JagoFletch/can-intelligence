@@ -3,7 +3,6 @@ package main
 import (
 	"database/sql"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"strings"
 	"time"
@@ -183,4 +182,3 @@ func (a *App) handleManualFieldDiscoveries(w http.ResponseWriter, r *http.Reques
 	}
 }
 
-var _ = fmt.Sprintf
