@@ -6,6 +6,7 @@ on:
       - feature/message-discovery
       - feature/unified-capture-controller
       - feature/live-signal-activity-monitor
+      - feature/signal-definitions
   pull_request:
     branches:
       - feature/message-discovery

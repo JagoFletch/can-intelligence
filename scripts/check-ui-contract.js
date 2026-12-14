@@ -35,8 +35,8 @@ requireText(gridFields, 'addStableGridFieldFilters', 'Hide Repeating hides stabl
 requireText(gridFields, 'resetReactivatedGridFields', 'clearing activity establishes a fresh field baseline');
 requireText(gridFields, 'convertLegacyGridIDFiltersToFields', 'legacy whole-ID exclusions are converted to monitored fields');
 requireText(main, 'Name this CAN message', 'grid message can be manually registered as a discovery');
-requireText(main, 'Name byte ', 'individual bytes can be manually registered');
-requireText(main, 'Name bit', 'individual bits can be manually registered');
+requireText(main, "bitLength===8?'byte':'bit'", 'individual bytes and bits can be registered through the signal definition editor');
+requireText(main, "bitLength===8?'byte':'bit'", 'individual bits can be registered with the signal definition editor');
 requireText(grid, 'activity_grid_session_state', 'session-wide clear-to-now boundary is persisted');
 requireText(main, 'const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;', 'workspace resumes only active or explicitly retained session');
 requireText(main, 'manualCurrentSessionMode===\'grid\'?(startManualGrid(data.session),true):await loadManualActivity(true)', 'start session opens only its selected analysis mode');
@@ -56,7 +56,8 @@ requireText(main, 'payload.baseline_applied&&bit.baseline_changed', 'baseline co
 requireText(main, "loadActivityPreferences().then(()=>refreshManualSessions())", 'activity preferences load before the current session workspace');
 requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture interface');
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
-requireText(main, 'data-mobile-state="detail"', 'mobile message inspector state');
+requireText(main, "className='message-inspector-popover'", 'selected message opens in a popover');
+requireText(main, 'is-bit-flashing', 'live bit transitions have a blue flash state');
 requireText(main, 'aria-current', 'accessible primary navigation state');
 requireText(main, 'prefers-reduced-motion:reduce', 'reduced-motion accessibility support');
 requireText(main, 'scroll-behavior:auto!important', 'reduced-motion scroll behaviour');
@@ -98,6 +99,8 @@ requireText(capture, 'errorFrame', 'raw CAN error flag persisted to SQLite');
 requireText(exporter, 'SOURCE_DB=', 'exporter reads the configured live database');
 requireText(exporter, '.backup', 'exporter creates a consistent SQLite snapshot');
 assert.ok(!exporter.includes('A capture is still running. Stop it before exporting.'), 'export must not require stopping the automatic receiver');
+for (const column of ['signal_type','signed','value_map','scale','offset','unit','minimum','maximum','confidence','status'])
+  requireText(exporter, column, 'signal definition export includes '+column);
 for (const filename of [
   'schema-versions.csv','activity-sessions.csv','activity-background-noise.csv',
   'manual-message-discoveries.csv','manual-field-discoveries.csv',
@@ -111,14 +114,23 @@ for (const filename of [
 
 
 requireText(main.slice(main.indexOf('function addFieldDiscoveryEditor'), main.indexOf('function manualNoiseIdentity')),
-  'const canAnnotate=!!manualActivityPayload', 'field editor derives annotation state in its own scope');
+  'signal_type:type.value', 'field editor stores signal type');
+requireText(main, 'Registered signal definitions', 'saved signal definitions are displayed with live decoded values');
+requireText(main, 'manualSignalDisplay(definition,selected)', 'saved definitions decode live signal values');
+requireText(main, 'value_map:labels', 'enumerated and boolean value labels are persisted');
+requireText(main, 'bit_length:Number(length.value)', 'multi-bit signal lengths can be registered');
+requireText(main, 'scale:Number(scale.value)', 'physical scaling is persisted');
+requireText(main, 'unit:unit.value', 'signal units are persisted');
+requireText(main, "bitLength===8?'byte':'bit'", 'bit-level definitions can be opened directly from the bit cell');
+requireText(main, "confidence '+Math.round(Number(item.confidence||0)*100)+'%", 'saved confidence is shown in the discovery catalogue');
+requireText(main, "addFieldDiscoveryEditor(container,item,startBit,bitLength)", 'grid view opens the full signal definition editor');
 
 // Execute the real page script against a small DOM/API harness. This catches
 // runtime reference errors that a JavaScript syntax check cannot detect.
 class FakeElement {
   constructor(tag='div', id='') {
     this.tagName=tag; this.id=id; this.children=[]; this.listeners={};
-    this.dataset={}; this.style={}; this.classList={toggle(){}};
+    this.dataset={}; this.style={}; this.classList={toggle(){},add(){},remove(){}};
     this.disabled=false; this.hidden=false; this.value=''; this._text='';
   }
   set textContent(value) { this._text=String(value); this.children=[]; }
@@ -196,20 +208,22 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   const messageList=workspace.children[0].children[1];
   assert.equal(messageList.children.length,1,'message browser should render the available CAN message');
   messageList.children[0].listeners.click();
-  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'detail','selecting a message should open its inspector view');
+  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'list','message list remains visible behind the popover');
+  assert.equal(getElement('manual-activity-list').children.length,2,'selecting a message should add a popover');
   const messageSearch=getElement('manual-message-search');
   messageSearch.value='0x999';messageSearch.listeners.input({target:messageSearch});
-  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'list','a search that excludes the selected message should return to the browser');
+  assert.equal(getElement('manual-activity-list').children.length,1,'a search that excludes the selected message should close the popover');
   messageSearch.value='';messageSearch.listeners.input({target:messageSearch});
   getElement('manual-activity-list').children[0].children[0].children[1].children[0].listeners.click();
   const editorButtons=[];
-  const visit=node=>{for(const child of node.children){if(child.textContent==='Name this byte'||child.textContent==='Name this bit')editorButtons.push(child);visit(child);}};
+  const visit=node=>{for(const child of node.children){if(child.textContent==='Define this byte'||child.textContent==='Define this bit')editorButtons.push(child);visit(child);}};
   visit(getElement('manual-activity-list'));
   assert.ok(editorButtons.length>0,'active fields should render their naming controls');
   assert.ok(editorButtons.every(button=>button.disabled),'naming controls must be disabled while recording');
-  const activeInspector=getElement('manual-activity-list').children[0].children[1];
+  const activePopover=getElement('manual-activity-list').children[1];
+  const activeInspector=activePopover.children[0];
   activeInspector.children[0].children[1].listeners.click();
-  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'list','inspector back control should return to the message browser');
+  assert.equal(getElement('manual-activity-list').children.length,1,'popover close control should return to the message browser');
   assert.ok(!htmlIDs.has('manual-session-select'),'session history selector must not be present in the single-session workspace');
   assert.ok(getElement('manual-session-status').textContent.includes('Showing session #1'),'current active session should load into the workspace');
   console.log('Manual activity browser runtime checks passed.');
