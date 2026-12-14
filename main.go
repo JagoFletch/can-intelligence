@@ -698,6 +698,28 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 .bit-cell strong { display:block; font-size:11px; }
 .bit-cell .bit-stats { margin-top:4px; color:var(--muted); font-size:10px; line-height:1.35; overflow-wrap:anywhere; }
 .bit-cell .signal-activity-filter-button { width:100%; min-height:36px; margin-top:7px; padding:6px 4px; font-size:10px; }
+.message-inspector-popover {
+  position:fixed; inset:0; z-index:60; display:grid; place-items:center;
+  padding:14px; background:rgba(4,8,12,.78); backdrop-filter:blur(5px);
+}
+.message-inspector-popover .message-inspector {
+  width:min(900px,100%); max-height:88vh; overflow-y:auto;
+  border-color:#3b5365; box-shadow:0 20px 70px rgba(0,0,0,.55);
+}
+.message-inspector-popover .message-inspector-body { max-height:calc(88vh - 70px); overflow-y:auto; }
+.message-inspector-popover .bit-grid { grid-template-columns:repeat(8,minmax(0,1fr)); gap:4px; }
+.message-inspector-popover .bit-cell {
+  min-height:56px; padding:5px 3px; display:flex; flex-direction:column;
+  align-items:center; justify-content:center; gap:2px; text-align:center;
+}
+.message-inspector-popover .bit-cell strong { font-size:9px; line-height:1.1; }
+.message-inspector-popover .bit-cell .bit-value { font:700 17px/1.1 ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--blue); }
+.message-inspector-popover .bit-cell .bit-stats { margin-top:1px; font-size:8px; line-height:1.1; }
+.message-inspector-popover .bit-cell.is-bit-flashing { animation:bit-blue-flash .72s ease-out; }
+@keyframes bit-blue-flash {
+  0% { background:#164d80; border-color:#69baff; box-shadow:0 0 0 2px rgba(75,169,255,.45),0 0 15px rgba(75,169,255,.55); }
+  100% { background:var(--surface-inset); border-color:var(--line); box-shadow:none; }
+}
 .activity-tools { display:flex; align-items:end; gap:12px; margin:12px 0; }
 .activity-tools label { width:min(100%,360px); }
 .activity-tools .metric-note { margin-bottom:10px; }
@@ -791,6 +813,14 @@ td,th { border-bottom-color:var(--line-soft)!important; }
   .signal-activity-toolbar > * { min-width:0; width:100%; }
   .signal-activity-toolbar select { grid-column:1/-1; }
   .signal-activity-toolbar #manual-session-status { grid-column:1/-1; }
+  #signal-activity .session-panel > .panel-body > .signal-activity-toolbar {
+    display:flex; flex-wrap:wrap; align-items:center; gap:8px;
+  }
+  #signal-activity .session-panel > .panel-body > .signal-activity-toolbar > * { min-width:0; width:auto; }
+  #signal-activity .session-panel > .panel-body > .signal-activity-toolbar .activity-mode-button {
+    width:42px; height:42px; min-width:42px; flex:0 0 42px; padding:0;
+  }
+  #signal-activity .session-panel > .panel-body > .signal-activity-toolbar #manual-session-status { flex:1 0 100%; }
   .signal-activity-filter-button,.action-button { min-height:46px; padding:10px; }
   .activity-tools { display:block; }
   .activity-tools label { width:100%; }
@@ -969,6 +999,7 @@ let manualSelectedMessageKey = '';
 let manualMessageFilter = '';
 let manualDiscoveryFilter = '';
 let manualMessageLastSeen = new Map();
+let manualBitLastValues = new Map();
 let manualAnalysisMode = "control";
 let manualCurrentSessionMode = "control";
 let manualGridCursor = 0;
@@ -1481,7 +1512,8 @@ function renderManualActivity() {
     const meta=document.createElement('div');meta.className='metric-note';
     meta.textContent=(selected.extended?'Extended':'Standard')+' frame · network '+selected.network_id+' · '+selected.frames.toLocaleString()+' frames';
     title.append(canID,meta);
-    const back=document.createElement('button');back.type='button';back.className='signal-activity-filter-button inspector-back';back.textContent='← Messages';
+    const back=document.createElement('button');back.type='button';back.className='signal-activity-filter-button inspector-back';back.textContent='× Close';
+    back.setAttribute('aria-label','Close CAN message details');
     back.addEventListener('click',()=>{manualSelectedMessageKey='';renderManualActivity();});
     head.append(title,back);inspector.appendChild(head);
     const body=document.createElement('div');body.className='message-inspector-body';
@@ -1534,11 +1566,17 @@ function renderManualActivity() {
       const bitGrid=document.createElement('div');bitGrid.className='bit-grid';
       for(const bit of visibleBits){
         const bitKey=[selected.network_id,selected.can_id,selected.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
+        const previousBitValue=manualBitLastValues.get(bitKey);
+        const currentBitValue=Number(bit.last_value);
+        const bitChanged=previousBitValue!==undefined&&previousBitValue!==currentBitValue;
+        manualBitLastValues.set(bitKey,currentBitValue);
         const cell=document.createElement('div');cell.className='bit-cell '+(bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed)?'is-active':'is-quiet');
+        if(bitChanged)cell.classList.add('is-bit-flashing');
         const bitLabel=document.createElement('strong');bitLabel.textContent='Bit '+bit.start_bit;
+        const bitValue=document.createElement('span');bitValue.className='bit-value';bitValue.textContent=String(currentBitValue);
         const bitStats=document.createElement('div');bitStats.className='bit-stats';
         bitStats.textContent='0: '+bit.zero_count+' · 1: '+bit.one_count+' · changes: '+bit.transitions;
-        cell.append(bitLabel,bitStats);
+        cell.append(bitLabel,bitValue,bitStats);
         if(bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed)){
           addFieldDiscoveryEditor(cell,selected,bit.start_bit,1);
           const markBit=document.createElement('button');markBit.type='button';markBit.className='signal-activity-filter-button';
@@ -1554,8 +1592,18 @@ function renderManualActivity() {
     }
     inspector.appendChild(body);
   }
-  workspace.append(browser,inspector);
+  workspace.append(browser);
   root.appendChild(workspace);
+  if(selected){
+    const popover=document.createElement('div');popover.className='message-inspector-popover';
+    popover.setAttribute('role','presentation');
+    popover.addEventListener('click',event=>{
+      if(event.target===popover){manualSelectedMessageKey='';renderManualActivity();}
+    });
+    inspector.setAttribute('role','dialog');inspector.setAttribute('aria-modal','true');
+    inspector.setAttribute('aria-label','Live CAN message byte and bit activity');
+    popover.appendChild(inspector);root.appendChild(popover);
+  }
 }
 async function loadManualActivity(force=false) {
   if(manualActivityBusy&&!force)return false;
