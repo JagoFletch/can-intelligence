@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -123,8 +124,16 @@ func (a *App) handleManualFieldDiscoveries(w http.ResponseWriter, r *http.Reques
 			(request.Minimum!=nil&&request.Maximum!=nil&&*request.Minimum>*request.Maximum) {
 			writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Provide a valid signal name, type, bit range and category"});return
 		}
-		if len(request.ValueMap)>128 { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"A signal can have at most 128 value labels"});return }
-		for key,label:=range request.ValueMap { if strings.TrimSpace(key)==""||len(key)>24||strings.TrimSpace(label)==""||len(label)>100 { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Value labels must have a numeric key and a label of 1–100 characters"});return } }
+		if len(request.ValueMap)>128 || (request.SignalType=="enum"&&len(request.ValueMap)==0) {
+			writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Enumerated signals require value labels (maximum 128)"});return
+		}
+		for key,label:=range request.ValueMap {
+			validKey:=false
+			if request.Signed { _,parseErr:=strconv.ParseInt(key,10,64);validKey=parseErr==nil } else { _,parseErr:=strconv.ParseUint(key,10,64);validKey=parseErr==nil }
+			if !validKey||len(key)>24||strings.TrimSpace(label)==""||len(label)>100 {
+				writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Value labels require numeric keys and labels of 1–100 characters"});return
+			}
+		}
 		valueMapJSON,err:=json.Marshal(request.ValueMap)
 		if err!=nil { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid value labels"});return }
 		var networkID,startFrameID,endFrameID int64
