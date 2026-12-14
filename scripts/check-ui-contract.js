@@ -212,7 +212,7 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   messageSearch.value='';messageSearch.listeners.input({target:messageSearch});
   getElement('manual-activity-list').children[0].children[0].children[1].children[0].listeners.click();
   const editorButtons=[];
-  const visit=node=>{for(const child of node.children){if(child.textContent==='Name this byte'||child.textContent==='Name this bit')editorButtons.push(child);visit(child);}};
+  const visit=node=>{for(const child of node.children){if(child.textContent==='Define this byte'||child.textContent==='Define this bit')editorButtons.push(child);visit(child);}};
   visit(getElement('manual-activity-list'));
   assert.ok(editorButtons.length>0,'active fields should render their naming controls');
   assert.ok(editorButtons.every(button=>button.disabled),'naming controls must be disabled while recording');
