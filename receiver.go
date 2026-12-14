@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log"
 	"os/exec"
@@ -67,6 +68,13 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 					return
 				}
 				configErr := ensureAutomaticCaptureSource(source)
+				// Obtain the IPC odometer once per application boot before starting
+				// passive capture. The acquisition routine restores listen-only mode
+				// before it returns successfully.
+				if configErr == nil && source.networkType == "physical" &&
+					a.odometer != nil && !a.odometer.isReady() && ctx.Err() == nil {
+					configErr = a.acquireOdometer(ctx)
+				}
 				if configErr == nil && ctx.Err() == nil {
 					configErr = a.capture.start()
 				}
@@ -75,9 +83,11 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 				}
 				canControlMutex.Unlock()
 
-				if configErr != nil {
+				if errors.Is(configErr, errOdometerModeChanged) {
+					log.Printf("Odometer acquisition paused because the selected network mode changed")
+				} else if configErr != nil {
 					a.capture.setCaptureError(configErr)
-				} else {
+				} else if a.capture.getStatus().Running {
 					log.Printf("Automatic receive pipeline running on %s", source.interfaceName)
 				}
 			}
