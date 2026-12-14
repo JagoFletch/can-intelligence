@@ -26,6 +26,7 @@ const (
 type App struct {
 	db       *sql.DB
 	capture  *CaptureManager
+	odometer *OdometerState
 }
 
 type Status struct {
@@ -45,7 +46,10 @@ type Status struct {
 	ModeError              string `json:"mode_error,omitempty"`
 	CaptureInterfaceExists bool   `json:"capture_interface_exists"`
 	CaptureInterfaceUp     bool   `json:"capture_interface_up"`
-	CaptureInterfaceState  string `json:"capture_interface_state"`
+	CaptureInterfaceState  string  `json:"capture_interface_state"`
+	OdometerReady          bool    `json:"odometer_ready"`
+	OdometerMiles          float64 `json:"odometer_miles"`
+	OdometerStatus         string  `json:"odometer_status"`
 }
 
 func main() {
@@ -77,7 +81,7 @@ func main() {
 	}
 
 	captureManager := NewCaptureManager(db)
-	app := &App{db: db, capture: captureManager}
+	app := &App{db: db, capture: captureManager, odometer: NewOdometerState()}
 
 	receiverContext, receiverCancel := context.WithCancel(context.Background())
 	receiverDone := make(chan struct{})
@@ -392,6 +396,9 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	if a.capture != nil {
 		status.ReceiverRunning = a.capture.getStatus().Running
+	}
+	if a.odometer != nil {
+		status.OdometerReady, status.OdometerMiles, status.OdometerStatus = a.odometer.snapshot()
 	}
 	writeJSON(w, http.StatusOK, status)
 }
@@ -898,7 +905,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="logo">⌁</div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
-  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><span id="clock">Connecting…</span></div>
+  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><span id="odometer">ODO · Waiting for VAN</span><br><span id="clock">Connecting…</span></div>
 </header>
 </div>
 <nav aria-label="Primary navigation">
@@ -1276,6 +1283,7 @@ async function refresh() {
     if(statusDot)statusDot.className='dot '+(s.receiver_running?'good':'warn');
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
     setText('can-detail', s.capture_interface_exists ? s.capture_interface_state : 'Not present');
+    setText('odometer',s.odometer_ready ? 'ODO · ' + new Intl.NumberFormat('en-GB',{maximumFractionDigits:0}).format(s.odometer_miles) + ' mi' : 'ODO · ' + (s.odometer_status || 'Waiting for VAN'));
     setText('clock',new Date(s.server_time).toLocaleTimeString());
     setText('updated', 'Updated ' + new Date(s.server_time).toLocaleTimeString());
     setText('refresh-state', 'Live · refreshes every 3 seconds');
