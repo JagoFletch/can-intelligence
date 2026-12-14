@@ -56,7 +56,7 @@ requireText(main, 'payload.baseline_applied&&bit.baseline_changed', 'baseline co
 requireText(main, "loadActivityPreferences().then(()=>refreshManualSessions())", 'activity preferences load before the current session workspace');
 requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture interface');
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
-requireText(main, 'className='+'"'+'message-inspector-popover'+'"', 'selected message opens in a popover');
+requireText(main, "className='message-inspector-popover'", 'selected message opens in a popover');
 requireText(main, 'is-bit-flashing', 'live bit transitions have a blue flash state');
 requireText(main, 'aria-current', 'accessible primary navigation state');
 requireText(main, 'prefers-reduced-motion:reduce', 'reduced-motion accessibility support');
