@@ -121,7 +121,7 @@ requireText(main, 'value_map:labels', 'enumerated and boolean value labels are p
 requireText(main, 'bit_length:Number(length.value)', 'multi-bit signal lengths can be registered');
 requireText(main, 'scale:Number(scale.value)', 'physical scaling is persisted');
 requireText(main, 'unit:unit.value', 'signal units are persisted');
-requireText(main, 'Define this bit', 'bit-level definitions can be opened directly from the bit cell');
+requireText(main, "bitLength===8?'byte':'bit'", 'bit-level definitions can be opened directly from the bit cell');
 requireText(main, "confidence '+Math.round(Number(item.confidence||0)*100)+'%", 'saved confidence is shown in the discovery catalogue');
 requireText(main, "addFieldDiscoveryEditor(container,item,startBit,bitLength)", 'grid view opens the full signal definition editor');
 
