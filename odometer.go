@@ -69,7 +69,7 @@ func parseFordIPCODOResponse(payload []byte) (float64, float64, error) {
 	if len(payload) < 6 {
 		return 0, 0, fmt.Errorf("IPC odometer response is too short: %d bytes", len(payload))
 	}
-	if payload[0] != 0x62 || payload[1] != 0x61 || payload[2] != 0x80 {
+	if payload[0] != 0x62 || payload[1] != byte(fordOdometerDID>>8) || payload[2] != byte(fordOdometerDID) {
 		if len(payload) >= 3 && payload[0] == 0x7f && payload[1] == 0x22 {
 			return 0, 0, fmt.Errorf("IPC rejected ReadDataByIdentifier with NRC 0x%02X", payload[2])
 		}
@@ -218,7 +218,7 @@ func (a *App) acquireOdometer(ctx context.Context) error {
 	}
 	defer syscall.Close(fd)
 
-	request := []byte{0x22, 0x61, 0x80}
+	request := []byte{0x22, byte(fordOdometerDID >> 8), byte(fordOdometerDID)}
 	response := make([]byte, 64)
 	for {
 		if err := ctx.Err(); err != nil {
