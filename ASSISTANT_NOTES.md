@@ -75,7 +75,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 
 ### SSH testing and CAN mode
 
-- When the user connects to the Raspberry Pi over SSH, they are at home. HOME mode is therefore expected during SSH-based tests, and `vcan0` will be present and shown. Treat `vcan0` in this context as normal expected behaviour, not as evidence of a fault or a failed CANable connection.
+- When the user connects to the Raspberry Pi over SSH, they are at home. HOME mode is therefore expected during SSH-based tests, and `vcan0` will be present and shown. Treat `vcan0` in this context as normal expected behaviour, not as evidence of a fault or a failed CANable connection. SSH access to the Pi is used from home. During SSH-based development and testing, HOME mode and `vcan0` are expected. Do not treat virtual mode or the presence of `vcan0` as an unexpected configuration, a fault, or evidence that the CANable is disconnected. Physical `can0` and VAN mode are expected when testing at the Transit with the network selector in VAN mode.
 - Do not tell the user to switch to VAN mode, connect the physical CANable, or investigate the absence of the physical CAN interface during an ordinary SSH/home test.
 - Only diagnose physical Transit CAN / VAN-mode operation when the user explicitly says they are carrying out an away-from-home vehicle test or otherwise confirms VAN mode.
 
