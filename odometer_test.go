@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"math"
 	"testing"
 )
@@ -46,4 +47,20 @@ func TestCANDetailsListenOnly(t *testing.T) {
 	if canDetailsListenOnly("can0: <NOARP,UP,LOWER_UP> mtu 16 qdisc fq_codel state UP\n can state ERROR-ACTIVE bitrate 125000") {
 		t.Fatal("unexpected listen-only configuration")
 	}
+}
+
+func TestOdometerStateCanStartStopAndFinish(t *testing.T) {
+	state:=NewOdometerState();ctx,ok:=state.begin()
+	if !ok||ctx==nil{t.Fatal("first start should succeed")}
+	if _,ok:=state.begin();ok{t.Fatal("duplicate start should be rejected")}
+	if !state.stop(){t.Fatal("stop should cancel active read")}
+	if ctx.Err()!=context.Canceled{t.Fatalf("context error=%v",ctx.Err())}
+	state.finish(ctx.Err());ready,running,_,status:=state.snapshot()
+	if ready||running||status!="Stopped"{t.Fatalf("unexpected stopped state: ready=%v running=%v status=%q",ready,running,status)}
+}
+func TestOdometerStateRetainsSuccessfulReading(t *testing.T) {
+	state:=NewOdometerState();if _,ok:=state.begin();!ok{t.Fatal("start should succeed")}
+	state.setReading(123.4);state.finish(nil);ready,running,miles,status:=state.snapshot()
+	if !ready||running||miles!=123.4||status!="Reading acquired"{t.Fatalf("unexpected acquired state: ready=%v running=%v miles=%v status=%q",ready,running,miles,status)}
+	if _,ok:=state.begin();ok{t.Fatal("second acquisition should not start after reading")}
 }
