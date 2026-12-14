@@ -6,7 +6,7 @@ import (
 )
 
 func TestParseFordIPCODOResponse(t *testing.T) {
-	// 0x0015E2A0 is 1,434,272 tenths of a kilometre.
+	// 0x0015E2A0 is 5,602 tenths of a kilometre.
 	payload := []byte{0x62, 0x61, 0x80, 0x00, 0x15, 0xE2}
 	km, miles, err := parseFordIPCODOResponse(payload)
 	if err != nil {
