@@ -126,7 +126,8 @@ ORDER BY id;
 export_csv "manual-field-discoveries.csv" "
 SELECT id, network_id, printf('0x%X', can_id) AS can_id, is_extended,
        start_bit, bit_length, byte_order, name, category, description,
-       source_session_id, created_at, updated_at
+       signal_type, signed, value_map, scale, offset, unit, minimum, maximum,
+       confidence, status, source_session_id, created_at, updated_at
 FROM manual_field_discoveries
 ORDER BY id;
 "
