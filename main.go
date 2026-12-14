@@ -700,8 +700,15 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 .bit-cell .signal-activity-filter-button { width:100%; min-height:36px; margin-top:7px; padding:6px 4px; font-size:10px; }
 .message-inspector-popover {
   position:fixed; inset:0; z-index:60; display:grid; place-items:center;
-  padding:14px; background:rgba(4,8,12,.78); backdrop-filter:blur(5px);
+  margin:0!important; padding:14px; border:0!important; border-radius:0!important;
+  background:rgba(4,8,12,.78); backdrop-filter:blur(5px);
 }
+.message-inspector-popover > .panel-body {
+  width:min(900px,100%); max-height:88vh; overflow-y:auto; padding:14px;
+  border:1px solid #3b5365; border-radius:var(--radius); background:var(--surface);
+  box-shadow:0 20px 70px rgba(0,0,0,.55);
+}
+.message-inspector-popover > .panel-body > .message-popover-close { float:right; min-height:36px; }
 .message-inspector-popover .message-inspector {
   width:min(900px,100%); max-height:88vh; overflow-y:auto;
   border-color:#3b5365; box-shadow:0 20px 70px rgba(0,0,0,.55);
@@ -1103,7 +1110,10 @@ async function pollManualGrid(allowDuringFilter=false) {
     for(const item of data.messages||[]) {
       const key=Number(item.can_id)+":"+(item.extended?1:0);
       const previous=previousMessages.get(key);
-      if(!previous||Number(item.last_frame_id)>Number(previous.last_frame_id))live.add(key);
+      if(!previous||Number(item.last_frame_id)>Number(previous.last_frame_id)){
+        live.add(key);
+        if(previous&&manualGridSelectedMessageKey===key)refreshSelectedGridDetail=true;
+      }
       if(Number(item.reactivated_fields||0)>Number(previous?.reactivated_fields||0)) {
         live.add(key);
         if(manualGridSelectedMessageKey===key)refreshSelectedGridDetail=true;
@@ -1123,7 +1133,7 @@ function startManualGrid(session) {
   if(manualGridTimer)clearInterval(manualGridTimer);
   manualGridMessages=new Map();manualGridCursor=Math.max(0,Number(session.start_frame_id||session.startFrameID||1)-1);
   manualGridSelectedMessageKey="";
-  $("manual-grid-detail").hidden=true;renderManualGrid();pollManualGrid();
+  $("manual-grid-detail").hidden=true;$("manual-grid-detail").classList.remove("message-inspector-popover");renderManualGrid();pollManualGrid();
   if(session.status==="active")manualGridTimer=setInterval(pollManualGrid,250);
 }
 async function saveGridDiscovery(item,startBit,bitLength,button) {
@@ -1156,11 +1166,20 @@ async function applyManualGridFieldFilter(item,startBit,bitLength,action,button)
 }
 async function showManualGridMessage(item) {
   manualGridSelectedMessageKey=Number(item.can_id)+":"+(item.extended?1:0);
-  const panel=$("manual-grid-detail");const body=$("manual-grid-detail-body");panel.hidden=false;body.textContent="Loading byte and bit activity for "+item.can_id_hex+"…";
+  const panel=$("manual-grid-detail");const body=$("manual-grid-detail-body");
+  panel.hidden=false;panel.classList.add("message-inspector-popover");
+  panel.setAttribute("role","presentation");
+  if(!panel.dataset.popoverBound){
+    panel.dataset.popoverBound="1";
+    panel.addEventListener("click",event=>{if(event.target===panel){panel.hidden=true;panel.classList.remove("message-inspector-popover");manualGridSelectedMessageKey="";}});
+  }
+  body.textContent="Loading byte and bit activity for "+item.can_id_hex+"…";
   try {
     const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+manualSelectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
     const message=data.message;body.replaceChildren();
     const heading=document.createElement("strong");heading.textContent=item.can_id_hex+" · "+item.frames+" frames · "+(item.extended?"extended":"standard");body.appendChild(heading);
+    const close=document.createElement("button");close.type="button";close.className="signal-activity-filter-button message-popover-close";close.textContent="× Close";
+    close.addEventListener("click",()=>{panel.hidden=true;panel.classList.remove("message-inspector-popover");manualGridSelectedMessageKey="";});body.appendChild(close);
     const meta=document.createElement("p");meta.className="metric-note";meta.textContent="DLC "+message.dlc+" · showing "+message.frames+" recent frames. Hidden fields continue to be monitored.";body.appendChild(meta);
     if(data.can_save_discoveries) { const save=document.createElement("button");save.type="button";save.className="signal-activity-filter-button";save.textContent="Name this CAN message";save.addEventListener("click",()=>saveGridMessageDiscovery(message,save));body.appendChild(save); }
     const filters=new Map((data.field_filters||[]).map(filter=>[filter.start_bit+":"+filter.bit_length,filter]));
@@ -1182,12 +1201,21 @@ async function showManualGridMessage(item) {
       if(data.can_save_discoveries&&byte.changes>0) { const saveByte=document.createElement("button");saveByte.type="button";saveByte.className="signal-activity-filter-button";saveByte.textContent="Name byte "+byte.index;saveByte.addEventListener("click",()=>saveGridDiscovery(message,byte.start_bit,8,saveByte));row.appendChild(saveByte); }
       const bits=document.createElement("div");bits.className="bit-grid";
       for(const bit of byte.bits||[]) {
-        const cell=document.createElement("div");cell.className="bit-cell";const label=document.createElement("strong");label.textContent="Bit "+bit.start_bit;const stat=document.createElement("div");stat.className="bit-stats";stat.textContent="0: "+bit.zero_count+" · 1: "+bit.one_count+" · changes: "+bit.transitions;
+        const bitKey=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,"little_endian"].join(":");
+        const previousBitState=manualBitLastStates.get(bitKey);const currentBitValue=Number(bit.last_value);const currentBitTransitions=Number(bit.transitions)||0;
+        const bitChanged=previousBitState!==undefined&&(previousBitState.value!==currentBitValue||previousBitState.transitions!==currentBitTransitions);
+        manualBitLastStates.set(bitKey,{value:currentBitValue,transitions:currentBitTransitions});
+        const cell=document.createElement("div");cell.className="bit-cell";if(bitChanged)cell.classList.add("is-bit-flashing");
+        const label=document.createElement("strong");label.textContent="Bit "+bit.start_bit;
+        const value=document.createElement("span");value.className="bit-value";value.textContent=String(currentBitValue);
+        const stat=document.createElement("div");stat.className="bit-stats";stat.textContent="0: "+bit.zero_count+" · 1: "+bit.one_count+" · changes: "+bit.transitions;
         const bitFilter=filters.get(bit.start_bit+":1");
         if(bitFilter&&bitFilter.status==="hidden") { cell.classList.add("field-collapsed");cell.appendChild(label);addFilterControl(cell,bit.start_bit,1,bitFilter,"bit "+bit.start_bit);bits.appendChild(cell);continue; }
-        cell.append(label,stat);addFilterControl(cell,bit.start_bit,1,bitFilter,"bit "+bit.start_bit);
-        if(data.can_save_discoveries&&bit.transitions>0) { const saveBit=document.createElement("button");saveBit.type="button";saveBit.className="signal-activity-filter-button";saveBit.textContent="Name bit";saveBit.addEventListener("click",()=>saveGridDiscovery(message,bit.start_bit,1,saveBit));cell.appendChild(saveBit); }
-        bits.appendChild(cell);
+        cell.append(label,value,stat);
+        const actions=document.createElement("details");actions.className="bit-actions";const toggle=document.createElement("summary");toggle.textContent="⋯";toggle.title="Bit actions";actions.appendChild(toggle);
+        const content=document.createElement("div");content.className="bit-actions-content";addFilterControl(content,bit.start_bit,1,bitFilter,"bit "+bit.start_bit);
+        if(data.can_save_discoveries&&bit.transitions>0) { const saveBit=document.createElement("button");saveBit.type="button";saveBit.className="signal-activity-filter-button";saveBit.textContent="Name bit";saveBit.addEventListener("click",()=>saveGridDiscovery(message,bit.start_bit,1,saveBit));content.appendChild(saveBit); }
+        actions.appendChild(content);cell.appendChild(actions);bits.appendChild(cell);
       }
       row.appendChild(bits);body.appendChild(row);
     }
