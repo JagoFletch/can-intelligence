@@ -26,42 +26,27 @@ var errOdometerModeChanged = errors.New("network mode changed while acquiring od
 // OdometerState is held in memory for one application boot. A new boot performs
 // one fresh IPC read; a successful reading is never polled again during that boot.
 type OdometerState struct {
-	mu     sync.RWMutex
-	ready  bool
-	miles  float64
+	mu sync.RWMutex
+	ready bool
+	running bool
+	miles float64
 	status string
+	cancel context.CancelFunc
 }
-
-func NewOdometerState() *OdometerState {
-	return &OdometerState{status: "Waiting for VAN"}
+func NewOdometerState() *OdometerState { return &OdometerState{status:"Waiting for VAN"} }
+func (o *OdometerState) snapshot() (bool,bool,float64,string) { o.mu.RLock(); defer o.mu.RUnlock(); return o.ready,o.running,o.miles,o.status }
+func (o *OdometerState) begin() (context.Context,bool) {
+	o.mu.Lock(); defer o.mu.Unlock(); if o.running||o.ready{return nil,false}
+	ctx,cancel:=context.WithCancel(context.Background());o.cancel=cancel;o.running=true;o.status="Starting odometer read…";return ctx,true
 }
-
-func (o *OdometerState) snapshot() (bool, float64, string) {
-	o.mu.RLock()
-	defer o.mu.RUnlock()
-	return o.ready, o.miles, o.status
+func (o *OdometerState) stop() bool { o.mu.RLock();cancel,running:=o.cancel,o.running;o.mu.RUnlock();if !running||cancel==nil{return false};cancel();return true }
+func (o *OdometerState) finish(err error) {
+	o.mu.Lock();defer o.mu.Unlock();o.running=false;o.cancel=nil
+	switch {case o.ready&&err!=nil:o.status="Reading acquired · receiver issue: "+err.Error();case o.ready:o.status="Reading acquired";case errors.Is(err,context.Canceled):o.status="Stopped";case err!=nil:o.status="Unavailable · "+err.Error();default:o.status="Waiting for VAN"}
 }
-
-func (o *OdometerState) isReady() bool {
-	ready, _, _ := o.snapshot()
-	return ready
-}
-
-func (o *OdometerState) setStatus(status string) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	if !o.ready {
-		o.status = status
-	}
-}
-
-func (o *OdometerState) setReading(miles float64) {
-	o.mu.Lock()
-	defer o.mu.Unlock()
-	o.ready = true
-	o.miles = miles
-	o.status = "Reading acquired"
-}
+func (o *OdometerState) isReady() bool { ready,_,_,_:=o.snapshot();return ready }
+func (o *OdometerState) setStatus(status string) { o.mu.Lock();defer o.mu.Unlock();if !o.ready{o.status=status} }
+func (o *OdometerState) setReading(miles float64) { o.mu.Lock();defer o.mu.Unlock();o.ready=true;o.miles=miles;o.status="Reading acquired" }
 
 // parseFordIPCODOResponse decodes UDS ReadDataByIdentifier response 62 61 80.
 // The Ford Transit IPC returns a 24-bit big-endian value in tenths of a km.
@@ -114,7 +99,7 @@ func openFordIPCSocket() (int, error) {
 		return -1, fmt.Errorf("bind ISO-TP socket to IPC 0x%03X/0x%03X: %w", fordIPCRequestID, fordIPCResponseID, errno)
 	}
 	// A missing response must not prevent shutdown or the retry loop.
-	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &syscall.Timeval{Sec: 2}); err != nil {
+	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &syscall.Timeval{Usec: 100000}); err != nil {
 		_ = syscall.Close(fd)
 		return -1, fmt.Errorf("set ISO-TP response timeout: %w", err)
 	}
@@ -168,99 +153,31 @@ func setCANListenOnly(bitrate int, listenOnly bool) error {
 // acquireOdometer runs before the normal receiver starts. It sends only the
 // read-only UDS 22 61 80 request, retrying until a valid IPC response arrives.
 // The caller holds canControlMutex for the entire operation.
+// acquireOdometer sends one bounded, read-only IPC request. The caller holds
+// canControlMutex and pauses passive capture before enabling CAN transmission.
 func (a *App) acquireOdometer(ctx context.Context) error {
-	if a.odometer == nil || a.odometer.isReady() {
-		return nil
-	}
-	source, err := selectedCaptureSource()
-	if err != nil {
-		return err
-	}
-	if source.networkType != "physical" || source.interfaceName != "can0" {
-		a.odometer.setStatus("Waiting for VAN")
-		return errOdometerModeChanged
-	}
-	if !canAdapterPresent() || !canInterfacePresent() || !canInterfaceUp() {
-		return fmt.Errorf("IPC odometer query is waiting for the CANable and can0 interface")
-	}
-	details := canInterfaceDetails()
-	bitrate, supported := configuredCANBitrate(details)
-	if !supported || !canDetailsAreSafeAtBitrate(details, bitrate) {
-		return fmt.Errorf("IPC odometer query requires verified listen-only can0 at a supported bitrate")
-	}
-
-	a.odometer.setStatus("Reading IPC…")
-	if err := setCANListenOnly(bitrate, false); err != nil {
-		return err
-	}
-	restored := false
-	restore := func() error {
-		if restored {
-			return nil
-		}
-		if err := setCANListenOnly(bitrate, true); err != nil {
-			return err
-		}
-		restored = true
-		return nil
-	}
-	defer func() {
-		if !restored {
-			if err := restore(); err != nil {
-				log.Printf("CRITICAL: could not restore can0 listen-only mode after IPC query: %v", err)
-			}
-		}
-	}()
-
-	fd, err := openFordIPCSocket()
-	if err != nil {
-		return err
-	}
-	defer syscall.Close(fd)
-
-	request := []byte{0x22, byte(fordOdometerDID >> 8), byte(fordOdometerDID & 0xff)}
-	response := make([]byte, 64)
-	for {
-		if err := ctx.Err(); err != nil {
-			return err
-		}
-		current, modeErr := selectedCaptureSource()
-		if modeErr != nil {
-			return modeErr
-		}
-		if current.networkType != "physical" || current.interfaceName != "can0" {
-			a.odometer.setStatus("Waiting for VAN")
-			return errOdometerModeChanged
-		}
-
-		n, writeErr := syscall.Write(fd, request)
-		if writeErr != nil {
-			return fmt.Errorf("send read-only IPC odometer request: %w", writeErr)
-		}
-		if n != len(request) {
-			return fmt.Errorf("short ISO-TP IPC request write: %d of %d bytes", n, len(request))
-		}
-
-		n, readErr := syscall.Read(fd, response)
-		if readErr == nil {
-			_, miles, decodeErr := parseFordIPCODOResponse(response[:n])
-			if decodeErr == nil {
-				if err := restore(); err != nil {
-					return fmt.Errorf("odometer was read but listen-only restoration failed: %w", err)
-				}
-				a.odometer.setReading(miles)
-				log.Printf("IPC odometer acquired: %.1f miles; can0 listen-only mode restored", miles)
-				return nil
-			}
-			log.Printf("IPC odometer response not accepted; will retry: %v", decodeErr)
-		} else if !errors.Is(readErr, syscall.EAGAIN) && !errors.Is(readErr, syscall.EWOULDBLOCK) && !errors.Is(readErr, syscall.EINTR) {
-			return fmt.Errorf("read IPC odometer response: %w", readErr)
-		}
-
-		select {
-		case <-ctx.Done():
-			return ctx.Err()
-		case <-time.After(time.Second):
-		}
+	if a.odometer==nil{return fmt.Errorf("odometer state is unavailable")}
+	if err:=ctx.Err();err!=nil{return err}
+	source,err:=selectedCaptureSource();if err!=nil{return err}
+	if source.networkType!="physical"||source.interfaceName!="can0"{a.odometer.setStatus("Waiting for VAN");return errOdometerModeChanged}
+	if !canAdapterPresent()||!canInterfacePresent()||!canInterfaceUp(){return fmt.Errorf("IPC odometer query requires the CANable and can0 interface")}
+	details:=canInterfaceDetails();bitrate,supported:=configuredCANBitrate(details)
+	if !supported||!canDetailsAreSafeAtBitrate(details,bitrate){return fmt.Errorf("IPC odometer query requires verified listen-only can0")}
+	if err:=setCANListenOnly(bitrate,false);err!=nil{return err}
+	restored:=false
+	restore:=func()error{if restored{return nil};if err:=setCANListenOnly(bitrate,true);err!=nil{return err};restored=true;return nil}
+	defer func(){if !restored{if err:=restore();err!=nil{log.Printf("CRITICAL: could not restore can0 listen-only mode after IPC query: %v",err)}}}()
+	fd,err:=openFordIPCSocket();if err!=nil{return err};defer syscall.Close(fd)
+	if err:=ctx.Err();err!=nil{return err}
+	current,err:=selectedCaptureSource();if err!=nil{return err}
+	if current.networkType!="physical"||current.interfaceName!="can0"{return errOdometerModeChanged}
+	request:=[]byte{0x22,byte(fordOdometerDID>>8),byte(fordOdometerDID&0xff)}
+	n,err:=syscall.Write(fd,request);if err!=nil{return fmt.Errorf("send read-only IPC odometer request: %w",err)}
+	if n!=len(request){return fmt.Errorf("short ISO-TP IPC request write: %d of %d bytes",n,len(request))}
+	response:=make([]byte,64)
+	for{if err:=ctx.Err();err!=nil{return err};n,readErr:=syscall.Read(fd,response)
+		if readErr==nil{_,miles,decodeErr:=parseFordIPCODOResponse(response[:n]);if decodeErr!=nil{return decodeErr};if err:=restore();err!=nil{return fmt.Errorf("odometer was read but listen-only restoration failed: %w",err)};a.odometer.setReading(miles);log.Printf("IPC odometer acquired: %.1f miles; can0 listen-only mode restored",miles);return nil}
+		if errors.Is(readErr,syscall.EAGAIN)||errors.Is(readErr,syscall.EWOULDBLOCK)||errors.Is(readErr,syscall.EINTR){continue}
+		return fmt.Errorf("read IPC odometer response: %w",readErr)
 	}
 }

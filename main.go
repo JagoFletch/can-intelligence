@@ -48,6 +48,7 @@ type Status struct {
 	CaptureInterfaceUp     bool   `json:"capture_interface_up"`
 	CaptureInterfaceState  string  `json:"capture_interface_state"`
 	OdometerReady          bool    `json:"odometer_ready"`
+	OdometerRunning        bool    `json:"odometer_running"`
 	OdometerMiles          float64 `json:"odometer_miles"`
 	OdometerStatus         string  `json:"odometer_status"`
 }
@@ -95,6 +96,7 @@ func main() {
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
+	mux.HandleFunc("/api/odometer", app.handleOdometer)
 	mux.HandleFunc("/api/activity-sessions", app.handleActivitySessions)
 	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
 	mux.HandleFunc("/api/activity-preferences", app.handleActivityPreferences)
@@ -327,6 +329,36 @@ func (a *App) handleHealth(w http.ResponseWriter, r *http.Request) {
 	})
 }
 
+func (a *App) handleOdometer(w http.ResponseWriter,r *http.Request) {
+	if r.Method!=http.MethodPost{writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"POST required"});return}
+	var request struct{Action string `json:"action"`}
+	if err:=json.NewDecoder(r.Body).Decode(&request);err!=nil{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid request"});return}
+	switch request.Action{
+	case "stop":if !a.odometer.stop(){writeJSON(w,http.StatusConflict,map[string]string{"error":"No odometer read is running"});return};writeJSON(w,http.StatusAccepted,map[string]string{"status":"Stopping"})
+	case "start":ctx,ok:=a.odometer.begin();if !ok{writeJSON(w,http.StatusConflict,map[string]string{"error":"Odometer read is already running or a reading has already been acquired"});return};go a.runOdometerAcquisition(ctx);writeJSON(w,http.StatusAccepted,map[string]string{"status":"Started"})
+	default:writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Action must be start or stop"})
+	}
+}
+func (a *App) runOdometerAcquisition(parent context.Context) {
+	ctx,cancel:=context.WithTimeout(parent,4*time.Second);defer cancel()
+	canControlMutex.Lock();defer canControlMutex.Unlock()
+	if ctx.Err()!=nil{a.odometer.finish(ctx.Err());return}
+	source,err:=selectedCaptureSource()
+	if err==nil&&(source.networkType!="physical"||source.interfaceName!="can0"){err=errOdometerModeChanged}
+	captureWasRunning:=false
+	if err==nil{captureWasRunning=a.capture.getStatus().Running;if captureWasRunning{err=a.capture.stopAndWait()}}
+	if err==nil&&ctx.Err()==nil{err=ensureAutomaticCaptureSource(source)}
+	if err==nil&&ctx.Err()==nil{err=a.acquireOdometer(ctx)}
+	if ctx.Err()!=nil&&err==nil{err=ctx.Err()}
+	if captureWasRunning{
+		current,sourceErr:=selectedCaptureSource()
+		if sourceErr==nil&&current.networkType=="physical"&&current.interfaceName=="can0"{
+			if setupErr:=ensureAutomaticCaptureSource(current);setupErr!=nil{if err==nil{err=fmt.Errorf("odometer read completed but HS-CAN could not be restored: %w",setupErr)}}else if startErr:=a.capture.start();startErr!=nil{if err==nil{err=fmt.Errorf("odometer read completed but passive capture could not restart: %w",startErr)}}
+		}
+	}
+	a.odometer.finish(err)
+}
+
 func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
@@ -398,7 +430,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		status.ReceiverRunning = a.capture.getStatus().Running
 	}
 	if a.odometer != nil {
-		status.OdometerReady, status.OdometerMiles, status.OdometerStatus = a.odometer.snapshot()
+		status.OdometerReady, status.OdometerRunning, status.OdometerMiles, status.OdometerStatus = a.odometer.snapshot()
 	}
 	writeJSON(w, http.StatusOK, status)
 }
@@ -905,7 +937,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="logo">⌁</div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
-  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><span id="odometer">ODO · Waiting for VAN</span><br><span id="clock">Connecting…</span></div>
+  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><button id="odometer" type="button" style="margin-top:3px;padding:2px 0;border:0;background:transparent;color:var(--accent);font:inherit;text-align:right;white-space:nowrap;cursor:pointer" aria-label="Read odometer">ODO · Waiting for VAN</button><br><span id="clock">Connecting…</span></div>
 </header>
 </div>
 <nav aria-label="Primary navigation">
@@ -1257,6 +1289,22 @@ $("manual-grid-label-toggle").addEventListener("click",()=>{manualGridCompact=!m
 $("manual-grid-hide-regular").addEventListener("click",()=>applyManualGridFilter("hide_regular"));
 $("manual-grid-clear").addEventListener("click",()=>applyManualGridFilter("clear_to_now"));
 $("manual-grid-restore").addEventListener("click",()=>applyManualGridFilter("restore"));
+let odometerRunning = false;
+async function toggleOdometer() {
+  const button = $('odometer');
+  if (!button || button.disabled) return;
+  button.disabled = true;
+  try {
+    const action = odometerRunning ? 'stop' : 'start';
+    const response = await fetch('/api/odometer', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action}),cache:'no-store'});
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || 'Odometer request failed');
+    setText('odometer', action === 'start' ? 'ODO · Starting…' : 'ODO · Stopping…');
+  } catch (error) { setText('odometer', 'ODO · ' + error.message); }
+  finally { button.disabled = false; }
+}
+$('odometer').addEventListener('click', toggleOdometer);
+
 function setText(id, value) {
   const element = $(id);
   if (element) element.textContent = value;
@@ -1283,7 +1331,15 @@ async function refresh() {
     if(statusDot)statusDot.className='dot '+(s.receiver_running?'good':'warn');
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
     setText('can-detail', s.capture_interface_exists ? s.capture_interface_state : 'Not present');
-    setText('odometer',s.odometer_ready ? 'ODO · ' + new Intl.NumberFormat('en-GB',{maximumFractionDigits:0}).format(s.odometer_miles) + ' mi' : 'ODO · ' + (s.odometer_status || 'Waiting for VAN'));
+    odometerRunning = !!s.odometer_running;
+    const odometerButton = $('odometer');
+    if (odometerButton) {
+      odometerButton.textContent = s.odometer_ready
+        ? 'ODO · ' + new Intl.NumberFormat('en-GB',{maximumFractionDigits:0}).format(s.odometer_miles) + ' mi'
+        : 'ODO · ' + (s.odometer_status || 'Waiting for VAN') + (s.odometer_running ? ' · tap to stop' : '');
+      odometerButton.setAttribute('aria-label', s.odometer_running ? 'Stop odometer read' : 'Start odometer read');
+      odometerButton.disabled = !!s.odometer_ready && !s.odometer_running;
+    }
     setText('clock',new Date(s.server_time).toLocaleTimeString());
     setText('updated', 'Updated ' + new Date(s.server_time).toLocaleTimeString());
     setText('refresh-state', 'Live · refreshes every 3 seconds');

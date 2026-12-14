@@ -68,13 +68,6 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 					return
 				}
 				configErr := ensureAutomaticCaptureSource(source)
-				// Obtain the IPC odometer once per application boot before starting
-				// passive capture. The acquisition routine restores listen-only mode
-				// before it returns successfully.
-				if configErr == nil && source.networkType == "physical" &&
-					a.odometer != nil && !a.odometer.isReady() && ctx.Err() == nil {
-					configErr = a.acquireOdometer(ctx)
-				}
 				if configErr == nil && ctx.Err() == nil {
 					configErr = a.capture.start()
 				}
