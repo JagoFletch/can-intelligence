@@ -1303,9 +1303,10 @@ function renderManualDiscoveries() {
     heading.textContent=title+' · '+items.length;section.appendChild(heading);
     let shown=0;
     for(const item of items){
-      const field=isField?(item.bit_length===8?'Byte '+Math.floor(item.start_bit/8):'Bit '+item.start_bit):'CAN message';
+      const field=isField?(item.bit_length===1?'Bit '+item.start_bit:'Bits '+item.start_bit+'–'+(item.start_bit+item.bit_length-1)):'CAN message';
       const canID='0x'+Number(item.can_id).toString(16).toUpperCase();
-      const searchable=[item.name,item.category,item.description,canID,field,item.extended?'extended':'standard',item.network_id].join(' ').toLowerCase();
+      const valueLabels=isField?Object.entries(item.value_map||{}).map(([value,label])=>value+' '+label).join(' '):'';
+      const searchable=[item.name,item.category,item.description,valueLabels,canID,field,item.extended?'extended':'standard',item.network_id].join(' ').toLowerCase();
       if(manualDiscoveryFilter&&!searchable.includes(manualDiscoveryFilter))continue;
       shown++;
       const row=document.createElement('div');row.className='discovery-row';
@@ -1314,6 +1315,15 @@ function renderManualDiscoveries() {
       const meta=document.createElement('div');meta.className='discovery-row-meta';
       meta.textContent=canID+' · '+field+' · '+(item.extended?'extended':'standard')+' · network '+item.network_id+' · session #'+item.source_session_id;
       detail.append(name,meta);
+      if(isField){
+        const definition=document.createElement('div');definition.className='discovery-row-description';
+        const labels=Object.entries(item.value_map||{}).map(([value,label])=>value+' = '+label).join(' · ');
+        definition.textContent=(item.signal_type||'unsigned')+' · '+(item.signed?'signed':'unsigned')+
+          ' · ×'+item.scale+' '+(item.offset?'offset '+item.offset+' ':'')+(item.unit||'')+
+          ' · '+(item.status||'provisional')+' · confidence '+Math.round(Number(item.confidence||0)*100)+'%'+
+          (labels?' · '+labels:'');
+        detail.appendChild(definition);
+      }
       if(item.description){const description=document.createElement('div');description.className='discovery-row-description';description.textContent=item.description;detail.appendChild(description);}
       const remove=document.createElement('button');remove.type='button';remove.className='signal-activity-filter-button';remove.textContent='Remove';remove.setAttribute('aria-label','Remove '+item.name);
       remove.addEventListener('click',async()=>{
