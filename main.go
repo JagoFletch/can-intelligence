@@ -1194,7 +1194,7 @@ async function showManualGridMessage(item) {
       const row=document.createElement("div");row.className="byte-card";const title=document.createElement("strong");title.textContent="Byte "+byte.index+" · latest "+Number(byte.last_value).toString(16).padStart(2,"0").toUpperCase()+" · "+byte.changes+" changes";row.appendChild(title);
       const byteFilter=filters.get(byte.start_bit+":8");addFilterControl(row,byte.start_bit,8,byteFilter,"byte "+byte.index);
       if(byteFilter&&byteFilter.status==="hidden") { row.classList.add("field-collapsed");body.appendChild(row);continue; }
-      if(data.can_save_discoveries&&byte.changes>0) { const saveByte=document.createElement("button");saveByte.type="button";saveByte.className="signal-activity-filter-button";saveByte.textContent="Name byte "+byte.index;saveByte.addEventListener("click",()=>saveGridDiscovery(message,byte.start_bit,8,saveByte));row.appendChild(saveByte); }
+      if(data.can_save_discoveries&&byte.changes>0) addFieldDiscoveryEditor(row,message,byte.start_bit,8);
       const bits=document.createElement("div");bits.className="bit-grid";
       for(const bit of byte.bits||[]) {
         const bitKey=[message.network_id,message.can_id,message.extended?1:0,bit.start_bit,1,"little_endian"].join(":");
@@ -1210,7 +1210,7 @@ async function showManualGridMessage(item) {
         cell.append(label,value,stat);
         const actions=document.createElement("details");actions.className="bit-actions";const toggle=document.createElement("summary");toggle.textContent="⋯";toggle.title="Bit actions";actions.appendChild(toggle);
         const content=document.createElement("div");content.className="bit-actions-content";addFilterControl(content,bit.start_bit,1,bitFilter,"bit "+bit.start_bit);
-        if(data.can_save_discoveries&&bit.transitions>0) { const saveBit=document.createElement("button");saveBit.type="button";saveBit.className="signal-activity-filter-button";saveBit.textContent="Name bit";saveBit.addEventListener("click",()=>saveGridDiscovery(message,bit.start_bit,1,saveBit));content.appendChild(saveBit); }
+        if(data.can_save_discoveries&&bit.transitions>0) addFieldDiscoveryEditor(cell,message,bit.start_bit,1);
         actions.appendChild(content);cell.appendChild(actions);bits.appendChild(cell);
       }
       row.appendChild(bits);body.appendChild(row);
