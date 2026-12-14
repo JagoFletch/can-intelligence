@@ -21,6 +21,9 @@ requireText(main, 'start_frame_id:manualSelectedSessionStartFrameID', 'resumed g
 requireText(main, 'manualJSON("/api/activity-preferences"', 'remembered activity mode preference is persisted');
 requireText(main, 'id="manual-grid-label-toggle"', 'labelled and compact CAN grid toggle exists');
 requireText(main, 'setInterval(pollManualGrid,250)', 'live grid polls at 250ms while active');
+const gridPollSource=main.slice(main.indexOf('async function pollManualGrid'),main.indexOf('function startManualGrid'));
+assert.ok(!gridPollSource.includes('showManualGridMessage('), 'routine grid polling must not rebuild the open frame inspector');
+requireText(main, 'if(!manualSelectedMessageKey)renderManualActivity();', 'routine control polling preserves the open frame inspector');
 requireText(main, 'async function pollManualGrid(allowDuringFilter=false)', 'filter actions can explicitly request a synchronised grid refresh');
 requireText(main, 'manualGridFilterBusy&&!allowDuringFilter', 'ordinary polling remains paused while a filter is being applied');
 requireText(main, 'await pollManualGrid(true);', 'filter action refreshes the grid despite its own busy guard');
