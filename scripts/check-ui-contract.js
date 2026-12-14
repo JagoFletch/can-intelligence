@@ -36,7 +36,7 @@ requireText(gridFields, 'resetReactivatedGridFields', 'clearing activity establi
 requireText(gridFields, 'convertLegacyGridIDFiltersToFields', 'legacy whole-ID exclusions are converted to monitored fields');
 requireText(main, 'Name this CAN message', 'grid message can be manually registered as a discovery');
 requireText(main, 'Name byte ', 'individual bytes can be manually registered');
-requireText(main, 'Name bit', 'individual bits can be manually registered');
+requireText(main, 'Define this bit', 'individual bits can be registered with the signal definition editor');
 requireText(grid, 'activity_grid_session_state', 'session-wide clear-to-now boundary is persisted');
 requireText(main, 'const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;', 'workspace resumes only active or explicitly retained session');
 requireText(main, 'manualCurrentSessionMode===\'grid\'?(startManualGrid(data.session),true):await loadManualActivity(true)', 'start session opens only its selected analysis mode');
@@ -112,7 +112,14 @@ for (const filename of [
 
 
 requireText(main.slice(main.indexOf('function addFieldDiscoveryEditor'), main.indexOf('function manualNoiseIdentity')),
-  'const canAnnotate=!!manualActivityPayload', 'field editor derives annotation state in its own scope');
+  'signal_type:type.value', 'field editor stores signal type');
+requireText(main, 'Registered signal definitions', 'saved signal definitions are displayed with live decoded values');
+requireText(main, 'manualSignalDisplay(definition,selected)', 'saved definitions decode live signal values');
+requireText(main, 'value_map:labels', 'enumerated and boolean value labels are persisted');
+requireText(main, 'bit_length:Number(length.value)', 'multi-bit signal lengths can be registered');
+requireText(main, 'scale:Number(scale.value)', 'physical scaling is persisted');
+requireText(main, 'unit:unit.value', 'signal units are persisted');
+requireText(main, "addFieldDiscoveryEditor(container,item,startBit,bitLength)", 'grid view opens the full signal definition editor');
 
 // Execute the real page script against a small DOM/API harness. This catches
 // runtime reference errors that a JavaScript syntax check cannot detect.
