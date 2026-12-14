@@ -56,7 +56,8 @@ requireText(main, 'payload.baseline_applied&&bit.baseline_changed', 'baseline co
 requireText(main, "loadActivityPreferences().then(()=>refreshManualSessions())", 'activity preferences load before the current session workspace');
 requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture interface');
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
-requireText(main, 'data-mobile-state="detail"', 'mobile message inspector state');
+requireText(main, 'className='+'"'+'message-inspector-popover'+'"', 'selected message opens in a popover');
+requireText(main, 'is-bit-flashing', 'live bit transitions have a blue flash state');
 requireText(main, 'aria-current', 'accessible primary navigation state');
 requireText(main, 'prefers-reduced-motion:reduce', 'reduced-motion accessibility support');
 requireText(main, 'scroll-behavior:auto!important', 'reduced-motion scroll behaviour');
@@ -118,7 +119,7 @@ requireText(main.slice(main.indexOf('function addFieldDiscoveryEditor'), main.in
 class FakeElement {
   constructor(tag='div', id='') {
     this.tagName=tag; this.id=id; this.children=[]; this.listeners={};
-    this.dataset={}; this.style={}; this.classList={toggle(){}};
+    this.dataset={}; this.style={}; this.classList={toggle(){},add(){},remove(){}};
     this.disabled=false; this.hidden=false; this.value=''; this._text='';
   }
   set textContent(value) { this._text=String(value); this.children=[]; }
@@ -196,10 +197,11 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   const messageList=workspace.children[0].children[1];
   assert.equal(messageList.children.length,1,'message browser should render the available CAN message');
   messageList.children[0].listeners.click();
-  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'detail','selecting a message should open its inspector view');
+  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'list','message list remains visible behind the popover');
+  assert.equal(getElement('manual-activity-list').children.length,2,'selecting a message should add a popover');
   const messageSearch=getElement('manual-message-search');
   messageSearch.value='0x999';messageSearch.listeners.input({target:messageSearch});
-  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'list','a search that excludes the selected message should return to the browser');
+  assert.equal(getElement('manual-activity-list').children.length,1,'a search that excludes the selected message should close the popover');
   messageSearch.value='';messageSearch.listeners.input({target:messageSearch});
   getElement('manual-activity-list').children[0].children[0].children[1].children[0].listeners.click();
   const editorButtons=[];
@@ -207,9 +209,10 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   visit(getElement('manual-activity-list'));
   assert.ok(editorButtons.length>0,'active fields should render their naming controls');
   assert.ok(editorButtons.every(button=>button.disabled),'naming controls must be disabled while recording');
-  const activeInspector=getElement('manual-activity-list').children[0].children[1];
+  const activePopover=getElement('manual-activity-list').children[1];
+  const activeInspector=activePopover.children[0];
   activeInspector.children[0].children[1].listeners.click();
-  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'list','inspector back control should return to the message browser');
+  assert.equal(getElement('manual-activity-list').children.length,1,'popover close control should return to the message browser');
   assert.ok(!htmlIDs.has('manual-session-select'),'session history selector must not be present in the single-session workspace');
   assert.ok(getElement('manual-session-status').textContent.includes('Showing session #1'),'current active session should load into the workspace');
   console.log('Manual activity browser runtime checks passed.');
