@@ -40,7 +40,7 @@ func (o *OdometerState) begin() (context.Context,bool) {
 }
 func (o *OdometerState) stop() bool { o.mu.RLock();cancel,running:=o.cancel,o.running;o.mu.RUnlock();if !running||cancel==nil{return false};cancel();return true }
 func (o *OdometerState) finish(err error) {
-	o.mu.Lock();defer o.mu.Unlock();o.running=false;o.cancel=nil
+	o.mu.Lock();defer o.mu.Unlock();if o.cancel!=nil{o.cancel()};o.running=false;o.cancel=nil
 	switch {case o.ready&&err!=nil:o.status="Reading acquired · receiver issue: "+err.Error();case o.ready:o.status="Reading acquired";case errors.Is(err,context.Canceled):o.status="Stopped";case err!=nil:o.status="Unavailable · "+err.Error();default:o.status="Waiting for VAN"}
 }
 func (o *OdometerState) isReady() bool { ready,_,_,_:=o.snapshot();return ready }

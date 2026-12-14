@@ -1299,6 +1299,7 @@ async function toggleOdometer() {
     const response = await fetch('/api/odometer', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action}),cache:'no-store'});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Odometer request failed');
+    odometerRunning = action === 'start';
     setText('odometer', action === 'start' ? 'ODO · Starting…' : 'ODO · Stopping…');
   } catch (error) { setText('odometer', 'ODO · ' + error.message); }
   finally { button.disabled = false; }
