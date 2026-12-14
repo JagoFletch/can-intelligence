@@ -1434,7 +1434,7 @@ function manualSignalRawValue(definition,message) {
   let raw=0n;
   for(let bit=0;bit<definition.bit_length;bit++){
     const absolute=definition.start_bit+bit;
-    const byte=message.visibleBytes.find(item=>Math.floor(absolute/8)===item.index);
+    const byte=(message.bytes||message.visibleBytes||[]).find(item=>Math.floor(absolute/8)===item.index);
     const sample=byte?.bits?.find(item=>Number(item.start_bit)===absolute);
     if(!sample)return null;
     if(Number(sample.last_value))raw|=(1n<<BigInt(bit));
