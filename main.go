@@ -710,8 +710,23 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 .message-inspector-popover .inspector-close { min-height:38px; flex:0 0 auto; }
 .message-inspector-popover .bit-grid { grid-template-columns:repeat(8,minmax(0,1fr)); gap:4px; }
 .message-inspector-popover .bit-cell {
-  min-height:56px; padding:5px 3px; display:flex; flex-direction:column;
+  position:relative; min-height:56px; padding:5px 3px; display:flex; flex-direction:column;
   align-items:center; justify-content:center; gap:2px; text-align:center;
+}
+.message-inspector-popover .bit-actions { position:absolute; top:2px; right:2px; z-index:2; }
+.message-inspector-popover .bit-actions summary {
+  width:16px; height:16px; display:grid; place-items:center; border:1px solid var(--line);
+  border-radius:5px; background:var(--surface-raised); color:var(--muted); font-size:12px; line-height:1;
+  list-style:none; cursor:pointer;
+}
+.message-inspector-popover .bit-actions summary::-webkit-details-marker { display:none; }
+.message-inspector-popover .bit-actions-content {
+  position:absolute; top:18px; right:0; width:158px; padding:6px; display:grid; gap:5px;
+  border:1px solid var(--line); border-radius:7px; background:var(--surface-raised);
+  box-shadow:0 8px 24px rgba(0,0,0,.5);
+}
+.message-inspector-popover .bit-actions-content .signal-activity-filter-button {
+  width:100%; min-height:32px; margin:0; padding:4px; font-size:10px;
 }
 .message-inspector-popover .bit-cell strong { font-size:9px; line-height:1.1; }
 .message-inspector-popover .bit-cell .bit-value { font:700 17px/1.1 ui-monospace,SFMono-Regular,Consolas,monospace; color:var(--blue); }
@@ -1581,11 +1596,15 @@ function renderManualActivity() {
         bitStats.textContent='0: '+bit.zero_count+' · 1: '+bit.one_count+' · changes: '+bit.transitions;
         cell.append(bitLabel,bitValue,bitStats);
         if(bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed)){
-          addFieldDiscoveryEditor(cell,selected,bit.start_bit,1);
+          const actions=document.createElement('details');actions.className='bit-actions';
+          const actionToggle=document.createElement('summary');actionToggle.textContent='⋯';
+          actionToggle.title='Bit actions';actions.appendChild(actionToggle);
+          const actionContent=document.createElement('div');actionContent.className='bit-actions-content';
+          addFieldDiscoveryEditor(actionContent,selected,bit.start_bit,1);
           const markBit=document.createElement('button');markBit.type='button';markBit.className='signal-activity-filter-button';
           markBit.textContent='Mark background';markBit.disabled=!canAnnotate||activeNoise.has(bitKey);
           markBit.addEventListener('click',()=>markManualNoise(selected,bit.start_bit,1,markBit));
-          cell.appendChild(markBit);
+          actionContent.appendChild(markBit);actions.appendChild(actionContent);cell.appendChild(actions);
         }else{
           const quiet=document.createElement('div');quiet.className='bit-stats';quiet.textContent='No observed transitions';cell.appendChild(quiet);
         }
