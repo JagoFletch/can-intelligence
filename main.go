@@ -1365,30 +1365,98 @@ function addFieldDiscoveryEditor(container,message,startBit,bitLength) {
   const canAnnotate=!!manualActivityPayload&&
     (manualActivityPayload.session.status==='completed'||manualActivityPayload.session.status==='interrupted');
   const existing=manualFieldDiscoveries.find(item=>manualFieldIdentity(item,item.start_bit,item.bit_length)===
-    manualFieldIdentity(message,startBit,bitLength));
+    manualFieldIdentity(message,startBit,item.bit_length));
   const wrap=document.createElement('div');wrap.style.cssText='margin-top:7px';
   const open=document.createElement('button');open.type='button';open.className='signal-activity-filter-button';
-  open.textContent=existing?'Edit field discovery':'Name this '+(bitLength===8?'byte':'bit');
+  open.textContent=existing?'Edit signal definition':'Define this '+(bitLength===8?'byte':'bit');
   open.setAttribute('aria-expanded','false');
-  const editor=document.createElement('div');editor.hidden=true;editor.style.cssText='padding:8px 0';
-  const name=document.createElement('input');name.type='text';name.maxLength=120;name.placeholder='Field name';name.value=existing?.name||'';
-  name.style.cssText='display:block;width:100%;margin:5px 0;padding:8px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:inherit';
-  const category=document.createElement('input');category.type='text';category.maxLength=80;category.placeholder='Category';category.value=existing?.category||'';category.style.cssText=name.style.cssText;
-  const description=document.createElement('textarea');description.rows=2;description.maxLength=500;description.placeholder='Optional notes';description.value=existing?.description||'';description.style.cssText=name.style.cssText+';resize:vertical';
-  const save=document.createElement('button');save.type='button';save.className='signal-activity-filter-button';save.textContent='Save field discovery';save.disabled=!canAnnotate;open.disabled=!canAnnotate;
+  const editor=document.createElement('div');editor.hidden=true;
+  editor.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:10px 0';
+  const field=(labelText,element,wide=false)=>{
+    const label=document.createElement('label');label.textContent=labelText;
+    label.style.cssText='display:flex;flex-direction:column;gap:3px;min-width:0;font-size:11px;color:var(--muted)'+(wide?';grid-column:1/-1':'');
+    element.style.cssText='width:100%;min-width:0;padding:7px;border:1px solid var(--line);border-radius:7px;background:var(--panel2);color:var(--text);font:inherit';
+    label.appendChild(element);editor.appendChild(label);return element;
+  };
+  const name=field('Signal name',Object.assign(document.createElement('input'),{type:'text',maxLength:120,placeholder:'e.g. Brake pedal'}),true);
+  name.value=existing?.name||'';
+  const category=field('Category',Object.assign(document.createElement('input'),{type:'text',maxLength:80,placeholder:'Body, engine, lighting…'}));
+  category.value=existing?.category||'';
+  const length=field('Signal length (bits)',document.createElement('select'));
+  for(let n=1;n<=64;n++){const option=document.createElement('option');option.value=String(n);option.textContent=String(n);length.appendChild(option);}
+  length.value=String(existing?.bit_length||bitLength);
+  const type=field('Signal type',document.createElement('select'));
+  for(const [value,label] of [['boolean','Boolean'],['unsigned','Unsigned integer'],['signed','Signed integer'],['enum','Enumerated values']]){
+    const option=document.createElement('option');option.value=value;option.textContent=label;type.appendChild(option);
+  }
+  type.value=existing?.signal_type|| (bitLength===1?'boolean':'unsigned');
+  const scale=field('Scale',Object.assign(document.createElement('input'),{type:'number',step:'any',value:String(existing?.scale??1)}));
+  const offset=field('Offset',Object.assign(document.createElement('input'),{type:'number',step:'any',value:String(existing?.offset??0)}));
+  const unit=field('Unit',Object.assign(document.createElement('input'),{type:'text',maxLength:32,placeholder:'e.g. % or km/h'}));
+  unit.value=existing?.unit||'';
+  const minimum=field('Minimum',Object.assign(document.createElement('input'),{type:'number',step:'any',placeholder:'Optional'}));
+  minimum.value=existing?.minimum??'';
+  const maximum=field('Maximum',Object.assign(document.createElement('input'),{type:'number',step:'any',placeholder:'Optional'}));
+  maximum.value=existing?.maximum??'';
+  const confidence=field('Confidence (0–1)',Object.assign(document.createElement('input'),{type:'number',min:'0',max:'1',step:'0.05',value:String(existing?.confidence??0)}));
+  const status=field('Definition status',document.createElement('select'));
+  for(const value of ['provisional','confirmed']){const option=document.createElement('option');option.value=value;option.textContent=value==='confirmed'?'Confirmed':'Provisional';status.appendChild(option);}
+  status.value=existing?.status||'provisional';
+  const valueMap=field('Value labels (one per line: raw value = meaning)',Object.assign(document.createElement('textarea'),{rows:3,placeholder:'0 = Released\n1 = Pressed'}),true);
+  valueMap.value=Object.entries(existing?.value_map||{}).map(([value,label])=>value+' = '+label).join('\n')||
+    (type.value==='boolean'?'0 = Inactive\n1 = Active':'');
+  const description=field('Notes',Object.assign(document.createElement('textarea'),{rows:2,maxLength:500,placeholder:'Optional notes'}),true);
+  description.value=existing?.description||'';
+  const save=document.createElement('button');save.type='button';save.className='signal-activity-filter-button';
+  save.textContent=existing?'Save signal changes':'Register signal';save.disabled=!canAnnotate;save.style.gridColumn='1/-1';
   save.addEventListener('click',async()=>{
+    const labels={};
+    for(const line of valueMap.value.split('\n')){
+      if(!line.trim())continue;
+      const parts=line.split('=');
+      if(parts.length<2||!parts[0].trim()||!parts.slice(1).join('=').trim()){
+        setText('manual-session-status','Value labels must use the format 0 = Released.');return;
+      }
+      labels[parts[0].trim()]=parts.slice(1).join('=').trim();
+    }
     save.disabled=true;
     try{
       await manualJSON('/api/discoveries/manual-fields',{method:'POST',headers:{'Content-Type':'application/json'},
         body:JSON.stringify({session_id:manualSelectedSessionID,network_id:message.network_id,can_id:message.can_id,
-          extended:message.extended,start_bit:startBit,bit_length:bitLength,byte_order:'little_endian',
-          name:name.value,category:category.value,description:description.value})});
+          extended:message.extended,start_bit:startBit,bit_length:Number(length.value),byte_order:'little_endian',
+          name:name.value,category:category.value,description:description.value,signal_type:type.value,
+          signed:type.value==='signed',value_map:labels,scale:Number(scale.value),offset:Number(offset.value),
+          unit:unit.value,minimum:minimum.value===''?null:Number(minimum.value),
+          maximum:maximum.value===''?null:Number(maximum.value),confidence:Number(confidence.value),status:status.value})});
       await refreshManualDiscoveries();renderManualActivity();
-      setText('manual-session-status','Registered '+(bitLength===8?'byte '+Math.floor(startBit/8):'bit '+startBit)+' as '+name.value.trim()+'.');
-    }catch(error){setText('manual-session-status','Could not register field: '+error.message);save.disabled=false;}
+      setText('manual-session-status','Saved signal definition: '+name.value.trim()+'. It will be available in future sessions.');
+    }catch(error){setText('manual-session-status','Could not save signal: '+error.message);save.disabled=false;}
   });
   open.addEventListener('click',()=>{editor.hidden=!editor.hidden;open.setAttribute('aria-expanded',editor.hidden?'false':'true');});
-  editor.append(name,category,description,save);wrap.append(open,editor);container.appendChild(wrap);
+  editor.appendChild(save);wrap.append(open,editor);container.appendChild(wrap);
+}
+function manualSignalRawValue(definition,message) {
+  let raw=0n;
+  for(let bit=0;bit<definition.bit_length;bit++){
+    const absolute=definition.start_bit+bit;
+    const byte=message.visibleBytes.find(item=>Math.floor(absolute/8)===item.index);
+    const sample=byte?.bits?.find(item=>Number(item.start_bit)===absolute);
+    if(!sample)return null;
+    if(Number(sample.last_value))raw|=(1n<<BigInt(bit));
+  }
+  return raw;
+}
+function manualSignalDisplay(definition,message) {
+  const raw=manualSignalRawValue(definition,message);if(raw===null)return 'Waiting for complete signal sample';
+  let numeric=Number(raw);
+  if(definition.signed&&definition.bit_length<64){
+    const sign=1n<<BigInt(definition.bit_length-1);
+    if((raw&sign)!==0n)numeric=Number(raw-(1n<<BigInt(definition.bit_length)));
+  }else if(definition.signed&&definition.bit_length===64){numeric=Number(BigInt.asIntN(64,raw));}
+  const label=definition.value_map?.[String(numeric)];
+  if(label!==undefined)return String(numeric)+' · '+label;
+  const physical=numeric*Number(definition.scale??1)+Number(definition.offset??0);
+  return String(physical)+(definition.unit?' '+definition.unit:'');
 }
 
 function manualNoiseIdentity(item) {
