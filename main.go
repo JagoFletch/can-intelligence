@@ -1000,7 +1000,7 @@ let manualSelectedMessageKey = '';
 let manualMessageFilter = '';
 let manualDiscoveryFilter = '';
 let manualMessageLastSeen = new Map();
-let manualBitLastValues = new Map();
+let manualBitLastStates = new Map();
 let manualAnalysisMode = "control";
 let manualCurrentSessionMode = "control";
 let manualGridCursor = 0;
@@ -1567,10 +1567,12 @@ function renderManualActivity() {
       const bitGrid=document.createElement('div');bitGrid.className='bit-grid';
       for(const bit of visibleBits){
         const bitKey=[selected.network_id,selected.can_id,selected.extended?1:0,bit.start_bit,1,'little_endian'].join(':');
-        const previousBitValue=manualBitLastValues.get(bitKey);
+        const previousBitState=manualBitLastStates.get(bitKey);
         const currentBitValue=Number(bit.last_value);
-        const bitChanged=previousBitValue!==undefined&&previousBitValue!==currentBitValue;
-        manualBitLastValues.set(bitKey,currentBitValue);
+        const currentBitTransitions=Number(bit.transitions)||0;
+        const bitChanged=previousBitState!==undefined&&
+          (previousBitState.value!==currentBitValue||previousBitState.transitions!==currentBitTransitions);
+        manualBitLastStates.set(bitKey,{value:currentBitValue,transitions:currentBitTransitions});
         const cell=document.createElement('div');cell.className='bit-cell '+(bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed)?'is-active':'is-quiet');
         if(bitChanged)cell.classList.add('is-bit-flashing');
         const bitLabel=document.createElement('strong');bitLabel.textContent='Bit '+bit.start_bit;
