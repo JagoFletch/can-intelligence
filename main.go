@@ -1374,6 +1374,7 @@ function addFieldDiscoveryEditor(container,message,startBit,bitLength) {
   const wrap=document.createElement('div');wrap.style.cssText='margin-top:7px';
   const open=document.createElement('button');open.type='button';open.className='signal-activity-filter-button';
   open.textContent=existing?'Edit signal definition':'Define this '+(bitLength===8?'byte':'bit');
+  open.disabled=!canAnnotate;
   open.setAttribute('aria-expanded','false');
   const editor=document.createElement('div');editor.hidden=true;
   editor.style.cssText='display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:7px;padding:10px 0';
