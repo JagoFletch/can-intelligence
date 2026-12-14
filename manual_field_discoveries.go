@@ -124,6 +124,7 @@ func (a *App) handleManualFieldDiscoveries(w http.ResponseWriter, r *http.Reques
 			(request.Minimum!=nil&&request.Maximum!=nil&&*request.Minimum>*request.Maximum) {
 			writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Provide a valid signal name, type, bit range and category"});return
 		}
+		if request.ValueMap==nil { request.ValueMap=map[string]string{} }
 		if len(request.ValueMap)>128 || (request.SignalType=="enum"&&len(request.ValueMap)==0) {
 			writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Enumerated signals require value labels (maximum 128)"});return
 		}
