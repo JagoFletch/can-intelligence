@@ -707,6 +707,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
   border-color:#3b5365; box-shadow:0 20px 70px rgba(0,0,0,.55);
 }
 .message-inspector-popover .message-inspector-body { max-height:calc(88vh - 70px); overflow-y:auto; }
+.message-inspector-popover .inspector-close { min-height:38px; flex:0 0 auto; }
 .message-inspector-popover .bit-grid { grid-template-columns:repeat(8,minmax(0,1fr)); gap:4px; }
 .message-inspector-popover .bit-cell {
   min-height:56px; padding:5px 3px; display:flex; flex-direction:column;
@@ -1455,7 +1456,7 @@ function renderManualActivity() {
   });
   if(manualSelectedMessageKey&&!filtered.some(message=>keyFor(message)===manualSelectedMessageKey))manualSelectedMessageKey='';
   const workspace=document.createElement('div');workspace.className='activity-workspace';
-  workspace.dataset.mobileState=manualSelectedMessageKey?'detail':'list';
+  workspace.dataset.mobileState='list';
   const browser=document.createElement('section');browser.className='message-browser';
   browser.setAttribute('aria-label','CAN message browser');
   const browserHead=document.createElement('div');browserHead.className='message-browser-head';
@@ -1512,7 +1513,7 @@ function renderManualActivity() {
     const meta=document.createElement('div');meta.className='metric-note';
     meta.textContent=(selected.extended?'Extended':'Standard')+' frame · network '+selected.network_id+' · '+selected.frames.toLocaleString()+' frames';
     title.append(canID,meta);
-    const back=document.createElement('button');back.type='button';back.className='signal-activity-filter-button inspector-back';back.textContent='× Close';
+    const back=document.createElement('button');back.type='button';back.className='signal-activity-filter-button inspector-close';back.textContent='× Close';
     back.setAttribute('aria-label','Close CAN message details');
     back.addEventListener('click',()=>{manualSelectedMessageKey='';renderManualActivity();});
     head.append(title,back);inspector.appendChild(head);
