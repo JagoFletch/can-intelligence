@@ -1138,13 +1138,9 @@ function startManualGrid(session) {
 }
 async function saveGridDiscovery(item,startBit,bitLength,button) {
   if(!["completed","interrupted"].includes(manualSelectedSessionStatus))return;
-  const name=window.prompt("Name this "+(bitLength===8?"byte":"bit"));if(!name||!name.trim())return;
-  const category=window.prompt("Category for this discovery","Vehicle control");if(!category||!category.trim())return;
-  button.disabled=true;
-  try {
-    await manualJSON("/api/discoveries/manual-fields",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,network_id:item.network_id,can_id:item.can_id,extended:item.extended,start_bit:startBit,bit_length:bitLength,byte_order:"little_endian",name:name.trim(),category:category.trim(),description:""})});
-    await refreshManualDiscoveries();button.textContent="Saved";
-  } catch(error) { button.disabled=false;setText("manual-grid-status","Could not save field discovery: "+error.message); }
+  const container=button.parentElement||button;
+  addFieldDiscoveryEditor(container,item,startBit,bitLength);
+  button.remove();
 }
 async function saveGridMessageDiscovery(item,button) {
   const name=window.prompt("Name this CAN message");if(!name||!name.trim())return;
@@ -1362,8 +1358,7 @@ function manualFieldIdentity(message,startBit,bitLength) {
     Number(startBit),Number(bitLength),'little_endian'].join(':');
 }
 function addFieldDiscoveryEditor(container,message,startBit,bitLength) {
-  const canAnnotate=!!manualActivityPayload&&
-    (manualActivityPayload.session.status==='completed'||manualActivityPayload.session.status==='interrupted');
+  const canAnnotate=['completed','interrupted'].includes(manualSelectedSessionStatus);
   const existing=manualFieldDiscoveries.find(item=>manualFieldIdentity(item,item.start_bit,item.bit_length)===
     manualFieldIdentity(message,startBit,item.bit_length));
   const wrap=document.createElement('div');wrap.style.cssText='margin-top:7px';
@@ -1629,6 +1624,20 @@ function renderManualActivity() {
     back.addEventListener('click',()=>{manualSelectedMessageKey='';renderManualActivity();});
     head.append(title,back);inspector.appendChild(head);
     const body=document.createElement('div');body.className='message-inspector-body';
+    const signalDefinitions=manualFieldDiscoveries.filter(definition=>
+      Number(definition.network_id)===Number(selected.network_id)&&Number(definition.can_id)===Number(selected.can_id)&&
+      !!definition.extended===!!selected.extended);
+    if(signalDefinitions.length){
+      const known=document.createElement('section');known.className='byte-card';
+      const knownTitle=document.createElement('strong');knownTitle.textContent='Registered signal definitions';known.appendChild(knownTitle);
+      for(const definition of signalDefinitions){
+        const row=document.createElement('div');row.className='status-row';
+        const label=document.createElement('span');label.textContent=definition.name+' · bits '+definition.start_bit+'–'+(definition.start_bit+definition.bit_length-1);
+        const value=document.createElement('strong');value.textContent=manualSignalDisplay(definition,selected);
+        row.append(label,value);known.appendChild(row);
+      }
+      body.appendChild(known);
+    }
     const existing=manualDiscoveries.find(item=>manualMessageIdentity(item)===manualMessageIdentity(selected));
     const editor=document.createElement('div');editor.className='message-editor';
     const editorHeading=document.createElement('strong');editorHeading.textContent='Message discovery';
