@@ -1144,26 +1144,17 @@ async function pollManualGrid(allowDuringFilter=false) {
     manualGridCursor=Math.max(manualGridCursor,Number(data.next_frame_id)||0);
     const live=new Set();
     const previousMessages=manualGridMessages;
-    let refreshSelectedGridDetail=false;
     manualGridMessages=new Map();
     for(const item of data.messages||[]) {
       const key=Number(item.can_id)+":"+(item.extended?1:0);
       const previous=previousMessages.get(key);
-      if(!previous||Number(item.last_frame_id)>Number(previous.last_frame_id)){
-        live.add(key);
-        if(previous&&manualGridSelectedMessageKey===key)refreshSelectedGridDetail=true;
-      }
-      if(Number(item.reactivated_fields||0)>Number(previous?.reactivated_fields||0)) {
-        live.add(key);
-        if(manualGridSelectedMessageKey===key)refreshSelectedGridDetail=true;
-      }
+      if(!previous||Number(item.last_frame_id)>Number(previous.last_frame_id))live.add(key);
+      if(Number(item.reactivated_fields||0)>Number(previous?.reactivated_fields||0))live.add(key);
       manualGridMessages.set(key,item);
     }
     renderManualGrid(live);
-    if(refreshSelectedGridDetail) {
-      const selected=manualGridMessages.get(manualGridSelectedMessageKey);
-      if(selected&&!$("manual-grid-detail").hidden)showManualGridMessage(selected);
-    }
+    // Keep an open message inspector mounted during live polling. Its byte/bit
+    // snapshot refreshes when opened again or after an explicit filter action.
     const age=Number(data.latest_frame_age_ms);setText("manual-grid-status",manualGridMessages.size+" CAN IDs · "+Number(data.processed_frames||0)+" new frames · "+Math.round(roundTripMS)+" ms round trip · "+Number(data.api_processing_ms||0)+" ms API · latest frame age "+(age>=0?age+" ms":"not available"));
   } catch(error) { setText("manual-grid-status","Live grid update failed: "+error.message); }
   finally { manualGridBusy=false; }
@@ -1834,7 +1825,11 @@ async function loadManualActivity(force=false) {
     manualDiscoveries=messages.discoveries||[];
     manualFieldDiscoveries=fields.discoveries||[];
     manualSelectedSessionStatus=activity.session.status;
-    renderManualDiscoveries();renderManualActivity();renderManualNoiseList();updateManualSessionControls();
+    renderManualDiscoveries();
+    // Do not replace the active DOM inspector on every live poll. Keeping it
+    // mounted prevents the selected frame popover from flashing/resetting.
+    if(!manualSelectedMessageKey)renderManualActivity();
+    renderManualNoiseList();updateManualSessionControls();
     setText('manual-session-status','Showing session #'+sessionID+' · '+activity.session.status);
     return true;
   } catch(error) {
