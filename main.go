@@ -1378,7 +1378,7 @@ function addFieldDiscoveryEditor(container,message,startBit,bitLength) {
   const category=field('Category',Object.assign(document.createElement('input'),{type:'text',maxLength:80,placeholder:'Body, engine, lighting…'}));
   category.value=existing?.category||'';
   const length=field('Signal length (bits)',document.createElement('select'));
-  for(let n=1;n<=64;n++){const option=document.createElement('option');option.value=String(n);option.textContent=String(n);length.appendChild(option);}
+  for(let n=1;n<=64-startBit;n++){const option=document.createElement('option');option.value=String(n);option.textContent=String(n);length.appendChild(option);}
   length.value=String(existing?.bit_length||bitLength);
   const type=field('Signal type',document.createElement('select'));
   for(const [value,label] of [['boolean','Boolean'],['unsigned','Unsigned integer'],['signed','Signed integer'],['enum','Enumerated values']]){
@@ -1701,11 +1701,11 @@ function renderManualActivity() {
         bitStats.textContent='0: '+bit.zero_count+' · 1: '+bit.one_count+' · changes: '+bit.transitions;
         cell.append(bitLabel,bitValue,bitStats);
         if(bit.transitions>0||(payload.baseline_applied&&bit.baseline_changed)){
+          addFieldDiscoveryEditor(cell,selected,bit.start_bit,1);
           const actions=document.createElement('details');actions.className='bit-actions';
           const actionToggle=document.createElement('summary');actionToggle.textContent='⋯';
           actionToggle.title='Bit actions';actions.appendChild(actionToggle);
           const actionContent=document.createElement('div');actionContent.className='bit-actions-content';
-          addFieldDiscoveryEditor(actionContent,selected,bit.start_bit,1);
           const markBit=document.createElement('button');markBit.type='button';markBit.className='signal-activity-filter-button';
           markBit.textContent='Mark background';markBit.disabled=!canAnnotate||activeNoise.has(bitKey);
           markBit.addEventListener('click',()=>markManualNoise(selected,bit.start_bit,1,markBit));
