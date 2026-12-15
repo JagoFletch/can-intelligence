@@ -31,6 +31,7 @@ type bitrateDiscoveryResult struct {
 	Probes             []bitrateProbeResult `json:"probes"`
 	InterfaceLeftDown  bool                `json:"interface_left_down"`
 	Transmission       string              `json:"transmission"`
+	CandidateSaved     bool                `json:"candidate_saved"`
 }
 
 func (a *App) handleMSCANBitrateDiscovery(w http.ResponseWriter, r *http.Request) {
