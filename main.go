@@ -346,14 +346,14 @@ func (a *App) runOdometerAcquisition(parent context.Context) {
 	source,err:=selectedCaptureSource()
 	if err==nil&&(source.networkType!="physical"||source.interfaceName!="can0"){err=errOdometerModeChanged}
 	captureWasRunning:=false
-	if err==nil{captureWasRunning=a.capture.getStatus().Running;if captureWasRunning{err=a.capture.stopAndWait()}}
+	if err==nil{captureWasRunning=a.capture.getStatusForInterface("can0").Running;if captureWasRunning{err=a.capture.stopAndWaitInterface("can0")}}
 	if err==nil&&ctx.Err()==nil{err=ensureAutomaticCaptureSource(source)}
 	if err==nil&&ctx.Err()==nil{err=a.acquireOdometer(ctx)}
 	if ctx.Err()!=nil&&err==nil{err=ctx.Err()}
 	if captureWasRunning{
 		current,sourceErr:=selectedCaptureSource()
 		if sourceErr==nil&&current.networkType=="physical"&&current.interfaceName=="can0"{
-			if setupErr:=ensureAutomaticCaptureSource(current);setupErr!=nil{if err==nil{err=fmt.Errorf("odometer read completed but HS-CAN could not be restored: %w",setupErr)}}else if startErr:=a.capture.start();startErr!=nil{if err==nil{err=fmt.Errorf("odometer read completed but passive capture could not restart: %w",startErr)}}
+			if setupErr:=ensureAutomaticCaptureSource(current);setupErr!=nil{if err==nil{err=fmt.Errorf("odometer read completed but HS-CAN could not be restored: %w",setupErr)}}else if startErr:=a.capture.startSource(current);startErr!=nil{if err==nil{err=fmt.Errorf("odometer read completed but passive capture could not restart: %w",startErr)}}
 		}
 	}
 	a.odometer.finish(err)
