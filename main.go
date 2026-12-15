@@ -816,6 +816,8 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 .grid-squircle { min-width:0; aspect-ratio:1.12; display:flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:12px; background:var(--surface-raised); color:var(--text); font-size:12px; font-weight:750; font-variant-numeric:tabular-nums; overflow:hidden; }
 .activity-grid.compact .grid-squircle { aspect-ratio:1; border-radius:8px; }
 .grid-squircle.is-live { background:#f28c28; border-color:#ffad55; color:#151515; box-shadow:0 0 0 2px rgba(242,140,40,.2); }
+.grid-squircle.mscan-grid-item.is-live { background:#35d6c2; border-color:#8affef; color:#062c2a; box-shadow:0 0 0 2px rgba(53,214,194,.28); animation:mscan-aqua-flash .8s ease-out; }
+@keyframes mscan-aqua-flash { 0% { background:#a0fff3; border-color:#d1fff9; box-shadow:0 0 0 3px rgba(53,214,194,.6),0 0 18px rgba(53,214,194,.75); } 100% { background:#35d6c2; border-color:#8affef; box-shadow:0 0 0 2px rgba(53,214,194,.28); } }
 .grid-squircle.has-reactivated { background:#f5d76e; border-color:#b88a16; color:#29220d; box-shadow:0 0 0 2px rgba(245,215,110,.28); }
 .field-hidden,.field-reactivated { display:inline-block; margin:6px 8px 4px 0; padding:3px 7px; border-radius:6px; font-size:12px; }
 .field-hidden { background:var(--surface-raised); color:var(--muted); border:1px solid var(--line); }
@@ -1131,7 +1133,7 @@ function renderManualGrid(liveKeys=new Set()) {
   root.classList.toggle("compact",manualGridCompact);
   const items=Array.from(manualGridMessages.values()).sort((a,b)=>String(a.first_seen).localeCompare(String(b.first_seen))||Number(a.can_id)-Number(b.can_id)||Number(a.extended)-Number(b.extended));
   for(const item of items) {
-    const button=document.createElement("button");button.type="button";button.className="grid-squircle";
+    const button=document.createElement("button");button.type="button";button.className="grid-squircle";if(manualSelectedNetwork==="can1")button.classList.add("mscan-grid-item");
     button.textContent=manualGridCompact?"":item.can_id_hex;
     button.title=item.can_id_hex+" · "+item.frames+" frames · last seen "+item.last_seen;
     button.setAttribute("aria-label",item.can_id_hex+" CAN message");
