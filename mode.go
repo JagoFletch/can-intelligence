@@ -16,6 +16,8 @@ type captureSource struct {
 	networkName   string
 	bitrate       int
 	description   string
+	adapterSerial string
+	usbDevicePath string
 }
 
 func resolveCaptureSource(mode string) (captureSource, error) {
@@ -44,6 +46,30 @@ func resolveCaptureSource(mode string) (captureSource, error) {
 
 	default:
 		return captureSource{}, fmt.Errorf("invalid mileage mode %q; expected HOME or VAN", mode)
+	}
+
+}
+
+// physicalCaptureSources returns the independently identified vehicle buses.
+// MS-CAN bitrate deliberately remains unset until it is measured on this van.
+func physicalCaptureSources() []captureSource {
+	hs, _ := resolveCaptureSource("VAN")
+	hs.adapterSerial = hsCANAdapterSerial
+	hs.usbDevicePath = "1-1.3"
+
+	return []captureSource{
+		hs,
+		{
+			mode:          "listen-only",
+			interfaceName: "can1",
+			networkType:   "physical",
+			networkKey:    "physical:ms-can:can1",
+			networkName:   "Ford Transit MS-CAN",
+			bitrate:       0,
+			description:   "Ford Transit MS-CAN via second labelled CANable adapter",
+			adapterSerial: msCANAdapterSerial,
+			usbDevicePath: "1-1.5",
+		},
 	}
 }
 
