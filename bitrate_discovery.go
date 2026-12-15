@@ -49,9 +49,11 @@ func (a *App) handleMSCANBitrateDiscovery(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "MS-CAN bitrate discovery is only available in verified VAN mode"})
 		return
 	}
-	if err := verifyCANAdapterIdentity(msCANProbeInterface); err != nil {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("MS-CAN adapter identity check failed: %v", err)})
-		return
+	for _, name := range []string{"can0", msCANProbeInterface} {
+		if err := verifyCANAdapterIdentity(name); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("%s adapter identity check failed: %v", name, err)})
+			return
+		}
 	}
 	if !canInterfacePresentFor(msCANProbeInterface) {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "The verified MS-CAN adapter has no can1 interface"})
