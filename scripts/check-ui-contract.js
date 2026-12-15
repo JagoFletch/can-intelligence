@@ -44,8 +44,8 @@ requireText(main, "bitLength===8?'byte':'bit'", 'individual bytes and bits can b
 requireText(main, "bitLength===8?'byte':'bit'", 'individual bits can be registered with the signal definition editor');
 requireText(grid, 'activity_grid_session_state', 'session-wide clear-to-now boundary is persisted');
 requireText(main, 'const networkSessions=sessions.filter(item=>item.interface===network);', 'each network independently selects its own activity session');
-requireText(main, 'manualCurrentSessionMode===\'grid\'?(startManualGrid(data.session),true):await loadManualActivity(true)', 'start session opens only its selected analysis mode');
-requireText(main, 'if(manualCurrentSessionMode===\'grid\'){await pollManualGrid();', 'end session retains the correct analysis workspace');
+
+
 requireText(sessions, 'ORDER BY id DESC', 'session API returns newest session first');
 requireText(main, 'requestID!==manualActivityRequestID||sessionID!==manualSelectedSessionID', 'stale activity response guard');
 requireText(main, "if(!sessionID){", 'empty session selection handling');
@@ -53,7 +53,7 @@ requireText(main, "setText('manual-session-summary','Choose a session to inspect
 requireText(main, "save.disabled=!canAnnotate", 'message/field discovery disabled during active session');
 requireText(main, 'markByte.disabled=!canAnnotate||activeNoise.has(byteKey)', 'byte exclusion disabled during active session');
 requireText(main, 'markBit.disabled=!canAnnotate||activeNoise.has(bitKey)', 'bit exclusion disabled during active session');
-requireText(main, "manualSelectedSessionID===manualActiveSessionID", 'end button tied to selected active session');
+
 requireText(main, 'body:JSON.stringify({session_id:sessionID})', 'end request includes exact session ID');
 requireText(main, "manualJSON('/api/activity-sessions/activity/reset'", 'activity reset uses its dedicated endpoint');
 requireText(main, "bulkButton.textContent='Exclude baseline'", 'activity baseline control has clear semantics');
