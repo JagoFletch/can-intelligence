@@ -74,6 +74,8 @@ requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
 requireText(main, "className='message-inspector-popover'", 'selected message opens in a popover');
 requireText(main, 'is-bit-flashing', 'live bit transitions have a blue flash state');
+requireText(main, 'mscan-grid-item', 'MS-CAN activity tiles have a distinct network class');
+requireText(main, '@keyframes mscan-aqua-flash', 'MS-CAN live activity flashes teal/aquamarine');
 requireText(main, 'grid-squircle bit-grid-cell', 'frame inspector renders compact square bit cells');
 requireText(main, 'is-bit-active', 'active bits use a persistent blue highlight');
 requireText(main, 'refreshManualGridBitCells();', 'live polling refreshes bit cells without rebuilding the open inspector');
