@@ -84,7 +84,7 @@ func (m *CaptureManager) getStatus() CaptureStatus {
 
 func parseCandumpLine(line string, expectedInterface string) (parsedCANFrame, error) {
 	fields := strings.Fields(line)
-	if expectedInterface != "vcan0" && expectedInterface != "can0" {
+	if expectedInterface != "vcan0" && expectedInterface != "can0" && expectedInterface != "can1" {
 		return parsedCANFrame{}, fmt.Errorf("unsupported expected interface %q", expectedInterface)
 	}
 	if len(fields) != 3 {
@@ -209,7 +209,7 @@ func parseCandumpTimestamp(value string) (int64, error) {
 }
 
 func interfaceIsUp(name string) bool {
-	if name != "vcan0" && name != "can0" {
+	if name != "vcan0" && name != "can0" && name != "can1" {
 		return false
 	}
 
