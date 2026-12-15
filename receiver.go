@@ -62,6 +62,9 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 				}
 				if adapterValidationErr != nil {
 					log.Printf("Physical CAN capture is disabled until both adapters are verified: %v", adapterValidationErr)
+					// Do not leave the HOME-mode receiver running after switching
+					// to VAN mode when the physical adapter pair is incomplete.
+					_ = a.capture.stopAndWaitInterface("vcan0")
 					for _, name := range []string{"can0", "can1"} {
 						_ = a.capture.stopAndWaitInterface(name)
 						if canInterfacePresentFor(name) {
