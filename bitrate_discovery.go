@@ -73,6 +73,13 @@ func (a *App) handleMSCANBitrateDiscovery(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "can1 is unexpectedly UP. Discovery will not interrupt an interface that another process may be using"})
 		return
 	}
+	// A new discovery attempt invalidates any older unconfirmed candidate.
+	// This prevents a failed or ambiguous test from leaving a stale rate
+	// available for confirmation.
+	if err := clearMSCANCandidate(a.db); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
+		return
+	}
 
 	ctx, cancel := context.WithTimeout(r.Context(), 15*time.Second)
 	defer cancel()
