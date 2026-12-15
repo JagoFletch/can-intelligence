@@ -28,11 +28,11 @@ func (a *App) handleActivityGrid(w http.ResponseWriter,r *http.Request) {
  if r.Method!=http.MethodGet { w.Header().Set("Allow","GET");writeJSON(w,405,map[string]string{"error":"GET required"});return }
  sid,e:=strconv.ParseInt(r.URL.Query().Get("session_id"),10,64);if e!=nil||sid<=0 { writeJSON(w,400,map[string]string{"error":"Valid session_id required"});return }
  cursor,e:=strconv.ParseInt(r.URL.Query().Get("after_frame_id"),10,64);if e!=nil||cursor<0 { writeJSON(w,400,map[string]string{"error":"Valid after_frame_id required"});return }
- var network,start,end int64;var mode,status string
- e=a.db.QueryRow("SELECT network_id,start_frame_id,COALESCE(end_frame_id,0),analysis_mode,status FROM activity_sessions WHERE id=?",sid).Scan(&network,&start,&end,&mode,&status)
+ var network,start,end int64;var mode,status,interfaceName string
+ e=a.db.QueryRow("SELECT network_id,start_frame_id,COALESCE(end_frame_id,0),analysis_mode,status,interface FROM activity_sessions WHERE id=?",sid).Scan(&network,&start,&end,&mode,&status,&interfaceName)
  if e==sql.ErrNoRows { writeJSON(w,404,map[string]string{"error":"Session not found"});return };if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };if mode!=activityModeGrid { writeJSON(w,409,map[string]string{"error":"Session is not in Live CAN grid mode"});return }
  var persistedCursor int64;if err:=a.db.QueryRow("SELECT last_processed_frame_id FROM activity_grid_session_state WHERE session_id=?",sid).Scan(&persistedCursor);err!=nil&&err!=sql.ErrNoRows { writeJSON(w,500,map[string]string{"error":err.Error()});return };if persistedCursor>cursor { cursor=persistedCursor }
- if cursor<start-1 { cursor=start-1 };if status=="active" { if a.capture!=nil { _=a.capture.waitForSavedFrames(150*time.Millisecond) };if e=a.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM can_frames").Scan(&end);e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return } }
+ if cursor<start-1 { cursor=start-1 };if status=="active" { if a.capture!=nil { _=a.capture.waitForSavedFramesOnInterface(interfaceName,150*time.Millisecond) };if e=a.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM can_frames").Scan(&end);e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return } }
  if e=convertLegacyGridIDFiltersToFields(a.db,network,sid,start,end);e!=nil { writeJSON(w,500,map[string]string{"error":"Cannot convert legacy whole-ID filters to field monitoring: "+e.Error()});return }
  type gridFieldMonitor struct { canID int64; extended int; startBit,bitLength,lastValue int; lastCheckedFrameID int64; reactivatedAt int64; reactivatedValue int }
  monitors:=map[string][]*gridFieldMonitor{}
