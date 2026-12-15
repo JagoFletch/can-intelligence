@@ -240,15 +240,15 @@ const fakeFetch=async url=>{
 };
 const scriptMatch=main.match(/<script>\s*([\s\S]*?)\s*<\/script>/);
 assert.ok(scriptMatch,'Could not extract the page JavaScript');
-const context={document,fetch:fakeFetch,setInterval(){},console,Date};
+const context={document,fetch:fakeFetch,setInterval(){return 1;},clearInterval(){},performance:{now:()=>Date.now()},console,Date};
 vm.runInNewContext(scriptMatch[1],context,{timeout:2000});
 const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
 (async()=>{
-  await wait(); await wait();
+  await wait(); await wait(); await new Promise(resolve=>setTimeout(resolve,25));
   assert.equal(getElement('manual-session-end').disabled,false,'end control should be enabled when either network session is active');
   assert.equal(getElement('manual-session-start').disabled,true,'monitoring must not start duplicate active sessions');
-  assert.ok(getElement('manual-grid-can0').children.length>0,'HS-CAN grid should render its own live CAN IDs');
-  assert.ok(getElement('manual-grid-can1').children.length>0,'MS-CAN grid should render its own live CAN IDs');
+  assert.ok(getElement('manual-grid-can0').children.length>0,'HS-CAN grid should render its own live CAN IDs: '+getElement('manual-grid-status-can0').textContent);
+  assert.ok(getElement('manual-grid-can1').children.length>0,'MS-CAN grid should render its own live CAN IDs: '+getElement('manual-grid-status-can1').textContent);
   assert.ok(getElement('manual-grid-status-can0').textContent.includes('CAN IDs'),'HS-CAN grid should report its own activity');
   assert.ok(getElement('manual-grid-status-can1').textContent.includes('CAN IDs'),'MS-CAN grid should report its own activity');
   assert.ok(getElement('manual-vcan-panel').hidden,'virtual CAN panel should remain hidden in VAN mode');
