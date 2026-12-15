@@ -1037,6 +1037,10 @@ td,th { border-bottom-color:var(--line-soft)!important; }
             <div class="panel-head"><strong id="manual-mscan-heading">MS-CAN</strong><span id="manual-grid-status-can1" class="metric-note" aria-live="polite">Waiting for MS-CAN receiver…</span></div>
             <div id="manual-grid-can1" class="activity-grid" aria-label="Live MS-CAN message activity"></div>
           </section>
+          <section id="manual-vcan-panel" class="dual-can-grid-panel" aria-labelledby="manual-vcan-heading" hidden>
+            <div class="panel-head"><strong id="manual-vcan-heading">Virtual CAN</strong><span id="manual-grid-status-vcan0" class="metric-note" aria-live="polite">Waiting for virtual receiver…</span></div>
+            <div id="manual-grid-vcan0" class="activity-grid" aria-label="Live virtual CAN message activity"></div>
+          </section>
           <div id="manual-grid-detail" class="panel" hidden style="margin-top:12px"><div class="panel-body" id="manual-grid-detail-body"></div></div>
         </div>
         <div style="display:flex;justify-content:flex-end;margin-top:12px">
@@ -1082,7 +1086,8 @@ let manualGridCursor = 0;
 let manualGridMessages = new Map();
 const manualGridStates = {
   can0:{sessionID:0,status:"",cursor:0,messages:new Map(),busy:false,timer:null},
-  can1:{sessionID:0,status:"",cursor:0,messages:new Map(),busy:false,timer:null}
+  can1:{sessionID:0,status:"",cursor:0,messages:new Map(),busy:false,timer:null},
+  vcan0:{sessionID:0,status:"",cursor:0,messages:new Map(),busy:false,timer:null}
 };
 let manualGridInspectorNetwork = "can0";
 let manualGridSelectedMessageKey = "";
@@ -1132,7 +1137,7 @@ function renderActivityMode() {
   $("manual-activity-tools").hidden=true;
   $("manual-noise-reset").hidden=false;
   $("manual-noise-details").hidden=false;
-  for(const network of ["can0","can1"]) $("manual-grid-"+network).classList.toggle("compact",manualGridCompact);
+  for(const network of ["can0","can1","vcan0"]) { const grid=$("manual-grid-"+network);if(grid)grid.classList.toggle("compact",manualGridCompact); }
   $("manual-grid-label-toggle").setAttribute("aria-label",manualGridCompact?"Show CAN IDs":"Compact grid");
   $("manual-grid-label-toggle").title=manualGridCompact?"Show CAN IDs":"Compact grid";
   $("manual-grid-label-toggle").setAttribute("aria-pressed",String(manualGridCompact));
@@ -1173,7 +1178,7 @@ async function pollManualGrid(network,allowDuringFilter=false) {
       state.messages.set(key,item);
     }
     renderManualGrid(live,network);
-    if(manualGridInspectorNetwork===network)refreshManualGridBitCells();
+    if(manualGridInspectorNetwork===network){manualGridMessages=state.messages;manualGridCursor=state.cursor;manualSelectedSessionID=state.sessionID;manualSelectedSessionStatus=state.status;refreshManualGridBitCells();}
     const age=Number(data.latest_frame_age_ms);
     setText("manual-grid-status-"+network,state.messages.size+" CAN IDs · "+Number(data.processed_frames||0)+" new frames · "+Math.round(roundTripMS)+" ms round trip · latest frame age "+(age>=0?age+" ms":"not available"));
   } catch(error) { setText("manual-grid-status-"+network,"Live grid update failed: "+error.message); }
@@ -1256,7 +1261,11 @@ async function refreshManualGridBitCells() {
     setText("manual-grid-status","Could not refresh selected bit activity: "+error.message);
   } finally { manualGridInspectorRefreshBusy=false; }
 }
-async function showManualGridMessage(item) {
+async function showManualGridMessage(item,network=manualGridInspectorNetwork) {
+  const state=manualGridStates[network];if(!state||!state.sessionID)return;
+  manualGridInspectorNetwork=network;manualSelectedNetwork=network;
+  manualSelectedSessionID=state.sessionID;manualSelectedSessionStatus=state.status;
+  manualGridMessages=state.messages;manualGridCursor=state.cursor;
   manualGridSelectedMessageKey=Number(item.can_id)+":"+(item.extended?1:0);
   const panel=$("manual-grid-detail");const body=$("manual-grid-detail-body");
   panel.hidden=false;panel.classList.add("message-inspector-popover");
@@ -1314,19 +1323,20 @@ async function showManualGridMessage(item) {
   } catch(error) { body.textContent="Could not load message detail: "+error.message; }
 }
 async function applyManualGridFilter(action) {
-  if(!manualSelectedSessionID||(manualSelectedSessionStatus!=="active"&&action!=="restore")||manualGridFilterBusy)return;
+  const network=manualGridInspectorNetwork,state=manualGridStates[network];
+  if(!state?.sessionID||(state.status!=="active"&&action!=="restore")||manualGridFilterBusy)return;
   manualGridFilterBusy=true;
   try {
     const names={hide_regular:"identify stable bytes and bits in regularly repeating messages",clear_to_now:"hide the current activity baseline and start a fresh observation window",restore:"unhide all manually hidden CAN IDs, bytes and bits"};
     if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
     if(action==="hide_regular") {
-      while(manualGridBusy)await new Promise(resolve=>setTimeout(resolve,25));
-      await pollManualGrid(true);
+      while(state.busy)await new Promise(resolve=>setTimeout(resolve,25));
+      await pollManualGrid(network,true);
     }
     const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
-    await pollManualGrid(true);
-    setText("manual-grid-status",action==="clear_to_now"?"Baseline hidden through saved frame "+result.boundary_frame_id+". New changes will appear; previous field changes have been reset for monitoring.":action==="hide_regular"?"Hidden "+result.hidden_count+" stable byte/bit fields in regularly repeating messages. Hidden fields remain monitored; raw frames retained.":"Unhid all filtered CAN IDs, bytes and bits. Raw frames retained.");
-  } catch(error) { setText("manual-grid-status","Could not update grid filter: "+error.message); }
+    await pollManualGrid(network,true);
+    setText("manual-grid-status-"+network,action==="clear_to_now"?"Baseline hidden through saved frame "+result.boundary_frame_id+". New changes will appear; previous field changes have been reset for monitoring.":action==="hide_regular"?"Hidden "+result.hidden_count+" stable byte/bit fields in regularly repeating messages. Hidden fields remain monitored; raw frames retained.":"Unhid all filtered CAN IDs, bytes and bits. Raw frames retained.");
+  } catch(error) { setText("manual-grid-status-"+manualGridInspectorNetwork,"Could not update grid filter: "+error.message); }
   finally { manualGridFilterBusy=false; }
 }
 async function selectManualAnalysisMode(mode) {
@@ -1342,7 +1352,7 @@ async function selectManualAnalysisMode(mode) {
 }
 $("manual-analysis-mode-control").addEventListener("click",()=>selectManualAnalysisMode("control"));
 $("manual-analysis-mode-grid").addEventListener("click",()=>selectManualAnalysisMode("grid"));
-$("manual-grid-label-toggle").addEventListener("click",()=>{manualGridCompact=!manualGridCompact;try{localStorage.setItem("can-grid-compact",manualGridCompact?"1":"0");}catch(error){}renderActivityMode();renderManualGrid();});
+$("manual-grid-label-toggle").addEventListener("click",()=>{manualGridCompact=!manualGridCompact;try{localStorage.setItem("can-grid-compact",manualGridCompact?"1":"0");}catch(error){}renderActivityMode();for(const network of ["can0","can1","vcan0"])renderManualGrid(new Set(),network);});
 $("manual-grid-hide-regular").addEventListener("click",()=>applyManualGridFilter("hide_regular"));
 $("manual-grid-clear").addEventListener("click",()=>applyManualGridFilter("clear_to_now"));
 $("manual-grid-restore").addEventListener("click",()=>applyManualGridFilter("restore"));
