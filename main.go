@@ -147,14 +147,27 @@ func main() {
 		}
 
 		if captureManager.hasActiveSession() {
-			captureStatus := captureManager.getStatus()
 			if err := captureManager.stopAndWait(); err != nil {
-				log.Printf("Could not confirm capture finalisation; leaving %s untouched: %v", captureStatus.Interface, err)
-			} else if captureStatus.Interface == "can0" {
-				output, err := canCommand("link", "set", "can0", "down")
-				if err != nil {
-					log.Printf("Could not bring can0 DOWN during shutdown: %s (%v)", output, err)
-				}
+				log.Printf("Could not confirm capture finalisation during shutdown: %v", err)
+			}
+		}
+
+		// The receiver supervisor has now stopped every capture process. Bring
+		// both app-owned physical interfaces DOWN, including can1; the aggregate
+		// capture status cannot identify every concurrently active interface.
+		for _, name := range []string{"can0", "can1"} {
+			if !canInterfacePresentFor(name) {
+				continue
+			}
+			if err := verifyCANAdapterIdentity(name); err != nil {
+				log.Printf("Leaving %s unchanged during shutdown because adapter identity is not verified: %v", name, err)
+				continue
+			}
+			canControlMutex.Lock()
+			output, err := canCommand("link", "set", name, "down")
+			canControlMutex.Unlock()
+			if err != nil {
+				log.Printf("Could not bring %s DOWN during shutdown: %s (%v)", name, output, err)
 			}
 		}
 	}
