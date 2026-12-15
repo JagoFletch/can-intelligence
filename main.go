@@ -1186,9 +1186,19 @@ async function pollManualGrid(network,allowDuringFilter=false) {
 }
 function startManualGrid(session,network) {
   const state=manualGridStates[network];if(!state)return;
+  const sessionID=Number(session.id||session.session_id||0),status=session.status||"active";
+  if(state.sessionID===sessionID&&sessionID>0){
+    state.status=status;
+    if(status!=="active"&&state.timer){clearInterval(state.timer);state.timer=null;}
+    if(status==="active"&&!state.timer)state.timer=setInterval(()=>pollManualGrid(network),250);
+    if(manualGridInspectorNetwork===network){
+      manualSelectedSessionID=state.sessionID;manualSelectedSessionStatus=state.status;
+      manualGridMessages=state.messages;manualGridCursor=state.cursor;
+    }
+    renderManualGrid(new Set(),network);pollManualGrid(network);return;
+  }
   if(state.timer)clearInterval(state.timer);
-  state.sessionID=Number(session.id||session.session_id||0);
-  state.status=session.status||"active";
+  state.sessionID=sessionID;state.status=status;
   state.cursor=Math.max(0,Number(session.start_frame_id||session.startFrameID||1)-1);
   state.messages=new Map();
   if(manualGridInspectorNetwork===network){
