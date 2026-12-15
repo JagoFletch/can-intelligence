@@ -48,6 +48,27 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 					desired[source.interfaceName] = true
 				}
 
+				// VAN mode is all-or-nothing: both labelled adapters must be
+				// present on their approved USB ports before either physical bus
+				// is allowed to run.
+				var adapterValidationErr error
+				if mode == "VAN" {
+					for _, source := range sources {
+						if err := verifyCANAdapterIdentity(source.interfaceName); err != nil {
+							adapterValidationErr = fmt.Errorf("%s adapter identity validation failed: %w", source.interfaceName, err)
+							break
+						}
+					}
+				}
+				if adapterValidationErr != nil {
+					log.Printf("Physical CAN capture is disabled until both adapters are verified: %v", adapterValidationErr)
+					for _, name := range []string{"can0", "can1"} {
+						_ = a.capture.stopAndWaitInterface(name)
+						if canInterfacePresentFor(name) {
+							_, _ = canCommand("link", "set", name, "down")
+						}
+					}
+				} else {
 				// Stop only networks that are no longer part of the selected mode.
 				for _, name := range []string{"can0", "can1", "vcan0"} {
 					if desired[name] {
@@ -86,9 +107,10 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 					// MS-CAN stays physically DOWN until its bitrate has been
 					// established for this vehicle. Never guess 125 or 500 kbit/s.
 					if source.networkType == "physical" && source.bitrate == 0 {
-						if err := verifyCANAdapterIdentity(source.interfaceName); err != nil {
-							log.Printf("MS-CAN adapter is not verified: %v", err)
+						if canInterfacePresentFor(source.interfaceName) {
+							_, _ = canCommand("link", "set", source.interfaceName, "down")
 						}
+						log.Printf("%s bitrate has not yet been established; interface remains DOWN", source.networkName)
 						continue
 					}
 
@@ -108,6 +130,7 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 					} else if a.capture.getStatusForInterface(source.interfaceName).Running {
 						log.Printf("Automatic receive pipeline running on %s", source.interfaceName)
 					}
+				}
 				}
 			}
 		}
