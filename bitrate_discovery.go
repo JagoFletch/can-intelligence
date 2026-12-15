@@ -3,6 +3,7 @@ package main
 import (
 	"bufio"
 	"context"
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"os/exec"
@@ -116,7 +117,58 @@ func (a *App) handleMSCANBitrateDiscovery(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusInternalServerError, result)
 		return
 	}
+	if result.DetectedBitrate > 0 {
+		if err := saveMSCANBitrateCandidate(result.DetectedBitrate); err != nil {
+			result.DetectedBitrate = 0
+			result.Recommendation = "A candidate was detected but could not be saved for confirmation: " + err.Error()
+		}
+	}
 	writeJSON(w, http.StatusOK, result)
+}
+
+func (a *App) handleMSCANBitrateConfirm(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodPost {
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "POST required"})
+		return
+	}
+	var request struct {
+		Bitrate int `json:"bitrate"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1024)).Decode(&request); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "A valid bitrate confirmation is required"})
+		return
+	}
+	canControlMutex.Lock()
+	defer canControlMutex.Unlock()
+
+	mode, err := readMileageMode()
+	if err != nil || mode != "VAN" {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "MS-CAN can only be configured in verified VAN mode"})
+		return
+	}
+	for _, name := range []string{"can0", "can1"} {
+		if err := verifyCANAdapterIdentity(name); err != nil {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": fmt.Sprintf("%s adapter identity check failed: %v", name, err)})
+			return
+		}
+	}
+	if a.capture.getStatusForInterface("can1").Running {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "MS-CAN receiver is already running"})
+		return
+	}
+	up, err := canInterfaceStateFor("can1")
+	if err != nil || up {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "can1 must be verified DOWN before confirming its bitrate"})
+		return
+	}
+	if err := confirmMSCANBitrate(request.Bitrate); err != nil {
+		writeJSON(w, http.StatusConflict, map[string]string{"error": err.Error()})
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]any{
+		"ok": true, "interface": "can1", "bitrate": request.Bitrate,
+		"status": "confirmed", "message": "MS-CAN bitrate saved. The automatic receiver will configure can1 in listen-only mode.",
+	})
 }
 
 func runPassiveBitrateProbe(parent context.Context, interfaceName string, bitrate int, duration time.Duration) (result bitrateProbeResult, err error) {
