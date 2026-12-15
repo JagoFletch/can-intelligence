@@ -1029,11 +1029,11 @@ td,th { border-bottom-color:var(--line-soft)!important; }
             <button id="manual-grid-clear" class="signal-activity-filter-button" type="button">Hide baseline</button>
             <button id="manual-grid-restore" class="signal-activity-filter-button" type="button">Unhide IDs</button>
           </div>
-          <section class="dual-can-grid-panel" aria-labelledby="manual-hscan-heading">
+          <section id="manual-hscan-panel" class="dual-can-grid-panel" aria-labelledby="manual-hscan-heading">
             <div class="panel-head"><strong id="manual-hscan-heading">HS-CAN</strong><span id="manual-grid-status-can0" class="metric-note" aria-live="polite">Waiting for HS-CAN receiver…</span></div>
             <div id="manual-grid-can0" class="activity-grid" aria-label="Live HS-CAN message activity"></div>
           </section>
-          <section class="dual-can-grid-panel" aria-labelledby="manual-mscan-heading">
+          <section id="manual-mscan-panel" class="dual-can-grid-panel" aria-labelledby="manual-mscan-heading">
             <div class="panel-head"><strong id="manual-mscan-heading">MS-CAN</strong><span id="manual-grid-status-can1" class="metric-note" aria-live="polite">Waiting for MS-CAN receiver…</span></div>
             <div id="manual-grid-can1" class="activity-grid" aria-label="Live MS-CAN message activity"></div>
           </section>
@@ -1386,6 +1386,8 @@ async function refresh() {
 
 
     if($('manual-vcan-panel'))$('manual-vcan-panel').hidden=s.network_type!=='virtual';
+    if($('manual-hscan-panel'))$('manual-hscan-panel').hidden=s.network_type==='virtual';
+    if($('manual-mscan-panel'))$('manual-mscan-panel').hidden=s.network_type==='virtual';
     setText('selected-mode',s.network_type==='virtual'?'HOME':s.network_type==='physical'?'VAN':'Unavailable');
     setText('selected-capture-source',s.capture_interface||'Unavailable');
     setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
