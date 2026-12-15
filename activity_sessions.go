@@ -147,7 +147,7 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 	defer tx.Rollback()
 
 	var activeCount int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM activity_sessions WHERE status = 'active' AND network_id = ?`).Scan(&activeCount, networkID); err != nil {
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM activity_sessions WHERE status = 'active' AND network_id = ?`).Scan(&activeCount); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot check active activity session: " + err.Error()})
 		return
 	}
