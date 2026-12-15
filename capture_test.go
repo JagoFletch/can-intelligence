@@ -179,7 +179,7 @@ func TestCaptureManagerHasActiveSession(t *testing.T) {
 	}
 
 	manager.mu.Lock()
-	manager.session = &captureSession{}
+	manager.sessions["vcan0"] = &captureSession{}
 	manager.mu.Unlock()
 
 	if !manager.hasActiveSession() {
@@ -187,7 +187,7 @@ func TestCaptureManagerHasActiveSession(t *testing.T) {
 	}
 
 	manager.mu.Lock()
-	manager.session = nil
+	delete(manager.sessions, "vcan0")
 	manager.mu.Unlock()
 
 	if manager.hasActiveSession() {
@@ -198,13 +198,15 @@ func TestCaptureManagerHasActiveSession(t *testing.T) {
 func TestWaitForSavedFramesWaitsForAlreadyReceivedFrames(t *testing.T) {
 	manager := NewCaptureManager(nil)
 	manager.mu.Lock()
-	manager.status = CaptureStatus{Running: true, FramesReceived: 10, FramesSaved: 0}
+	manager.statuses["vcan0"] = CaptureStatus{Running: true, FramesReceived: 10, FramesSaved: 0}
 	manager.mu.Unlock()
 
 	go func() {
 		time.Sleep(30 * time.Millisecond)
 		manager.mu.Lock()
-		manager.status.FramesSaved = 10
+		status := manager.statuses["vcan0"]
+		status.FramesSaved = 10
+		manager.statuses["vcan0"] = status
 		manager.mu.Unlock()
 	}()
 
@@ -323,7 +325,7 @@ func TestCaptureStopsWhenDatabaseCannotSaveFrames(t *testing.T) {
 		done:          make(chan struct{}),
 	}
 	manager.mu.Lock()
-	manager.session = session
+	manager.sessions["vcan0"] = session
 	manager.status = CaptureStatus{Running: true, CaptureID: 2, Interface: "vcan0"}
 	manager.mu.Unlock()
 
