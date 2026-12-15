@@ -116,12 +116,19 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 	_, _ = a.db.Exec("INSERT INTO app_preferences(preference_key,value,updated_at) VALUES('default_activity_mode',?,?) ON CONFLICT(preference_key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",mode,time.Now().UTC().Format(time.RFC3339Nano))
 	interfaceName := strings.TrimSpace(request.Interface)
 	if interfaceName == "" {
-		source, err := selectedCaptureSource()
-		if err != nil {
-			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Cannot determine default CAN network: " + err.Error()})
+		// Backwards-compatible default: choose the first active receiver in
+		// deterministic bus order. The UI sends an explicit interface whenever
+		// the user has selected a network.
+		for _, candidate := range []string{"can0", "can1", "vcan0"} {
+			if a.capture.getStatusForInterface(candidate).Running {
+				interfaceName = candidate
+				break
+			}
+		}
+		if interfaceName == "" {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "No automatic CAN receiver is currently running"})
 			return
 		}
-		interfaceName = source.interfaceName
 	}
 	if interfaceName != "can0" && interfaceName != "can1" && interfaceName != "vcan0" {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Unsupported CAN interface"})
