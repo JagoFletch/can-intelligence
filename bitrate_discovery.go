@@ -83,6 +83,7 @@ func (a *App) handleMSCANBitrateDiscovery(w http.ResponseWriter, r *http.Request
 		Probes:            make([]bitrateProbeResult, 0, 2),
 	}
 
+	probeFailed := false
 	for _, bitrate := range []int{125000, 500000} {
 		if ctx.Err() != nil {
 			break
@@ -92,13 +93,17 @@ func (a *App) handleMSCANBitrateDiscovery(w http.ResponseWriter, r *http.Request
 		if probeErr != nil {
 			// A failed configuration is not evidence for either rate. Stop
 			// rather than trying another rate on an uncertain interface.
+			probeFailed = true
 			result.Recommendation = "Discovery stopped after an interface or probe error. MS-CAN remains disabled."
-			writeJSON(w, http.StatusOK, result)
-			return
+			break
 		}
 	}
 
-	result.DetectedBitrate, result.Recommendation = assessPassiveBitrateProbes(result.Probes, msCANMinimumFrames)
+	if !probeFailed && ctx.Err() == nil {
+		result.DetectedBitrate, result.Recommendation = assessPassiveBitrateProbes(result.Probes, msCANMinimumFrames)
+	} else if !probeFailed {
+		result.Recommendation = "Discovery was interrupted before both rates could be tested. No bitrate has been established."
+	}
 	// Every probe has a deferred DOWN operation. Verify the final state
 	// explicitly before reporting a successful discovery result.
 	up, stateErr = canInterfaceStateFor(msCANProbeInterface)
@@ -227,17 +232,33 @@ func assessPassiveBitrateProbes(probes []bitrateProbeResult, minimumFrames int) 
 	if minimumFrames < 1 {
 		minimumFrames = 1
 	}
-	qualified := make([]int, 0, 2)
-	for _, probe := range probes {
-		if (probe.Bitrate == 125000 || probe.Bitrate == 500000) && probe.ValidFrames >= minimumFrames && probe.Error == "" {
-			qualified = append(qualified, probe.Bitrate)
-		}
+	if len(probes) != 2 {
+		return 0, "Both 125,000 and 500,000 bit/s must be tested successfully before a bitrate can be established."
 	}
-	switch len(qualified) {
-	case 1:
-		return qualified[0], fmt.Sprintf("Passive traffic supports %d bit/s. This is a candidate only; it has not been saved or applied.", qualified[0])
-	case 2:
+	byRate := make(map[int]bitrateProbeResult, 2)
+	for _, probe := range probes {
+		if probe.Bitrate != 125000 && probe.Bitrate != 500000 {
+			return 0, "The probe results do not contain the two approved candidate rates."
+		}
+		if _, duplicate := byRate[probe.Bitrate]; duplicate || probe.Error != "" {
+			return 0, "A probe failed or was duplicated. Keep MS-CAN disabled and repeat discovery."
+		}
+		byRate[probe.Bitrate] = probe
+	}
+	low, lowOK := byRate[125000]
+	high, highOK := byRate[500000]
+	if !lowOK || !highOK {
+		return 0, "Both 125,000 and 500,000 bit/s must be tested successfully before a bitrate can be established."
+	}
+	lowValid := low.ValidFrames >= minimumFrames
+	highValid := high.ValidFrames >= minimumFrames
+	switch {
+	case lowValid && highValid:
 		return 0, "Both rates produced sufficient valid frames. Result is ambiguous; do not enable MS-CAN."
+	case lowValid:
+		return 125000, "Passive traffic supports 125,000 bit/s. This is a candidate only; it has not been saved or applied."
+	case highValid:
+		return 500000, "Passive traffic supports 500,000 bit/s. This is a candidate only; it has not been saved or applied."
 	default:
 		return 0, "Neither rate produced enough valid frames to establish a bitrate. Keep MS-CAN disabled and repeat with the vehicle awake and stationary."
 	}
