@@ -992,6 +992,12 @@ td,th { border-bottom-color:var(--line-soft)!important; }
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="10" y="3" width="5" height="5" rx="1"/><rect x="17" y="3" width="4" height="5" rx="1"/><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="17" y="10" width="4" height="5" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/><rect x="10" y="17" width="5" height="4" rx="1"/><rect x="17" y="17" width="4" height="4" rx="1"/></svg>
             </button>
           </div>
+          <label for="manual-network-select" class="metric-note" style="align-self:center">Network</label>
+          <select id="manual-network-select" aria-label="Signal Activity CAN network" style="min-height:42px;max-width:150px;padding:6px 9px;border:1px solid var(--line);border-radius:9px;background:var(--surface-raised);color:var(--text)">
+            <option value="can0">HS-CAN</option>
+            <option value="can1">MS-CAN</option>
+            <option value="vcan0">Virtual CAN</option>
+          </select>
           <button id="manual-session-start" class="activity-mode-button session-action session-start" type="button" aria-label="Start session" title="Start session">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none"/></svg>
           </button>
@@ -1036,6 +1042,8 @@ const $ = id => document.getElementById(id);
 
 // Explicit state for the manual Signal Activity workflow.
 let manualSelectedSessionID = 0;
+let manualSelectedNetwork = 'can0';
+let manualNetworkTouched = false;
 let manualSelectedSessionStartFrameID = 1;
 let manualActivityBusy = false;
 let manualActivityPayload = null;
@@ -1338,6 +1346,11 @@ async function refresh() {
     const s = await response.json();
 
 
+    window.__canStatusInterface=s.capture_interface||'';
+    if(!manualNetworkTouched&&s.capture_interface&&$('manual-network-select')){
+      manualSelectedNetwork=s.capture_interface;
+      $('manual-network-select').value=s.capture_interface;
+    }
     setText('selected-mode',s.network_type==='virtual'?'HOME':s.network_type==='physical'?'VAN':'Unavailable');
     setText('selected-capture-source',s.capture_interface||'Unavailable');
     setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
@@ -1598,7 +1611,7 @@ function updateManualSessionControls() {
 }
 async function refreshManualSessions(preferredSessionID=0) {
   const data=await manualJSON('/api/activity-sessions');
-  const sessions=data.sessions||[];
+  const sessions=(data.sessions||[]).filter(item=>item.interface===manualSelectedNetwork);
   const active=sessions.find(item=>item.status==='active')||null;
   manualActiveSessionID=active?Number(active.id):0;
   // Resume an active session automatically. A completed session is retained
@@ -1907,7 +1920,7 @@ $('manual-session-start').addEventListener('click',async()=>{
   startButton.disabled=true;
   let data;
   try {
-    data=await manualJSON('/api/activity-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({analysis_mode:manualAnalysisMode})});
+    data=await manualJSON('/api/activity-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({analysis_mode:manualAnalysisMode,interface:manualSelectedNetwork})});
   } catch(error) {
     try {await refreshManualSessions(manualSelectedSessionID);} catch(refreshError) {}
     setText('manual-session-status','Start request failed or was not confirmed: '+error.message+'. Check the session list before trying again.');
@@ -1929,6 +1942,28 @@ $('manual-session-start').addEventListener('click',async()=>{
     setText('manual-session-status',activityLoaded
       ? 'Session #'+createdSessionID+' started. Receiver remains running.'
       : 'Session #'+createdSessionID+' started, but its activity view could not be refreshed.');
+});
+$('manual-network-select').addEventListener('change',async(event)=>{
+  manualSelectedNetwork=event.target.value;
+  manualNetworkTouched=true;
+  manualSelectedSessionID=0;
+  manualSelectedSessionStatus='';
+  manualSelectedMessageKey='';
+  manualActivityPayload=null;
+  if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}
+  updateManualSessionControls();
+  try{
+    await refreshManualSessions();
+    if(manualSelectedSessionID){
+      if(manualCurrentSessionMode==='grid'){
+        const selected={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};
+        startManualGrid(selected);
+      }else await loadManualActivity(true);
+    }else{
+      renderManualActivity();
+      setText('manual-session-status','No active session on '+manualSelectedNetwork+'. Start one when the receiver is available.');
+    }
+  }catch(error){setText('manual-session-status','Could not load '+manualSelectedNetwork+' sessions: '+error.message);}
 });
 $('manual-session-end').addEventListener('click',async()=>{
   const sessionID=manualSelectedSessionID;
@@ -1958,8 +1993,17 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   }catch(error){setText('manual-session-status','Could not reset exclusions: '+error.message);}
   finally{button.disabled=false;}
 });
-refresh();
-loadActivityPreferences().then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
+refresh().then(()=>{
+  const networkSelect=$('manual-network-select');
+  if(networkSelect&&!manualNetworkTouched){
+    const statusInterface=window.__canStatusInterface;
+    if(statusInterface&&['can0','can1','vcan0'].includes(statusInterface)){
+      manualSelectedNetwork=statusInterface;
+      networkSelect.value=statusInterface;
+    }
+  }
+  return loadActivityPreferences();
+}).then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
   .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
