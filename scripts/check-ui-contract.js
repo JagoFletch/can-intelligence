@@ -64,6 +64,10 @@ requireText(main, 'id="manual-grid-can0"', 'HS-CAN has its own live grid');
 requireText(main, 'id="manual-grid-can1"', 'MS-CAN has its own live grid');
 requireText(main, 'manualGridStates = {', 'each CAN network has independent session, cursor, messages and polling state');
 requireText(main, 'showManualGridMessage(item,network)', 'message inspector is bound to the network whose grid was selected');
+requireText(main, 'manualGridInspectorRequest', 'message inspector invalidates stale asynchronous responses');
+requireText(main, 'requestToken!==manualGridInspectorRequest', 'message inspector checks request generation before rendering');
+requireText(main, 'network!==manualGridInspectorNetwork', 'message inspector rejects responses from a previously selected network');
+
 requireText(main, "status.network_type==='physical'?['can0','can1']:['vcan0']", 'VAN starts both physical networks and HOME keeps its virtual network');
 requireText(main, 'id="ms-bitrate-discover"', 'overview exposes passive MS-CAN bitrate discovery');
 requireText(main, "window.confirm('Confirm the vehicle is stationary", 'bitrate discovery requires explicit stationary-vehicle confirmation');
@@ -227,6 +231,13 @@ const apiData={
   '/api/discoveries/manual-fields':{discoveries:[]}
 };
 const fakeFetch=async url=>{
+  const detailMatch=String(url).match(/^\/api\/activity-sessions\/grid\/message\?session_id=(\d+)&can_id=(\d+)&extended=(\d+)$/);
+  if(detailMatch){
+    const sessionID=Number(detailMatch[1]),canID=Number(detailMatch[2]);
+    if(sessionID===1)await new Promise(resolve=>setTimeout(resolve,30));
+    const hex='0x'+canID.toString(16).toUpperCase();
+    return {ok:true,json:async()=>({message:{network_id:sessionID,can_id:canID,can_id_hex:hex,extended:false,bytes:[]},field_filters:[]})};
+  }
   if(delaySessionOne&&String(url)==='/api/activity-sessions/activity?session_id=1')
     await new Promise(resolve=>setTimeout(resolve,25));
   const gridMatch=String(url).match(/^\/api\/activity-sessions\/grid\?session_id=(\d+)&after_frame_id=(\d+)$/);
@@ -253,6 +264,11 @@ const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
   assert.ok(getElement('manual-grid-status-can1').textContent.includes('CAN IDs'),'MS-CAN grid should report its own activity');
   assert.ok(getElement('manual-vcan-panel').hidden,'virtual CAN panel should remain hidden in VAN mode');
   assert.ok(!htmlIDs.has('manual-network-select'),'simultaneous monitoring must not use an exclusive network selector');
+  const hsRequest=context.showManualGridMessage({can_id:291,can_id_hex:'0x123',extended:false},'can0');
+  const msRequest=context.showManualGridMessage({can_id:292,can_id_hex:'0x124',extended:false},'can1');
+  await Promise.all([hsRequest,msRequest]);
+  assert.equal(getElement('manual-grid-detail-body').children[0].textContent,'0x124',
+    'late HS-CAN inspector response must not overwrite the newer MS-CAN selection');
   console.log('Manual activity browser runtime checks passed.');
   console.log('Manual activity UI/API and raw-data safety contract checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});
