@@ -33,9 +33,11 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 			_ = a.capture.stopAndWait()
 			for _, name := range []string{"can0", "can1"} {
 				if canInterfacePresentFor(name) {
+					canControlMutex.Lock()
 					if output, downErr := canCommand("link", "set", name, "down"); downErr != nil {
 						log.Printf("Could not leave %s DOWN without a verified mode: %s (%v)", name, output, downErr)
 					}
+					canControlMutex.Unlock()
 				}
 			}
 		} else {
@@ -68,7 +70,9 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 					for _, name := range []string{"can0", "can1"} {
 						_ = a.capture.stopAndWaitInterface(name)
 						if canInterfacePresentFor(name) {
+							canControlMutex.Lock()
 							_, _ = canCommand("link", "set", name, "down")
+							canControlMutex.Unlock()
 						}
 					}
 				} else {
@@ -83,9 +87,11 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 						}
 					}
 					if name == "can0" || name == "can1" {
+						canControlMutex.Lock()
 						if _, err := canCommand("link", "set", name, "down"); err != nil && canInterfacePresentFor(name) {
 							log.Printf("Could not leave %s DOWN after mode change: %v", name, err)
 						}
+						canControlMutex.Unlock()
 					}
 				}
 
@@ -99,7 +105,9 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 							log.Printf("Could not stop unsafe receiver on %s: %v", source.interfaceName, err)
 						}
 						if source.networkType == "physical" {
+							canControlMutex.Lock()
 							_, _ = canCommand("link", "set", source.interfaceName, "down")
+							canControlMutex.Unlock()
 						}
 						status = a.capture.getStatusForInterface(source.interfaceName)
 					}
