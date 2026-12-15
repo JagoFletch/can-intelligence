@@ -30,6 +30,14 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 		mode, err := readMileageMode()
 		if err != nil {
 			log.Printf("Automatic CAN receiver is waiting for a verified mode: %v", err)
+			_ = a.capture.stopAndWait()
+			for _, name := range []string{"can0", "can1"} {
+				if canInterfacePresentFor(name) {
+					if output, downErr := canCommand("link", "set", name, "down"); downErr != nil {
+						log.Printf("Could not leave %s DOWN without a verified mode: %s (%v)", name, output, downErr)
+					}
+				}
+			}
 		} else {
 			sources, sourceErr := captureSourcesForMode(mode)
 			if sourceErr != nil {
@@ -146,6 +154,9 @@ func ensureAutomaticCaptureSource(source captureSource) error {
 			return fmt.Errorf("refusing automatic setup of unapproved physical interface %q", source.interfaceName)
 		}
 		if err := verifyCANAdapterIdentity(source.interfaceName); err != nil {
+			if canInterfacePresentFor(source.interfaceName) {
+				_, _ = canCommand("link", "set", source.interfaceName, "down")
+			}
 			return fmt.Errorf("physical CAN adapter identity check failed: %w", err)
 		}
 		if !canInterfacePresentFor(source.interfaceName) {
