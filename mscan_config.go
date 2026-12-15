@@ -52,6 +52,14 @@ func saveMSCANPreference(db *sql.DB, key, value string) error {
 	return nil
 }
 
+func clearMSCANCandidate(db *sql.DB) error {
+	if _, err := db.Exec("DELETE FROM app_preferences WHERE preference_key IN (?,?)",
+		msCANCandidateBitratePreference, msCANCandidateAtPreference); err != nil {
+		return fmt.Errorf("cannot invalidate previous MS-CAN candidate: %w", err)
+	}
+	return nil
+}
+
 func saveMSCANCandidate(db *sql.DB, bitrate int) error {
 	if bitrate != 125000 && bitrate != 500000 {
 		return fmt.Errorf("unapproved MS-CAN candidate bitrate %d", bitrate)
