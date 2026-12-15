@@ -1097,6 +1097,7 @@ let manualGridCompact = false;
 let manualGridTimer = null;
 let manualGridInspectorRefreshBusy = false;
 let manualGridInspectorLastRefresh = 0;
+let manualGridInspectorRequest = 0;
 
 // Keep the three primary sections navigable. The controls are rendered in the
 // page, but must be wired explicitly because this application has no framework.
@@ -1240,13 +1241,17 @@ async function refreshManualGridBitCells() {
   const panel=$("manual-grid-detail");
   if(!panel||panel.hidden)return;
   const selectedKey=manualGridSelectedMessageKey;
+  const network=manualGridInspectorNetwork;
+  const sessionID=manualSelectedSessionID;
+  const requestToken=manualGridInspectorRequest;
   const item=manualGridMessages.get(selectedKey);
   if(!item)return;
   manualGridInspectorRefreshBusy=true;
   manualGridInspectorLastRefresh=Date.now();
   try {
-    const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+manualSelectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
-    if(selectedKey!==manualGridSelectedMessageKey||panel.hidden)return;
+    const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+sessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
+    if(requestToken!==manualGridInspectorRequest||network!==manualGridInspectorNetwork||
+      sessionID!==manualSelectedSessionID||selectedKey!==manualGridSelectedMessageKey||panel.hidden)return;
     const filters=new Map((data.field_filters||[]).map(filter=>[filter.start_bit+":"+filter.bit_length,filter]));
     const cells=Array.from(panel.querySelectorAll(".bit-grid-cell"));
     const byBit=new Map(cells.map(cell=>[Number(cell.dataset.startBit),cell]));
@@ -1277,16 +1282,21 @@ async function showManualGridMessage(item,network=manualGridInspectorNetwork) {
   manualSelectedSessionID=state.sessionID;manualSelectedSessionStatus=state.status;
   manualGridMessages=state.messages;manualGridCursor=state.cursor;
   manualGridSelectedMessageKey=Number(item.can_id)+":"+(item.extended?1:0);
+  const requestToken=++manualGridInspectorRequest;
+  const selectedSessionID=state.sessionID;
+  const selectedKey=manualGridSelectedMessageKey;
   const panel=$("manual-grid-detail");const body=$("manual-grid-detail-body");
   panel.hidden=false;panel.classList.add("message-inspector-popover");
   panel.setAttribute("role","presentation");
   if(!panel.dataset.popoverBound){
     panel.dataset.popoverBound="1";
-    panel.addEventListener("click",event=>{if(event.target===panel){panel.hidden=true;panel.classList.remove("message-inspector-popover");manualGridSelectedMessageKey="";}});
+    panel.addEventListener("click",event=>{if(event.target===panel){panel.hidden=true;panel.classList.remove("message-inspector-popover");manualGridInspectorRequest++;manualGridSelectedMessageKey="";}});
   }
   body.textContent="Loading bit activity…";
   try {
-    const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+manualSelectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
+    const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+selectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
+    if(requestToken!==manualGridInspectorRequest||network!==manualGridInspectorNetwork||
+      selectedSessionID!==manualSelectedSessionID||selectedKey!==manualGridSelectedMessageKey||panel.hidden)return;
     const message=data.message;body.replaceChildren();
     const heading=document.createElement("strong");heading.textContent=item.can_id_hex;
     body.appendChild(heading);
@@ -1330,7 +1340,11 @@ async function showManualGridMessage(item,network=manualGridInspectorNetwork) {
       }
       row.appendChild(bits);body.appendChild(row);
     }
-  } catch(error) { body.textContent="Could not load message detail: "+error.message; }
+  } catch(error) {
+    if(requestToken===manualGridInspectorRequest&&network===manualGridInspectorNetwork&&
+      selectedSessionID===manualSelectedSessionID&&selectedKey===manualGridSelectedMessageKey&&!panel.hidden)
+      body.textContent="Could not load message detail: "+error.message;
+  }
 }
 async function applyManualGridFilter(action) {
   const network=manualGridInspectorNetwork,state=manualGridStates[network];
