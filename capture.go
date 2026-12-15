@@ -303,12 +303,13 @@ func (m *CaptureManager) startSource(source captureSource) error {
 		if err != nil {
 			return err
 		}
-		bitrate, supported := configuredCANBitrate(details)
-		if !supported || (source.bitrate > 0 && bitrate != source.bitrate) ||
-			!canDetailsAreSafeAtBitrate(details, bitrate) {
-			return fmt.Errorf("%s must be configured at its verified bitrate in listen-only mode", source.interfaceName)
+		if source.bitrate != 125000 && source.bitrate != 500000 {
+			return fmt.Errorf("%s bitrate has not been established; refusing to start capture", source.interfaceName)
 		}
-		source.bitrate = bitrate
+		bitrate, supported := configuredCANBitrate(details)
+		if !supported || bitrate != source.bitrate || !canDetailsAreSafeAtBitrate(details, source.bitrate) {
+			return fmt.Errorf("%s must be configured at its established bitrate in listen-only mode", source.interfaceName)
+		}
 	}
 
 	now := time.Now().UTC().Format(time.RFC3339Nano)
