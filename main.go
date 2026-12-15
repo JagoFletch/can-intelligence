@@ -964,10 +964,11 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     </div>
     <div class="notice">Passive monitoring only at this stage. No CAN frames are being transmitted and no vehicle settings are being changed.</div>
     <div class="panel" style="margin-top:14px">
-      <div class="panel-head"><strong>MS-CAN bitrate discovery</strong><span class="metric-note">Not yet established</span></div>
+      <div class="panel-head"><strong>MS-CAN bitrate discovery</strong><span class="metric-note" id="ms-bitrate-state">Not yet confirmed</span></div>
       <div class="panel-body">
         <p class="metric-note">Use only when the second verified CANable is physically connected to the vehicle's MS-CAN bus, the vehicle is stationary and the ignition is on. The test listens at 125,000 and 500,000 bit/s; it does not transmit.</p>
         <button class="action-button primary" id="ms-bitrate-discover" type="button">Test MS-CAN bitrate</button>
+        <button class="action-button primary" id="ms-bitrate-confirm" type="button" hidden style="margin-top:10px">Confirm detected bitrate</button>
         <div class="control-message" id="ms-bitrate-result" role="status" aria-live="polite">MS-CAN remains disabled until its bitrate is established and reviewed.</div>
       </div>
     </div>
@@ -2004,11 +2005,22 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   }catch(error){setText('manual-session-status','Could not reset exclusions: '+error.message);}
   finally{button.disabled=false;}
 });
+async function refreshMSCANConfiguration(){
+  try{
+    const config=await manualJSON('/api/can/ms-bitrate');
+    $('ms-bitrate-state').textContent=config.confirmed_bitrate
+      ? 'Confirmed · '+(config.confirmed_bitrate/1000)+' kbit/s'
+      : config.candidate_bitrate?'Candidate awaiting confirmation':'Not yet confirmed';
+    if(config.confirmed_bitrate){
+      $('ms-bitrate-result').textContent='MS-CAN is configured for '+(config.confirmed_bitrate/1000)+' kbit/s. The automatic receiver will run it in listen-only mode when both adapters are verified.';
+    }
+  }catch(error){$('ms-bitrate-state').textContent='Configuration unavailable';}
+}
 $('ms-bitrate-discover').addEventListener('click',async()=>{
   const button=$('ms-bitrate-discover');
   if(button.disabled)return;
   if(!window.confirm('Confirm the vehicle is stationary, the ignition is on, and the second verified CANable is connected to MS-CAN. The test is listen-only and will leave can1 DOWN. Continue?'))return;
-  button.disabled=true;
+  button.disabled=true;$('ms-bitrate-confirm').hidden=true;
   $('ms-bitrate-result').textContent='Testing 125,000 and 500,000 bit/s in listen-only mode…';
   try{
     const response=await fetch('/api/can/ms-bitrate-discovery',{method:'POST',headers:{'Accept':'application/json'}});
@@ -2023,12 +2035,31 @@ $('ms-bitrate-discover').addEventListener('click',async()=>{
     lines.push('Interface left DOWN: '+(data.interface_left_down?'verified':'NOT verified'));
     lines.push(data.transmission||'');
     $('ms-bitrate-result').textContent=lines.filter(Boolean).join('\n');
+    if(data.candidate_saved&&data.detected_bitrate){
+      $('ms-bitrate-confirm').textContent='Confirm '+(data.detected_bitrate/1000)+' kbit/s and enable MS-CAN';
+      $('ms-bitrate-confirm').dataset.bitrate=String(data.detected_bitrate);
+      $('ms-bitrate-confirm').hidden=false;
+      $('ms-bitrate-state').textContent='Candidate · awaiting confirmation';
+    }
   }catch(error){
     $('ms-bitrate-result').textContent='Bitrate discovery did not complete: '+error.message+'. Keep MS-CAN disabled.';
-  }finally{
-    button.disabled=false;
-  }
+  }finally{button.disabled=false;}
 });
+$('ms-bitrate-confirm').addEventListener('click',async()=>{
+  const button=$('ms-bitrate-confirm'),bitrate=Number(button.dataset.bitrate);
+  if(button.disabled||![125000,500000].includes(bitrate))return;
+  if(!window.confirm('Confirm that passive MS-CAN discovery identified '+(bitrate/1000)+' kbit/s on this vehicle? This saves the setting and allows the automatic listen-only receiver to start.'))return;
+  button.disabled=true;
+  try{
+    const config=await manualJSON('/api/can/ms-bitrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bitrate})});
+    $('ms-bitrate-result').textContent=config.message||'MS-CAN bitrate confirmed.';
+    $('ms-bitrate-state').textContent='Confirmed · '+(bitrate/1000)+' kbit/s';
+    button.hidden=true;
+  }catch(error){
+    $('ms-bitrate-result').textContent='Could not confirm MS-CAN bitrate: '+error.message+'. MS-CAN remains disabled.';
+  }finally{button.disabled=false;}
+});
+refreshMSCANConfiguration();
 refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
   .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
