@@ -118,6 +118,12 @@ func TestParseCandumpLineAcceptsSelectedInterfaces(t *testing.T) {
 			iface:     "can0",
 			wantIface: "can0",
 		},
+		{
+			name:      "physical MS-CAN",
+			line:      "(1730000000.123456) can1 18FF50E5#A1B2C3D4",
+			iface:     "can1",
+			wantIface: "can1",
+		},
 	}
 
 	for _, tt := range tests {
