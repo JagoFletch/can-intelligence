@@ -64,3 +64,29 @@ func TestResolveCaptureSourceTrimsWhitespace(t *testing.T) {
 		t.Errorf("interface = %q, want vcan0", source.interfaceName)
 	}
 }
+
+func TestPhysicalCaptureSourcesKeepNetworksDistinct(t *testing.T) {
+	sources := physicalCaptureSources()
+	if len(sources) != 2 {
+		t.Fatalf("physical source count = %d, want 2", len(sources))
+	}
+
+	hs, ms := sources[0], sources[1]
+	if hs.interfaceName != "can0" || hs.networkKey != "physical:hs-can:can0" ||
+		hs.adapterSerial != hsCANAdapterSerial || hs.usbDevicePath != "1-1.3" {
+		t.Fatalf("unexpected HS-CAN source mapping: %+v", hs)
+	}
+	if hs.bitrate != 125000 {
+		t.Fatalf("HS-CAN bitrate = %d, want 125000", hs.bitrate)
+	}
+	if ms.interfaceName != "can1" || ms.networkKey != "physical:ms-can:can1" ||
+		ms.adapterSerial != msCANAdapterSerial || ms.usbDevicePath != "1-1.5" {
+		t.Fatalf("unexpected MS-CAN source mapping: %+v", ms)
+	}
+	if ms.bitrate != 0 {
+		t.Fatalf("MS-CAN bitrate = %d, want unset until measured", ms.bitrate)
+	}
+	if hs.networkKey == ms.networkKey || hs.networkName == ms.networkName {
+		t.Fatal("HS-CAN and MS-CAN must have distinct network identities")
+	}
+}
