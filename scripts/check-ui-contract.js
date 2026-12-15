@@ -30,9 +30,9 @@ requireText(main, 'await pollManualGrid(true);', 'filter action refreshes the gr
 requireText(main, 'after_frame_id=', 'live grid requests only frames after its incremental cursor');
 requireText(main, 'manualJSON("/api/activity-sessions/grid/message?', 'selected grid IDs open targeted byte/bit detail');
 requireText(main, 'manualJSON("/api/activity-sessions/grid/field-filter"', 'individual bytes and bits can be hidden and unhidden');
-requireText(main, 'Changed — reinstated', 'automatically reactivated fields are visibly distinguished');
-requireText(main, 'row.classList.add("field-collapsed")', 'hidden bytes collapse out of the detail view');
-requireText(main, 'cell.classList.add("field-collapsed")', 'hidden bits collapse out of the detail view');
+requireText(main, 'filter.status===\"reactivated\"', 'automatically reactivated fields remain visually active in the compact bit grid');
+requireText(main, 'if(byteFilter&&byteFilter.status==="hidden")row.classList.add("field-collapsed")', 'hidden bytes remain visually collapsed in the detail view');
+requireText(main, 'cell.classList.toggle("field-collapsed"', 'hidden bits remain visibly marked in the compact bit grid');
 requireText(grid, "activity_grid_field_filters WHERE session_id=? AND status='hidden'", 'hidden fields are checked during incremental live frame processing');
 requireText(gridFields, 'addStableGridFieldFilters', 'Hide Repeating hides stable fields rather than entire CAN IDs');
 requireText(gridFields, 'resetReactivatedGridFields', 'clearing activity establishes a fresh field baseline');
@@ -61,6 +61,10 @@ requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
 requireText(main, "className='message-inspector-popover'", 'selected message opens in a popover');
 requireText(main, 'is-bit-flashing', 'live bit transitions have a blue flash state');
+requireText(main, 'grid-squircle bit-grid-cell', 'frame inspector renders compact square bit cells');
+requireText(main, 'is-bit-active', 'active bits use a persistent blue highlight');
+requireText(main, 'refreshManualGridBitCells();', 'live polling refreshes bit cells without rebuilding the open inspector');
+requireText(main, 'querySelectorAll(".bit-grid-cell")', 'live bit refresh updates existing cells in place');
 requireText(main, 'aria-current', 'accessible primary navigation state');
 requireText(main, 'prefers-reduced-motion:reduce', 'reduced-motion accessibility support');
 requireText(main, 'scroll-behavior:auto!important', 'reduced-motion scroll behaviour');
