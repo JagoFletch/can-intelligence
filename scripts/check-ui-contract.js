@@ -19,7 +19,7 @@ function requireText(source, text, description) {
 requireText(main, 'let manualActivityRequestID = 0;', 'activity request generation counter');
 requireText(main, 'id="manual-analysis-mode-control"', 'session analysis mode is selected before start');
 requireText(main, 'state.cursor=Math.max(0,Number(session.start_frame_id||session.startFrameID||1)-1);', 'each network resumes from its own original frame boundary');
-requireText(main, 'after_frame_id='+state.cursor, 'each grid requests only frames after its own incremental cursor');
+requireText(main, 'after_frame_id="+state.cursor', 'each grid requests only frames after its own incremental cursor');
 requireText(main, 'manualJSON("/api/activity-preferences"', 'remembered activity mode preference is persisted');
 requireText(main, 'id="manual-grid-label-toggle"', 'labelled and compact CAN grid toggle exists');
 requireText(main, 'setInterval(()=>pollManualGrid(network),250)', 'each live network grid polls independently at 250ms');
