@@ -1346,7 +1346,6 @@ async function refresh() {
     const s = await response.json();
 
 
-    window.__canStatusInterface=s.capture_interface||'';
     if(!manualNetworkTouched&&s.capture_interface&&$('manual-network-select')){
       manualSelectedNetwork=s.capture_interface;
       $('manual-network-select').value=s.capture_interface;
@@ -1993,17 +1992,7 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   }catch(error){setText('manual-session-status','Could not reset exclusions: '+error.message);}
   finally{button.disabled=false;}
 });
-refresh().then(()=>{
-  const networkSelect=$('manual-network-select');
-  if(networkSelect&&!manualNetworkTouched){
-    const statusInterface=window.__canStatusInterface;
-    if(statusInterface&&['can0','can1','vcan0'].includes(statusInterface)){
-      manualSelectedNetwork=statusInterface;
-      networkSelect.value=statusInterface;
-    }
-  }
-  return loadActivityPreferences();
-}).then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
+refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
   .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
