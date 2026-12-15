@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -112,11 +114,15 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 }
 
 func readMileageMode() (string, error) {
-	source, err := selectedCaptureSource()
+	data, err := os.ReadFile(mileageModeFile)
 	if err != nil {
-		return "", err
+		return "", fmt.Errorf("cannot read verified mileage mode: %w", err)
 	}
-	return source.mode, nil
+	mode := strings.TrimSpace(string(data))
+	if mode != "HOME" && mode != "VAN" {
+		return "", fmt.Errorf("invalid verified mileage mode %q", mode)
+	}
+	return mode, nil
 }
 
 func automaticSourceIsSafe(source captureSource) bool {
