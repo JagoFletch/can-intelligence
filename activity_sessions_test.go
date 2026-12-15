@@ -39,7 +39,7 @@ func newActivitySessionTestApp(t *testing.T) *App {
 	}
 	capture := NewCaptureManager(db)
 	capture.mu.Lock()
-	capture.status = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
+	capture.statuses["vcan0"] = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
 	capture.mu.Unlock()
 	return &App{db: db, capture: capture}
 }
