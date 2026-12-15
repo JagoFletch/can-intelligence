@@ -222,7 +222,7 @@ func TestWaitForSavedFramesWaitsForAlreadyReceivedFrames(t *testing.T) {
 func TestWaitForSavedFramesReturnsWhenReceiverHasStopped(t *testing.T) {
 	manager := NewCaptureManager(nil)
 	manager.mu.Lock()
-	manager.status = CaptureStatus{Running: false, FramesReceived: 10, FramesSaved: 0}
+	manager.statuses["vcan0"] = CaptureStatus{Running: false, FramesReceived: 10, FramesSaved: 0}
 	manager.mu.Unlock()
 	if err := manager.waitForSavedFrames(time.Second); err != nil {
 		t.Fatalf("stopped receiver should not block activity session finalisation: %v", err)
@@ -235,7 +235,7 @@ func TestCaptureManagerStopAndWaitWaitsForFinalisation(t *testing.T) {
 	done := make(chan struct{})
 
 	manager.mu.Lock()
-	manager.session = &captureSession{
+	manager.sessions["vcan0"] = &captureSession{
 		ctx:    ctx,
 		cancel: cancel,
 		done:   done,
@@ -326,7 +326,7 @@ func TestCaptureStopsWhenDatabaseCannotSaveFrames(t *testing.T) {
 	}
 	manager.mu.Lock()
 	manager.sessions["vcan0"] = session
-	manager.status = CaptureStatus{Running: true, CaptureID: 2, Interface: "vcan0"}
+	manager.statuses["vcan0"] = CaptureStatus{Running: true, CaptureID: 2, Interface: "vcan0"}
 	manager.mu.Unlock()
 
 	go manager.runCapture(session, cmd, stdout)
@@ -397,8 +397,8 @@ func TestCaptureRetainsRawFramesWhenDerivedMetadataUpdatesFail(t *testing.T) {
 		ctx: ctx, cancel: cancel, done: make(chan struct{}),
 	}
 	manager.mu.Lock()
-	manager.session = session
-	manager.status = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
+	manager.sessions["vcan0"] = session
+	manager.statuses["vcan0"] = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
 	manager.mu.Unlock()
 
 	go manager.runCapture(session, cmd, stdout)
@@ -449,8 +449,8 @@ func TestCaptureStoresCANErrorFramesWithoutCatalogueEntry(t *testing.T) {
 		ctx: ctx, cancel: cancel, done: make(chan struct{}),
 	}
 	manager.mu.Lock()
-	manager.session = session
-	manager.status = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
+	manager.sessions["vcan0"] = session
+	manager.statuses["vcan0"] = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
 	manager.mu.Unlock()
 	go manager.runCapture(session, cmd, stdout)
 	select {
