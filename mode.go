@@ -50,6 +50,21 @@ func resolveCaptureSource(mode string) (captureSource, error) {
 
 }
 
+// captureSourcesForMode returns every receive network required in the selected
+// operating mode. HOME deliberately remains a single local virtual bus.
+func captureSourcesForMode(mode string) ([]captureSource, error) {
+	switch strings.TrimSpace(mode) {
+	case "HOME":
+		source, err := resolveCaptureSource("HOME")
+		if err != nil { return nil, err }
+		return []captureSource{source}, nil
+	case "VAN":
+		return physicalCaptureSources(), nil
+	default:
+		return nil, fmt.Errorf("invalid mileage mode %q; expected HOME or VAN", mode)
+	}
+}
+
 // physicalCaptureSources returns the independently identified vehicle buses.
 // MS-CAN bitrate deliberately remains unset until it is measured on this van.
 func physicalCaptureSources() []captureSource {
