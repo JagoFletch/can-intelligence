@@ -2,10 +2,11 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"log"
+	"os"
 	"os/exec"
+	"strings"
 	"time"
 )
 
@@ -14,8 +15,9 @@ const (
 	receiverRetryInterval = 3 * time.Second
 )
 
-// runReceiverSupervisor owns the physical/virtual interface lifecycle.
-// Raw CAN reception is independent of manually started activity sessions.
+// runReceiverSupervisor owns all receive-interface lifecycles. In VAN mode,
+// each physical bus has its own independent candump process and capture record.
+// HOME mode continues to use only vcan0.
 func (a *App) runReceiverSupervisor(ctx context.Context) {
 	ticker := time.NewTicker(receiverRetryInterval)
 	defer ticker.Stop()
@@ -25,116 +27,211 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 			return
 		}
 
-		source, sourceErr := selectedCaptureSource()
-		if sourceErr != nil {
-			a.capture.setCaptureError(sourceErr)
-			if a.capture.hasActiveSession() {
-				status := a.capture.getStatus()
-				_ = a.capture.stopAndWait()
-				if status.Interface == "can0" {
-					_, _ = canCommand("link", "set", "can0", "down")
+		mode, err := readMileageMode()
+		if err != nil {
+			log.Printf("Automatic CAN receiver is waiting for a verified mode: %v", err)
+			_ = a.capture.stopAndWait()
+			for _, name := range []string{"can0", "can1"} {
+				if canInterfacePresentFor(name) {
+					canControlMutex.Lock()
+					if output, downErr := canCommand("link", "set", name, "down"); downErr != nil {
+						log.Printf("Could not leave %s DOWN without a verified mode: %s (%v)", name, output, downErr)
+					}
+					canControlMutex.Unlock()
 				}
 			}
 		} else {
-			status := a.capture.getStatus()
-			if status.Running && status.Interface != source.interfaceName {
-				if err := a.capture.stopAndWait(); err != nil {
-					log.Printf("Could not stop receiver after network change: %v", err)
+			sources, sourceErr := captureSourcesForMode(mode)
+			if sourceErr != nil {
+				log.Printf("Automatic CAN receiver cannot select sources: %v", sourceErr)
+			} else {
+				desired := make(map[string]bool, len(sources))
+				for _, source := range sources {
+					desired[source.interfaceName] = true
 				}
-				if status.Interface == "can0" {
-					if output, err := canCommand("link", "set", "can0", "down"); err != nil {
-						log.Printf("Could not stop old HS-CAN interface: %s (%v)", output, err)
+
+				// VAN mode is all-or-nothing: both labelled adapters must be
+				// present on their approved USB ports before either physical bus
+				// is allowed to run.
+				var adapterValidationErr error
+				if mode == "VAN" {
+					for _, source := range sources {
+						if err := verifyCANAdapterIdentity(source.interfaceName); err != nil {
+							adapterValidationErr = fmt.Errorf("%s adapter identity validation failed: %w", source.interfaceName, err)
+							break
+						}
 					}
 				}
-			}
-
-			status = a.capture.getStatus()
-			if status.Running && source.interfaceName == "can0" {
-				details := canInterfaceDetails()
-				if !canAdapterPresent() || !canInterfacePresent() || !canInterfaceUp() ||
-					!canDetailsAreSafeAtBitrate(details, automaticHSCanBitrate) {
-					_ = a.capture.stopAndWait()
-					if status.Interface == "can0" {
-						_, _ = canCommand("link", "set", "can0", "down")
+				if adapterValidationErr != nil {
+					log.Printf("Physical CAN capture is disabled until both adapters are verified: %v", adapterValidationErr)
+					// Do not leave the HOME-mode receiver running after switching
+					// to VAN mode when the physical adapter pair is incomplete.
+					_ = a.capture.stopAndWaitInterface("vcan0")
+					for _, name := range []string{"can0", "can1"} {
+						_ = a.capture.stopAndWaitInterface(name)
+						if canInterfacePresentFor(name) {
+							canControlMutex.Lock()
+							_, _ = canCommand("link", "set", name, "down")
+							canControlMutex.Unlock()
+						}
 					}
-					status = a.capture.getStatus()
+				} else {
+				// Stop only networks that are no longer part of the selected mode.
+				for _, name := range []string{"can0", "can1", "vcan0"} {
+					if desired[name] {
+						continue
+					}
+					if a.capture.getStatusForInterface(name).Running {
+						if err := a.capture.stopAndWaitInterface(name); err != nil {
+							log.Printf("Could not stop %s after mode change: %v", name, err)
+						}
+					}
+					if name == "can0" || name == "can1" {
+						canControlMutex.Lock()
+						if _, err := canCommand("link", "set", name, "down"); err != nil && canInterfacePresentFor(name) {
+							log.Printf("Could not leave %s DOWN after mode change: %v", name, err)
+						}
+						canControlMutex.Unlock()
+					}
 				}
-			}
 
-			if !status.Running {
-				canControlMutex.Lock()
-				if ctx.Err() != nil {
+				for _, source := range sources {
+					if ctx.Err() != nil {
+						return
+					}
+					status := a.capture.getStatusForInterface(source.interfaceName)
+					if status.Running && !automaticSourceIsSafe(source) {
+						if err := a.capture.stopAndWaitInterface(source.interfaceName); err != nil {
+							log.Printf("Could not stop unsafe receiver on %s: %v", source.interfaceName, err)
+						}
+						if source.networkType == "physical" {
+							canControlMutex.Lock()
+							_, _ = canCommand("link", "set", source.interfaceName, "down")
+							canControlMutex.Unlock()
+						}
+						status = a.capture.getStatusForInterface(source.interfaceName)
+					}
+					if status.Running {
+						continue
+					}
+
+					// MS-CAN stays physically DOWN until its bitrate has been
+					// established for this vehicle. Never guess 125 or 500 kbit/s.
+					if source.networkType == "physical" && source.bitrate == 0 {
+						canControlMutex.Lock()
+						if canInterfacePresentFor(source.interfaceName) {
+							_, _ = canCommand("link", "set", source.interfaceName, "down")
+						}
+						canControlMutex.Unlock()
+						log.Printf("%s bitrate has not yet been established; interface remains DOWN", source.networkName)
+						continue
+					}
+
+					canControlMutex.Lock()
+					if ctx.Err() != nil {
+						canControlMutex.Unlock()
+						return
+					}
+					configErr := ensureAutomaticCaptureSource(source)
+					if configErr == nil && ctx.Err() == nil {
+						configErr = a.capture.startSource(source)
+					}
 					canControlMutex.Unlock()
-					return
-				}
-				configErr := ensureAutomaticCaptureSource(source)
-				if configErr == nil && ctx.Err() == nil {
-					configErr = a.capture.start()
-				}
-				if ctx.Err() != nil && source.interfaceName == "can0" {
-					_, _ = canCommand("link", "set", "can0", "down")
-				}
-				canControlMutex.Unlock()
 
-				if errors.Is(configErr, errOdometerModeChanged) {
-					log.Printf("Odometer acquisition paused because the selected network mode changed")
-				} else if configErr != nil {
-					a.capture.setCaptureError(configErr)
-				} else if a.capture.getStatus().Running {
-					log.Printf("Automatic receive pipeline running on %s", source.interfaceName)
+					if configErr != nil {
+						log.Printf("Automatic receiver on %s is waiting: %v", source.interfaceName, configErr)
+					} else if a.capture.getStatusForInterface(source.interfaceName).Running {
+						log.Printf("Automatic receive pipeline running on %s", source.interfaceName)
+					}
+				}
 				}
 			}
 		}
 
 		select {
 		case <-ctx.Done():
+			_ = a.capture.stopAndWait()
 			return
 		case <-ticker.C:
 		}
 	}
 }
 
+func readMileageMode() (string, error) {
+	data, err := os.ReadFile(mileageModeFile)
+	if err != nil {
+		return "", fmt.Errorf("cannot read verified mileage mode: %w", err)
+	}
+	mode := strings.TrimSpace(string(data))
+	if mode != "HOME" && mode != "VAN" {
+		return "", fmt.Errorf("invalid verified mileage mode %q", mode)
+	}
+	return mode, nil
+}
+
+func automaticSourceIsSafe(source captureSource) bool {
+	if source.networkType == "virtual" {
+		return source.interfaceName == "vcan0" && interfaceIsUp("vcan0")
+	}
+	if source.networkType != "physical" || source.bitrate <= 0 {
+		return false
+	}
+	if verifyCANAdapterIdentity(source.interfaceName) != nil || !canInterfacePresentFor(source.interfaceName) || !canInterfaceUpFor(source.interfaceName) {
+		return false
+	}
+	details, err := canInterfaceDetailsFor(source.interfaceName)
+	return err == nil && canDetailsAreSafeAtBitrate(details, source.bitrate)
+}
+
 func ensureAutomaticCaptureSource(source captureSource) error {
 	switch source.networkType {
 	case "physical":
-		if source.interfaceName != "can0" {
+		if source.interfaceName != "can0" && source.interfaceName != "can1" {
 			return fmt.Errorf("refusing automatic setup of unapproved physical interface %q", source.interfaceName)
 		}
-		if !canAdapterPresent() {
-			return fmt.Errorf("CANable V2 adapter (1d50:606f) is not connected")
+		if err := verifyCANAdapterIdentity(source.interfaceName); err != nil {
+			if canInterfacePresentFor(source.interfaceName) {
+				_, _ = canCommand("link", "set", source.interfaceName, "down")
+			}
+			return fmt.Errorf("physical CAN adapter identity check failed: %w", err)
 		}
-		if !canInterfacePresent() {
-			return fmt.Errorf("CANable driver has not created can0")
+		if !canInterfacePresentFor(source.interfaceName) {
+			return fmt.Errorf("CANable driver has not created %s", source.interfaceName)
 		}
-		if canInterfaceUp() {
-			details := canInterfaceDetails()
-			if canDetailsAreSafeAtBitrate(details, automaticHSCanBitrate) {
+		if source.bitrate != 125000 && source.bitrate != 500000 {
+			return fmt.Errorf("bitrate for %s has not been established; interface remains DOWN", source.interfaceName)
+		}
+		if canInterfaceUpFor(source.interfaceName) {
+			details, err := canInterfaceDetailsFor(source.interfaceName)
+			if err == nil && canDetailsAreSafeAtBitrate(details, source.bitrate) {
 				return nil
 			}
-			if output, err := canCommand("link", "set", "can0", "down"); err != nil {
-				return fmt.Errorf("cannot stop incorrectly configured can0: %s (%w)", output, err)
+			if output, err := canCommand("link", "set", source.interfaceName, "down"); err != nil {
+				return fmt.Errorf("cannot stop incorrectly configured %s: %s (%w)", source.interfaceName, output, err)
 			}
 		}
-		if output, err := canCommand("link", "set", "can0", "down"); err != nil {
-			return fmt.Errorf("cannot prepare can0 for safe configuration: %s (%w)", output, err)
+		if output, err := canCommand("link", "set", source.interfaceName, "down"); err != nil {
+			return fmt.Errorf("cannot prepare %s for safe configuration: %s (%w)", source.interfaceName, output, err)
 		}
-		output, err := canCommand("link", "set", "can0", "type", "can",
-			"bitrate", fmt.Sprint(automaticHSCanBitrate), "listen-only", "on")
+		output, err := canCommand("link", "set", source.interfaceName, "type", "can",
+			"bitrate", fmt.Sprint(source.bitrate), "listen-only", "on")
 		if err != nil {
-			return fmt.Errorf("cannot configure can0 at %d bit/s in listen-only mode: %s (%w)", automaticHSCanBitrate, output, err)
+			return fmt.Errorf("cannot configure %s at %d bit/s in listen-only mode: %s (%w)", source.interfaceName, source.bitrate, output, err)
 		}
-		if !canDetailsAreSafeAtBitrate(canInterfaceDetails(), automaticHSCanBitrate) {
-			_, _ = canCommand("link", "set", "can0", "down")
-			return fmt.Errorf("can0 listen-only configuration could not be verified; interface left DOWN")
+		details, err := canInterfaceDetailsFor(source.interfaceName)
+		if err != nil || !canDetailsAreSafeAtBitrate(details, source.bitrate) {
+			_, _ = canCommand("link", "set", source.interfaceName, "down")
+			return fmt.Errorf("%s listen-only configuration could not be verified; interface left DOWN", source.interfaceName)
 		}
-		output, err = canCommand("link", "set", "can0", "up")
+		output, err = canCommand("link", "set", source.interfaceName, "up")
 		if err != nil {
-			_, _ = canCommand("link", "set", "can0", "down")
-			return fmt.Errorf("cannot bring can0 UP: %s (%w)", output, err)
+			_, _ = canCommand("link", "set", source.interfaceName, "down")
+			return fmt.Errorf("cannot bring %s UP: %s (%w)", source.interfaceName, output, err)
 		}
-		if !canDetailsAreSafeAtBitrate(canInterfaceDetails(), automaticHSCanBitrate) {
-			_, _ = canCommand("link", "set", "can0", "down")
-			return fmt.Errorf("can0 listen-only protection failed verification after startup; interface left DOWN")
+		details, err = canInterfaceDetailsFor(source.interfaceName)
+		if err != nil || !canDetailsAreSafeAtBitrate(details, source.bitrate) {
+			_, _ = canCommand("link", "set", source.interfaceName, "down")
+			return fmt.Errorf("%s listen-only protection failed verification after startup; interface left DOWN", source.interfaceName)
 		}
 		return nil
 
@@ -162,14 +259,14 @@ func ensureAutomaticCaptureSource(source captureSource) error {
 }
 
 func canInterfaceNamedPresent(name string) bool {
-	if name != "vcan0" && name != "can0" {
+	if name != "vcan0" && name != "can0" && name != "can1" {
 		return false
 	}
 	return interfaceIsPresent(name)
 }
 
 func interfaceIsPresent(name string) bool {
-	if name != "vcan0" && name != "can0" {
+	if name != "vcan0" && name != "can0" && name != "can1" {
 		return false
 	}
 	_, err := canCommand("-o", "link", "show", "dev", name)

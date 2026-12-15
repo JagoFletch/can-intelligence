@@ -38,17 +38,42 @@ func canAdapterPresent() bool {
 }
 
 func canInterfacePresent() bool {
-	_, err := os.Stat("/sys/class/net/can0")
+	return canInterfaceNamedPresent("can0")
+}
+
+func canInterfacePresentFor(name string) bool {
+	if name != "can0" && name != "can1" {
+		return false
+	}
+	_, err := os.Stat("/sys/class/net/" + name)
 	return err == nil
 }
 
 func canInterfaceDetails() string {
-	output, _ := canCommand("-details", "link", "show", "can0")
+	output, _ := canInterfaceDetailsFor("can0")
 	return output
 }
 
+func canInterfaceDetailsFor(name string) (string, error) {
+	if name != "can0" && name != "can1" {
+		return "", fmt.Errorf("unapproved physical CAN interface %q", name)
+	}
+	output, err := canCommand("-details", "link", "show", name)
+	if err != nil {
+		return "", fmt.Errorf("cannot read %s configuration: %s (%w)", name, output, err)
+	}
+	return output, nil
+}
+
 func canInterfaceUp() bool {
-	output, err := canCommand("-o", "link", "show", "dev", "can0")
+	return canInterfaceUpFor("can0")
+}
+
+func canInterfaceUpFor(name string) bool {
+	if name != "can0" && name != "can1" {
+		return false
+	}
+	output, err := canCommand("-o", "link", "show", "dev", name)
 	if err != nil {
 		return false
 	}
@@ -116,11 +141,17 @@ func canDetailsAreSafeAtBitrate(details string, expectedBitrate int) bool {
 // canInterfaceState reports whether can0 is UP and distinguishes a failed
 // status query from an interface that is confirmed DOWN.
 func canInterfaceState() (bool, error) {
-	output, err := canCommand("-o", "link", "show", "dev", "can0")
-	if err != nil {
-		return false, fmt.Errorf("cannot determine can0 state: %w (%s)", err, output)
-	}
+	return canInterfaceStateFor("can0")
+}
 
+func canInterfaceStateFor(name string) (bool, error) {
+	if name != "can0" && name != "can1" {
+		return false, fmt.Errorf("unapproved physical CAN interface %q", name)
+	}
+	output, err := canCommand("-o", "link", "show", "dev", name)
+	if err != nil {
+		return false, fmt.Errorf("cannot determine %s state: %w (%s)", name, err, output)
+	}
 	return parseCANInterfaceState(output)
 }
 

@@ -28,11 +28,11 @@ func (a *App) handleActivityGrid(w http.ResponseWriter,r *http.Request) {
  if r.Method!=http.MethodGet { w.Header().Set("Allow","GET");writeJSON(w,405,map[string]string{"error":"GET required"});return }
  sid,e:=strconv.ParseInt(r.URL.Query().Get("session_id"),10,64);if e!=nil||sid<=0 { writeJSON(w,400,map[string]string{"error":"Valid session_id required"});return }
  cursor,e:=strconv.ParseInt(r.URL.Query().Get("after_frame_id"),10,64);if e!=nil||cursor<0 { writeJSON(w,400,map[string]string{"error":"Valid after_frame_id required"});return }
- var network,start,end int64;var mode,status string
- e=a.db.QueryRow("SELECT network_id,start_frame_id,COALESCE(end_frame_id,0),analysis_mode,status FROM activity_sessions WHERE id=?",sid).Scan(&network,&start,&end,&mode,&status)
+ var network,start,end int64;var mode,status,interfaceName string
+ e=a.db.QueryRow("SELECT network_id,start_frame_id,COALESCE(end_frame_id,0),analysis_mode,status,interface FROM activity_sessions WHERE id=?",sid).Scan(&network,&start,&end,&mode,&status,&interfaceName)
  if e==sql.ErrNoRows { writeJSON(w,404,map[string]string{"error":"Session not found"});return };if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };if mode!=activityModeGrid { writeJSON(w,409,map[string]string{"error":"Session is not in Live CAN grid mode"});return }
  var persistedCursor int64;if err:=a.db.QueryRow("SELECT last_processed_frame_id FROM activity_grid_session_state WHERE session_id=?",sid).Scan(&persistedCursor);err!=nil&&err!=sql.ErrNoRows { writeJSON(w,500,map[string]string{"error":err.Error()});return };if persistedCursor>cursor { cursor=persistedCursor }
- if cursor<start-1 { cursor=start-1 };if status=="active" { if a.capture!=nil { _=a.capture.waitForSavedFrames(150*time.Millisecond) };if e=a.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM can_frames").Scan(&end);e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return } }
+ if cursor<start-1 { cursor=start-1 };if status=="active" { if a.capture!=nil { _=a.capture.waitForSavedFramesOnInterface(interfaceName,150*time.Millisecond) };if e=a.db.QueryRow("SELECT COALESCE(MAX(id),0) FROM can_frames").Scan(&end);e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return } }
  if e=convertLegacyGridIDFiltersToFields(a.db,network,sid,start,end);e!=nil { writeJSON(w,500,map[string]string{"error":"Cannot convert legacy whole-ID filters to field monitoring: "+e.Error()});return }
  type gridFieldMonitor struct { canID int64; extended int; startBit,bitLength,lastValue int; lastCheckedFrameID int64; reactivatedAt int64; reactivatedValue int }
  monitors:=map[string][]*gridFieldMonitor{}
@@ -75,13 +75,13 @@ func (w *gridInternalResponseWriter) Write(p []byte) (int,error) { if w.status==
 func (a *App) handleActivityGridFilter(w http.ResponseWriter,r *http.Request) {
  if r.Method!=http.MethodPost { w.Header().Set("Allow","POST");writeJSON(w,405,map[string]string{"error":"POST required"});return }
  var req struct { SessionID int64 `json:"session_id"`; Action string `json:"action"` };if json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&req)!=nil||req.SessionID<=0 { writeJSON(w,400,map[string]string{"error":"Valid session_id required"});return }
- var mode,status string;var networkID,startFrameID int64;if e:=a.db.QueryRow("SELECT analysis_mode,status,network_id,start_frame_id FROM activity_sessions WHERE id=?",req.SessionID).Scan(&mode,&status,&networkID,&startFrameID);e!=nil { writeJSON(w,404,map[string]string{"error":"Session not found"});return };if mode!=activityModeGrid||(status!="active"&&req.Action!="restore") { writeJSON(w,409,map[string]string{"error":"This grid filter action requires an active Live CAN grid session"});return }
+ var mode,status,interfaceName string;var networkID,startFrameID int64;if e:=a.db.QueryRow("SELECT analysis_mode,status,network_id,start_frame_id,interface FROM activity_sessions WHERE id=?",req.SessionID).Scan(&mode,&status,&networkID,&startFrameID,&interfaceName);e!=nil { writeJSON(w,404,map[string]string{"error":"Session not found"});return };if mode!=activityModeGrid||(status!="active"&&req.Action!="restore") { writeJSON(w,409,map[string]string{"error":"This grid filter action requires an active Live CAN grid session"});return }
  if req.Action=="restore" { tx,e:=a.db.Begin();if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };defer tx.Rollback();if _,e=tx.Exec("DELETE FROM activity_grid_filters WHERE session_id=?",req.SessionID);e==nil { _,e=tx.Exec("UPDATE activity_grid_field_filters SET status='unhidden',updated_at=? WHERE session_id=?",time.Now().UTC().Format(time.RFC3339Nano),req.SessionID) };if e==nil { _,e=tx.Exec("INSERT INTO activity_grid_session_state(session_id,clear_through_frame_id) VALUES(?,0) ON CONFLICT(session_id) DO UPDATE SET clear_through_frame_id=0",req.SessionID) };if e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };if e=tx.Commit();e!=nil { writeJSON(w,500,map[string]string{"error":e.Error()});return };writeJSON(w,200,map[string]any{"ok":true,"restored":true});return }
  if req.Action!="hide_regular"&&req.Action!="clear_to_now" { writeJSON(w,400,map[string]string{"error":"action must be hide_regular, clear_to_now or restore"});return }
  // Bring the incremental grid statistics fully up to date before taking the
  // filter boundary. The nested grid request uses the persisted cursor and
  // processes every saved frame through its own exact high-water mark.
- if a.capture!=nil { if e:=a.capture.waitForSavedFrames(3*time.Second);e!=nil { writeJSON(w,503,map[string]string{"error":e.Error()});return } }
+ if a.capture!=nil { if e:=a.capture.waitForSavedFramesOnInterface(interfaceName,3*time.Second);e!=nil { writeJSON(w,503,map[string]string{"error":e.Error()});return } }
  internalRequest, requestErr := http.NewRequest(http.MethodGet, fmt.Sprintf("/api/activity-sessions/grid?session_id=%d&after_frame_id=0", req.SessionID), nil)
  if requestErr != nil { writeJSON(w,500,map[string]string{"error":requestErr.Error()});return }
  internalResponse := &gridInternalResponseWriter{}

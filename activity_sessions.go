@@ -97,8 +97,16 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Continuous CAN receiver is not available"})
 		return
 	}
-	var request struct { AnalysisMode string `json:"analysis_mode"` }
-	if r.Body != nil { if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&request);err!=nil&&err!=io.EOF { writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid session analysis mode"});return } }
+	var request struct {
+		AnalysisMode string `json:"analysis_mode"`
+		Interface    string `json:"interface"`
+	}
+	if r.Body != nil {
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil && err != io.EOF {
+			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid session request"})
+			return
+		}
+	}
 	mode := strings.ToLower(strings.TrimSpace(request.AnalysisMode))
 	if mode == "" {
 		if err := a.db.QueryRow("SELECT value FROM app_preferences WHERE preference_key='default_activity_mode'").Scan(&mode); err != nil && err != sql.ErrNoRows { writeJSON(w,500,map[string]string{"error":"Cannot read default activity mode: "+err.Error()}); return }
@@ -106,7 +114,27 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 	if mode == "" { mode = activityModeControl }
 	if mode != activityModeControl && mode != activityModeGrid { writeJSON(w,400,map[string]string{"error":"analysis_mode must be control or grid"}); return }
 	_, _ = a.db.Exec("INSERT INTO app_preferences(preference_key,value,updated_at) VALUES('default_activity_mode',?,?) ON CONFLICT(preference_key) DO UPDATE SET value=excluded.value,updated_at=excluded.updated_at",mode,time.Now().UTC().Format(time.RFC3339Nano))
-	captureStatus := a.capture.getStatus()
+	interfaceName := strings.TrimSpace(request.Interface)
+	if interfaceName == "" {
+		// Backwards-compatible default: choose the first active receiver in
+		// deterministic bus order. The UI sends an explicit interface whenever
+		// the user has selected a network.
+		for _, candidate := range []string{"can0", "can1", "vcan0"} {
+			if a.capture.getStatusForInterface(candidate).Running {
+				interfaceName = candidate
+				break
+			}
+		}
+		if interfaceName == "" {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "No automatic CAN receiver is currently running"})
+			return
+		}
+	}
+	if interfaceName != "can0" && interfaceName != "can1" && interfaceName != "vcan0" {
+		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Unsupported CAN interface"})
+		return
+	}
+	captureStatus := a.capture.getStatusForInterface(interfaceName)
 	if !captureStatus.Running || captureStatus.CaptureID <= 0 {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "Wait for the automatic CAN receiver to be running before starting an activity session"})
 		return
@@ -126,12 +154,12 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 	defer tx.Rollback()
 
 	var activeCount int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM activity_sessions WHERE status = 'active'`).Scan(&activeCount); err != nil {
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM activity_sessions WHERE status = 'active' AND network_id = ?`, networkID).Scan(&activeCount); err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot check active activity session: " + err.Error()})
 		return
 	}
 	if activeCount > 0 {
-		writeJSON(w, http.StatusConflict, map[string]string{"error": "An activity session is already active; end it before starting another"})
+		writeJSON(w, http.StatusConflict, map[string]string{"error": "An activity session is already active on this CAN network; end it before starting another"})
 		return
 	}
 
@@ -182,10 +210,19 @@ func (a *App) handleActivitySessionEnd(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "A valid session_id is required; no session was ended"})
 		return
 	}
-	// Drain frames already received by candump before fixing this exact session's
-	// end boundary. Continuous reception remains active throughout the wait.
+	// Resolve the selected session's network before draining that receiver.
+	var interfaceName string
+	if err := a.db.QueryRow(`SELECT interface FROM activity_sessions WHERE id = ? AND status = 'active'`, request.SessionID).Scan(&interfaceName); err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			writeJSON(w, http.StatusConflict, map[string]string{"error": "The selected session is not active; no session was ended"})
+			return
+		}
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot determine the selected session network: " + err.Error()})
+		return
+	}
+	// Drain only the selected network; the other CAN receiver continues normally.
 	if a.capture != nil {
-		if err := a.capture.waitForSavedFrames(3 * time.Second); err != nil {
+		if err := a.capture.waitForSavedFramesOnInterface(interfaceName, 3*time.Second); err != nil {
 			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
 			return
 		}

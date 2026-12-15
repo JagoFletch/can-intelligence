@@ -97,6 +97,7 @@ func main() {
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/odometer", app.handleOdometer)
+	mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)
 	mux.HandleFunc("/api/activity-sessions", app.handleActivitySessions)
 	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
 	mux.HandleFunc("/api/activity-preferences", app.handleActivityPreferences)
@@ -346,14 +347,14 @@ func (a *App) runOdometerAcquisition(parent context.Context) {
 	source,err:=selectedCaptureSource()
 	if err==nil&&(source.networkType!="physical"||source.interfaceName!="can0"){err=errOdometerModeChanged}
 	captureWasRunning:=false
-	if err==nil{captureWasRunning=a.capture.getStatus().Running;if captureWasRunning{err=a.capture.stopAndWait()}}
+	if err==nil{captureWasRunning=a.capture.getStatusForInterface("can0").Running;if captureWasRunning{err=a.capture.stopAndWaitInterface("can0")}}
 	if err==nil&&ctx.Err()==nil{err=ensureAutomaticCaptureSource(source)}
 	if err==nil&&ctx.Err()==nil{err=a.acquireOdometer(ctx)}
 	if ctx.Err()!=nil&&err==nil{err=ctx.Err()}
 	if captureWasRunning{
 		current,sourceErr:=selectedCaptureSource()
 		if sourceErr==nil&&current.networkType=="physical"&&current.interfaceName=="can0"{
-			if setupErr:=ensureAutomaticCaptureSource(current);setupErr!=nil{if err==nil{err=fmt.Errorf("odometer read completed but HS-CAN could not be restored: %w",setupErr)}}else if startErr:=a.capture.start();startErr!=nil{if err==nil{err=fmt.Errorf("odometer read completed but passive capture could not restart: %w",startErr)}}
+			if setupErr:=ensureAutomaticCaptureSource(current);setupErr!=nil{if err==nil{err=fmt.Errorf("odometer read completed but HS-CAN could not be restored: %w",setupErr)}}else if startErr:=a.capture.startSource(current);startErr!=nil{if err==nil{err=fmt.Errorf("odometer read completed but passive capture could not restart: %w",startErr)}}
 		}
 	}
 	a.odometer.finish(err)
@@ -959,6 +960,14 @@ td,th { border-bottom-color:var(--line-soft)!important; }
       </div>
     </div>
     <div class="notice">Passive monitoring only at this stage. No CAN frames are being transmitted and no vehicle settings are being changed.</div>
+    <div class="panel" style="margin-top:14px">
+      <div class="panel-head"><strong>MS-CAN bitrate discovery</strong><span class="metric-note">Not yet established</span></div>
+      <div class="panel-body">
+        <p class="metric-note">Use only when the second verified CANable is physically connected to the vehicle's MS-CAN bus, the vehicle is stationary and the ignition is on. The test listens at 125,000 and 500,000 bit/s; it does not transmit.</p>
+        <button class="action-button primary" id="ms-bitrate-discover" type="button">Test MS-CAN bitrate</button>
+        <div class="control-message" id="ms-bitrate-result" role="status" aria-live="polite">MS-CAN remains disabled until its bitrate is established and reviewed.</div>
+      </div>
+    </div>
   </section>
 
   <section id="discoveries" hidden>
@@ -992,6 +1001,12 @@ td,th { border-bottom-color:var(--line-soft)!important; }
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="10" y="3" width="5" height="5" rx="1"/><rect x="17" y="3" width="4" height="5" rx="1"/><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="17" y="10" width="4" height="5" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/><rect x="10" y="17" width="5" height="4" rx="1"/><rect x="17" y="17" width="4" height="4" rx="1"/></svg>
             </button>
           </div>
+          <label for="manual-network-select" class="metric-note" style="align-self:center">Network</label>
+          <select id="manual-network-select" aria-label="Signal Activity CAN network" style="min-height:42px;max-width:150px;padding:6px 9px;border:1px solid var(--line);border-radius:9px;background:var(--surface-raised);color:var(--text)">
+            <option value="can0">HS-CAN</option>
+            <option value="can1">MS-CAN</option>
+            <option value="vcan0">Virtual CAN</option>
+          </select>
           <button id="manual-session-start" class="activity-mode-button session-action session-start" type="button" aria-label="Start session" title="Start session">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none"/></svg>
           </button>
@@ -1036,6 +1051,8 @@ const $ = id => document.getElementById(id);
 
 // Explicit state for the manual Signal Activity workflow.
 let manualSelectedSessionID = 0;
+let manualSelectedNetwork = 'can0';
+let manualNetworkTouched = false;
 let manualSelectedSessionStartFrameID = 1;
 let manualActivityBusy = false;
 let manualActivityPayload = null;
@@ -1338,6 +1355,10 @@ async function refresh() {
     const s = await response.json();
 
 
+    if(!manualNetworkTouched&&s.capture_interface&&$('manual-network-select')){
+      manualSelectedNetwork=s.capture_interface;
+      $('manual-network-select').value=s.capture_interface;
+    }
     setText('selected-mode',s.network_type==='virtual'?'HOME':s.network_type==='physical'?'VAN':'Unavailable');
     setText('selected-capture-source',s.capture_interface||'Unavailable');
     setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
@@ -1598,7 +1619,7 @@ function updateManualSessionControls() {
 }
 async function refreshManualSessions(preferredSessionID=0) {
   const data=await manualJSON('/api/activity-sessions');
-  const sessions=data.sessions||[];
+  const sessions=(data.sessions||[]).filter(item=>item.interface===manualSelectedNetwork);
   const active=sessions.find(item=>item.status==='active')||null;
   manualActiveSessionID=active?Number(active.id):0;
   // Resume an active session automatically. A completed session is retained
@@ -1907,7 +1928,7 @@ $('manual-session-start').addEventListener('click',async()=>{
   startButton.disabled=true;
   let data;
   try {
-    data=await manualJSON('/api/activity-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({analysis_mode:manualAnalysisMode})});
+    data=await manualJSON('/api/activity-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({analysis_mode:manualAnalysisMode,interface:manualSelectedNetwork})});
   } catch(error) {
     try {await refreshManualSessions(manualSelectedSessionID);} catch(refreshError) {}
     setText('manual-session-status','Start request failed or was not confirmed: '+error.message+'. Check the session list before trying again.');
@@ -1929,6 +1950,28 @@ $('manual-session-start').addEventListener('click',async()=>{
     setText('manual-session-status',activityLoaded
       ? 'Session #'+createdSessionID+' started. Receiver remains running.'
       : 'Session #'+createdSessionID+' started, but its activity view could not be refreshed.');
+});
+$('manual-network-select').addEventListener('change',async(event)=>{
+  manualSelectedNetwork=event.target.value;
+  manualNetworkTouched=true;
+  manualSelectedSessionID=0;
+  manualSelectedSessionStatus='';
+  manualSelectedMessageKey='';
+  manualActivityPayload=null;
+  if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}
+  updateManualSessionControls();
+  try{
+    await refreshManualSessions();
+    if(manualSelectedSessionID){
+      if(manualCurrentSessionMode==='grid'){
+        const selected={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};
+        startManualGrid(selected);
+      }else await loadManualActivity(true);
+    }else{
+      renderManualActivity();
+      setText('manual-session-status','No active session on '+manualSelectedNetwork+'. Start one when the receiver is available.');
+    }
+  }catch(error){setText('manual-session-status','Could not load '+manualSelectedNetwork+' sessions: '+error.message);}
 });
 $('manual-session-end').addEventListener('click',async()=>{
   const sessionID=manualSelectedSessionID;
@@ -1958,8 +2001,32 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   }catch(error){setText('manual-session-status','Could not reset exclusions: '+error.message);}
   finally{button.disabled=false;}
 });
-refresh();
-loadActivityPreferences().then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
+$('ms-bitrate-discover').addEventListener('click',async()=>{
+  const button=$('ms-bitrate-discover');
+  if(button.disabled)return;
+  if(!window.confirm('Confirm the vehicle is stationary, the ignition is on, and the second verified CANable is connected to MS-CAN. The test is listen-only and will leave can1 DOWN. Continue?'))return;
+  button.disabled=true;
+  $('ms-bitrate-result').textContent='Testing 125,000 and 500,000 bit/s in listen-only mode…';
+  try{
+    const response=await fetch('/api/can/ms-bitrate-discovery',{method:'POST',headers:{'Accept':'application/json'}});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+    const lines=[];
+    for(const probe of (data.probes||[])){
+      lines.push((probe.bitrate/1000)+' kbit/s · '+probe.valid_frames+' valid frames · '+probe.status);
+      if(probe.error)lines.push('  '+probe.error);
+    }
+    lines.push(data.recommendation||'No recommendation returned.');
+    lines.push('Interface left DOWN: '+(data.interface_left_down?'verified':'NOT verified'));
+    lines.push(data.transmission||'');
+    $('ms-bitrate-result').textContent=lines.filter(Boolean).join('\n');
+  }catch(error){
+    $('ms-bitrate-result').textContent='Bitrate discovery did not complete: '+error.message+'. Keep MS-CAN disabled.';
+  }finally{
+    button.disabled=false;
+  }
+});
+refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
   .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));

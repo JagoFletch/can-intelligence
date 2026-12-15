@@ -37,6 +37,15 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 		"application": map[string]interface{}{
 			"health": "ok",
 			"capture": a.capture.getStatus(),
+			"capture_networks": map[string]CaptureStatus{
+				"HS-CAN": a.capture.getStatusForInterface("can0"),
+				"MS-CAN": a.capture.getStatusForInterface("can1"),
+				"Virtual CAN": a.capture.getStatusForInterface("vcan0"),
+			},
+		},
+		"adapter_identity": map[string]string{
+			"HS-CAN": adapterIdentityDiagnostic("can0"),
+			"MS-CAN": adapterIdentityDiagnostic("can1"),
 		},
 		"commands": map[string]diagnosticCommandResult{},
 		"database": map[string]interface{}{},
@@ -57,10 +66,13 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 
 	commands := map[string][]string{
 		"usb_devices": {"lsusb"},
-		"can_interface": {"ip", "-details", "link", "show", "can0"},
+		"hs_can_interface": {"ip", "-details", "link", "show", "can0"},
+		"ms_can_interface": {"ip", "-details", "link", "show", "can1"},
 		"virtual_interface": {"ip", "-details", "link", "show", "vcan0"},
-		"interface_counters": {"ip", "-s", "link", "show", "can0"},
-		"can_driver": {"ethtool", "-i", "can0"},
+		"hs_can_counters": {"ip", "-s", "link", "show", "can0"},
+		"ms_can_counters": {"ip", "-s", "link", "show", "can1"},
+		"hs_can_driver": {"ethtool", "-i", "can0"},
+		"ms_can_driver": {"ethtool", "-i", "can1"},
 		"service": {"systemctl", "show", "can-intelligence", "--no-pager", "--property=ActiveState,SubState,MainPID,ExecMainStatus"},
 		"recent_application_log": {"journalctl", "-u", "can-intelligence", "-n", "35", "--no-pager", "--output=short-iso"},
 		"network_mode": {"cat", "/run/mileage-mode"},
@@ -108,3 +120,10 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, report)
 }
 
+
+func adapterIdentityDiagnostic(interfaceName string) string {
+	if err := verifyCANAdapterIdentity(interfaceName); err != nil {
+		return err.Error()
+	}
+	return "verified"
+}

@@ -118,6 +118,12 @@ func TestParseCandumpLineAcceptsSelectedInterfaces(t *testing.T) {
 			iface:     "can0",
 			wantIface: "can0",
 		},
+		{
+			name:      "physical MS-CAN",
+			line:      "(1730000000.123456) can1 18FF50E5#A1B2C3D4",
+			iface:     "can1",
+			wantIface: "can1",
+		},
 	}
 
 	for _, tt := range tests {
@@ -151,8 +157,8 @@ func TestParseCandumpLineRejectsWrongInterface(t *testing.T) {
 		},
 		{
 			name:  "unsupported interface",
-			line:  "(1730000000.123456) can1 123#11223344",
-			iface: "can1",
+			line:  "(1730000000.123456) can2 123#11223344",
+			iface: "can2",
 		},
 	}
 
@@ -173,7 +179,7 @@ func TestCaptureManagerHasActiveSession(t *testing.T) {
 	}
 
 	manager.mu.Lock()
-	manager.session = &captureSession{}
+	manager.sessions["vcan0"] = &captureSession{}
 	manager.mu.Unlock()
 
 	if !manager.hasActiveSession() {
@@ -181,7 +187,7 @@ func TestCaptureManagerHasActiveSession(t *testing.T) {
 	}
 
 	manager.mu.Lock()
-	manager.session = nil
+	delete(manager.sessions, "vcan0")
 	manager.mu.Unlock()
 
 	if manager.hasActiveSession() {
@@ -192,13 +198,15 @@ func TestCaptureManagerHasActiveSession(t *testing.T) {
 func TestWaitForSavedFramesWaitsForAlreadyReceivedFrames(t *testing.T) {
 	manager := NewCaptureManager(nil)
 	manager.mu.Lock()
-	manager.status = CaptureStatus{Running: true, FramesReceived: 10, FramesSaved: 0}
+	manager.statuses["vcan0"] = CaptureStatus{Running: true, FramesReceived: 10, FramesSaved: 0}
 	manager.mu.Unlock()
 
 	go func() {
 		time.Sleep(30 * time.Millisecond)
 		manager.mu.Lock()
-		manager.status.FramesSaved = 10
+		status := manager.statuses["vcan0"]
+		status.FramesSaved = 10
+		manager.statuses["vcan0"] = status
 		manager.mu.Unlock()
 	}()
 
@@ -214,7 +222,7 @@ func TestWaitForSavedFramesWaitsForAlreadyReceivedFrames(t *testing.T) {
 func TestWaitForSavedFramesReturnsWhenReceiverHasStopped(t *testing.T) {
 	manager := NewCaptureManager(nil)
 	manager.mu.Lock()
-	manager.status = CaptureStatus{Running: false, FramesReceived: 10, FramesSaved: 0}
+	manager.statuses["vcan0"] = CaptureStatus{Running: false, FramesReceived: 10, FramesSaved: 0}
 	manager.mu.Unlock()
 	if err := manager.waitForSavedFrames(time.Second); err != nil {
 		t.Fatalf("stopped receiver should not block activity session finalisation: %v", err)
@@ -227,7 +235,7 @@ func TestCaptureManagerStopAndWaitWaitsForFinalisation(t *testing.T) {
 	done := make(chan struct{})
 
 	manager.mu.Lock()
-	manager.session = &captureSession{
+	manager.sessions["vcan0"] = &captureSession{
 		ctx:    ctx,
 		cancel: cancel,
 		done:   done,
@@ -317,8 +325,8 @@ func TestCaptureStopsWhenDatabaseCannotSaveFrames(t *testing.T) {
 		done:          make(chan struct{}),
 	}
 	manager.mu.Lock()
-	manager.session = session
-	manager.status = CaptureStatus{Running: true, CaptureID: 2, Interface: "vcan0"}
+	manager.sessions["vcan0"] = session
+	manager.statuses["vcan0"] = CaptureStatus{Running: true, CaptureID: 2, Interface: "vcan0"}
 	manager.mu.Unlock()
 
 	go manager.runCapture(session, cmd, stdout)
@@ -389,8 +397,8 @@ func TestCaptureRetainsRawFramesWhenDerivedMetadataUpdatesFail(t *testing.T) {
 		ctx: ctx, cancel: cancel, done: make(chan struct{}),
 	}
 	manager.mu.Lock()
-	manager.session = session
-	manager.status = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
+	manager.sessions["vcan0"] = session
+	manager.statuses["vcan0"] = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
 	manager.mu.Unlock()
 
 	go manager.runCapture(session, cmd, stdout)
@@ -441,8 +449,8 @@ func TestCaptureStoresCANErrorFramesWithoutCatalogueEntry(t *testing.T) {
 		ctx: ctx, cancel: cancel, done: make(chan struct{}),
 	}
 	manager.mu.Lock()
-	manager.session = session
-	manager.status = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
+	manager.sessions["vcan0"] = session
+	manager.statuses["vcan0"] = CaptureStatus{Running: true, CaptureID: 1, Interface: "vcan0"}
 	manager.mu.Unlock()
 	go manager.runCapture(session, cmd, stdout)
 	select {
