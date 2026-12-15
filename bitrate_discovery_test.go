@@ -78,3 +78,17 @@ func TestPassiveBitrateProbeRejectsUnapprovedTargets(t *testing.T) {
 		t.Fatal("probe duration above five seconds must be rejected")
 	}
 }
+
+
+func TestAssessPassiveBitrateRequiresBothCandidateRates(t *testing.T) {
+	probes := []bitrateProbeResult{
+		{Bitrate: 125000, ValidFrames: 25},
+	}
+	if rate, _ := assessPassiveBitrateProbes(probes, msCANMinimumFrames); rate != 0 {
+		t.Fatalf("single-rate result established %d bit/s without testing the alternative", rate)
+	}
+	probes = append(probes, bitrateProbeResult{Bitrate: 125000, ValidFrames: 25})
+	if rate, _ := assessPassiveBitrateProbes(probes, msCANMinimumFrames); rate != 0 {
+		t.Fatalf("duplicate-rate result established %d bit/s", rate)
+	}
+}
