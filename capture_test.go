@@ -157,8 +157,8 @@ func TestParseCandumpLineRejectsWrongInterface(t *testing.T) {
 		},
 		{
 			name:  "unsupported interface",
-			line:  "(1730000000.123456) can1 123#11223344",
-			iface: "can1",
+			line:  "(1730000000.123456) can2 123#11223344",
+			iface: "can2",
 		},
 	}
 
