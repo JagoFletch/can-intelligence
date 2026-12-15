@@ -258,3 +258,51 @@ func TestRecoverInterruptedActivitySessionsPreservesFrameBoundary(t *testing.T) 
 		t.Fatalf("recovered session = %q ending at frame %d; want interrupted at frame 2", status, endFrameID)
 	}
 }
+
+func TestActivitySessionsCanRunSimultaneouslyOnDifferentNetworks(t *testing.T) {
+	app := newActivitySessionTestApp(t)
+
+	var hsNetworkID int64
+	if _, err := app.db.Exec(`
+		INSERT INTO networks(name,interface,description,created_at,network_type,network_key)
+		VALUES('Ford Transit HS-CAN','can0','Test HS-CAN network','2026-12-15T00:00:00Z','physical','physical:hs-can:can0')
+	`); err != nil {
+		t.Fatal(err)
+	}
+	if err := app.db.QueryRow(`SELECT id FROM networks WHERE network_key='physical:hs-can:can0'`).Scan(&hsNetworkID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := app.db.Exec(`
+		INSERT INTO captures(id,started_at,interface,mode,frame_count,network_id)
+		VALUES(2,'2026-12-15T00:00:00Z','can0','listen-only',0,?)
+	`, hsNetworkID); err != nil {
+		t.Fatal(err)
+	}
+	app.capture.mu.Lock()
+	app.capture.statuses["can0"] = CaptureStatus{Running:true,CaptureID:2,Interface:"can0"}
+	app.capture.mu.Unlock()
+
+	for _, iface := range []string{"vcan0","can0"} {
+		req := httptest.NewRequest(http.MethodPost,"/api/activity-sessions/start",strings.NewReader(`{"interface":"`+iface+`"}`))
+		res := httptest.NewRecorder()
+		app.handleActivitySessionStart(res,req)
+		if res.Code != http.StatusOK {
+			t.Fatalf("start session on %s: status=%d body=%s",iface,res.Code,res.Body.String())
+		}
+	}
+
+	var activeCount int
+	if err := app.db.QueryRow(`SELECT COUNT(*) FROM activity_sessions WHERE status='active'`).Scan(&activeCount); err != nil {
+		t.Fatal(err)
+	}
+	if activeCount != 2 {
+		t.Fatalf("active sessions = %d, want one per network (2)",activeCount)
+	}
+
+	duplicate := httptest.NewRequest(http.MethodPost,"/api/activity-sessions/start",strings.NewReader(`{"interface":"vcan0"}`))
+	duplicateResult := httptest.NewRecorder()
+	app.handleActivitySessionStart(duplicateResult,duplicate)
+	if duplicateResult.Code != http.StatusConflict {
+		t.Fatalf("duplicate same-network session status=%d, want conflict; body=%s",duplicateResult.Code,duplicateResult.Body.String())
+	}
+}
