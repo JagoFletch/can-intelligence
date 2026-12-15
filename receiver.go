@@ -118,9 +118,11 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 					// MS-CAN stays physically DOWN until its bitrate has been
 					// established for this vehicle. Never guess 125 or 500 kbit/s.
 					if source.networkType == "physical" && source.bitrate == 0 {
+						canControlMutex.Lock()
 						if canInterfacePresentFor(source.interfaceName) {
 							_, _ = canCommand("link", "set", source.interfaceName, "down")
 						}
+						canControlMutex.Unlock()
 						log.Printf("%s bitrate has not yet been established; interface remains DOWN", source.networkName)
 						continue
 					}
