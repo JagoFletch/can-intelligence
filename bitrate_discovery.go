@@ -116,6 +116,16 @@ func (a *App) handleMSCANBitrateDiscovery(w http.ResponseWriter, r *http.Request
 		writeJSON(w, http.StatusInternalServerError, result)
 		return
 	}
+	// Persist only a successful, unambiguous passive candidate. It remains
+	// disabled until the user explicitly confirms this exact bitrate.
+	if result.DetectedBitrate > 0 {
+		if err := saveMSCANCandidate(a.db, result.DetectedBitrate); err != nil {
+			result.DetectedBitrate = 0
+			result.Recommendation = "A candidate was detected but could not be saved. MS-CAN remains disabled: " + err.Error()
+		} else {
+			result.CandidateSaved = true
+		}
+	}
 	writeJSON(w, http.StatusOK, result)
 }
 
