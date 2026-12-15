@@ -48,6 +48,18 @@ func TestMSCANCandidateMustBeExplicitlyConfirmed(t *testing.T) {
 	}
 }
 
+func TestNewDiscoveryInvalidatesPreviousCandidate(t *testing.T) {
+	db := newMSCANConfigTestDB(t)
+	if err := saveMSCANCandidate(db, 125000); err != nil { t.Fatal(err) }
+	if err := clearMSCANCandidate(db); err != nil { t.Fatal(err) }
+	value, err := readMSCANPreference(db, msCANCandidateBitratePreference)
+	if err != nil { t.Fatal(err) }
+	if value != "" { t.Fatalf("stale candidate remains available: %s", value) }
+	confirmed, err := readConfirmedMSCANBitrate(db)
+	if err != nil { t.Fatal(err) }
+	if confirmed != 0 { t.Fatalf("clearing a candidate changed confirmed bitrate to %d", confirmed) }
+}
+
 func TestReadConfirmedMSCANBitrateRejectsInvalidStoredValue(t *testing.T) {
 	db := newMSCANConfigTestDB(t)
 	for _, value := range []string{"0", "250000", "125000x", "-1"} {
