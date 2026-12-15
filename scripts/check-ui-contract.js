@@ -8,6 +8,7 @@ const grid = fs.readFileSync('activity_grid.go', 'utf8');
 const gridFields = fs.readFileSync('activity_grid_fields.go', 'utf8');
 const recovery = fs.readFileSync('session.go', 'utf8');
 const capture = fs.readFileSync('capture.go', 'utf8');
+const bitrateDiscovery = fs.readFileSync('bitrate_discovery.go', 'utf8');
 const exporter = fs.readFileSync('scripts/export-dataset.sh', 'utf8');
 
 function requireText(source, text, description) {
@@ -58,6 +59,16 @@ requireText(main, "bulkButton.textContent='Exclude baseline'", 'activity baselin
 requireText(main, 'payload.baseline_applied&&bit.baseline_changed', 'baseline comparisons reveal changed bits');
 requireText(main, "refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions())", 'status and activity preferences load before the selected network session workspace');
 requireText(main, 'id="manual-network-select"', 'Signal Activity exposes a CAN network selector');
+requireText(main, 'id="ms-bitrate-discover"', 'overview exposes passive MS-CAN bitrate discovery');
+requireText(main, "window.confirm('Confirm the vehicle is stationary", 'bitrate discovery requires explicit stationary-vehicle confirmation');
+requireText(main, "fetch('/api/can/ms-bitrate-discovery'", 'overview control calls the passive MS-CAN discovery endpoint');
+requireText(main, 'mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)', 'passive MS-CAN discovery endpoint is registered');
+requireText(bitrateDiscovery, '"listen-only", "on"', 'both candidate bitrate probes are configured listen-only');
+requireText(bitrateDiscovery, 'candump", "-L", interfaceName', 'bitrate discovery only listens to received CAN frames');
+requireText(bitrateDiscovery, 'assessPassiveBitrateProbes', 'bitrate is assessed from both passive candidate tests');
+requireText(bitrateDiscovery, 'InterfaceLeftDown: true', 'discovery reports the required final interface state');
+requireText(bitrateDiscovery, 'Both rates produced sufficient valid frames', 'ambiguous bitrate results are not accepted');
+requireText(bitrateDiscovery, 'canControlMutex.Lock()', 'bitrate discovery is serialised with the receiver supervisor');
 requireText(main, 'interface:manualSelectedNetwork', 'activity session start is bound to the selected CAN network');
 requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture interface');
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
