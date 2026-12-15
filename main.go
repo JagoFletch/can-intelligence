@@ -960,6 +960,14 @@ td,th { border-bottom-color:var(--line-soft)!important; }
       </div>
     </div>
     <div class="notice">Passive monitoring only at this stage. No CAN frames are being transmitted and no vehicle settings are being changed.</div>
+    <div class="panel" style="margin-top:14px">
+      <div class="panel-head"><strong>MS-CAN bitrate discovery</strong><span class="metric-note">Not yet established</span></div>
+      <div class="panel-body">
+        <p class="metric-note">Use only when the second verified CANable is physically connected to the vehicle's MS-CAN bus, the vehicle is stationary and the ignition is on. The test listens at 125,000 and 500,000 bit/s; it does not transmit.</p>
+        <button class="action-button primary" id="ms-bitrate-discover" type="button">Test MS-CAN bitrate</button>
+        <div class="control-message" id="ms-bitrate-result" role="status" aria-live="polite">MS-CAN remains disabled until its bitrate is established and reviewed.</div>
+      </div>
+    </div>
   </section>
 
   <section id="discoveries" hidden>
@@ -1992,6 +2000,31 @@ $('manual-noise-reset').addEventListener('click',async()=>{
     setText('manual-session-status','Reset complete. Removed '+result.removed+' background-noise exclusions; historical data retained.');
   }catch(error){setText('manual-session-status','Could not reset exclusions: '+error.message);}
   finally{button.disabled=false;}
+});
+$('ms-bitrate-discover').addEventListener('click',async()=>{
+  const button=$('ms-bitrate-discover');
+  if(button.disabled)return;
+  if(!window.confirm('Confirm the vehicle is stationary, the ignition is on, and the second verified CANable is connected to MS-CAN. The test is listen-only and will leave can1 DOWN. Continue?'))return;
+  button.disabled=true;
+  $('ms-bitrate-result').textContent='Testing 125,000 and 500,000 bit/s in listen-only mode…';
+  try{
+    const response=await fetch('/api/can/ms-bitrate-discovery',{method:'POST',headers:{'Accept':'application/json'}});
+    const data=await response.json();
+    if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
+    const lines=[];
+    for(const probe of (data.probes||[])){
+      lines.push((probe.bitrate/1000)+' kbit/s · '+probe.valid_frames+' valid frames · '+probe.status);
+      if(probe.error)lines.push('  '+probe.error);
+    }
+    lines.push(data.recommendation||'No recommendation returned.');
+    lines.push('Interface left DOWN: '+(data.interface_left_down?'verified':'NOT verified'));
+    lines.push(data.transmission||'');
+    $('ms-bitrate-result').textContent=lines.filter(Boolean).join('\n');
+  }catch(error){
+    $('ms-bitrate-result').textContent='Bitrate discovery did not complete: '+error.message+'. Keep MS-CAN disabled.';
+  }finally{
+    button.disabled=false;
+  }
 });
 refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
   .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
