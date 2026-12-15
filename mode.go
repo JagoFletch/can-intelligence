@@ -80,7 +80,7 @@ func physicalCaptureSources() []captureSource {
 			networkType:   "physical",
 			networkKey:    "physical:ms-can:can1",
 			networkName:   "Ford Transit MS-CAN",
-			bitrate:       0,
+			bitrate:       readConfirmedMSCANBitrate(),
 			description:   "Ford Transit MS-CAN via second labelled CANable adapter",
 			adapterSerial: msCANAdapterSerial,
 			usbDevicePath: "1-1.5",
