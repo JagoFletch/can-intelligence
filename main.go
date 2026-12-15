@@ -2093,13 +2093,12 @@ $('ms-bitrate-confirm').addEventListener('click',async()=>{
   }finally{button.disabled=false;}
 });
 refreshMSCANConfiguration();
-refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
-  .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
+refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions()).catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
 setInterval(refresh,3000);
 setInterval(()=>{
-  if(manualSelectedSessionID>0&&manualSelectedSessionID===manualActiveSessionID&&manualSelectedSessionStatus==='active'&&manualCurrentSessionMode==='control')
+  if(manualSelectedSessionID>0&&manualSelectedSessionStatus==='active'&&manualCurrentSessionMode==='control')
     loadManualActivity();
 },1500);
 </script>
