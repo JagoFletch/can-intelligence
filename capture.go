@@ -16,10 +16,10 @@ import (
 )
 
 type CaptureManager struct {
-	db      *sql.DB
-	mu      sync.Mutex
-	session *captureSession
-	status  CaptureStatus
+	db       *sql.DB
+	mu       sync.Mutex
+	sessions map[string]*captureSession
+	statuses map[string]CaptureStatus
 }
 
 type captureSession struct {
@@ -69,17 +69,47 @@ type parsedCANFrame struct {
 
 func NewCaptureManager(db *sql.DB) *CaptureManager {
 	return &CaptureManager{
-		db: db,
-		status: CaptureStatus{
-			Interface: "None",
-		},
+		db:       db,
+		sessions: make(map[string]*captureSession),
+		statuses: make(map[string]CaptureStatus),
 	}
 }
 
+func (m *CaptureManager) getStatusForInterface(name string) CaptureStatus {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	status, ok := m.statuses[name]
+	if !ok {
+		return CaptureStatus{Interface: name}
+	}
+	return status
+}
+
+// getStatus preserves the legacy single-status API while reporting whether
+// any independently managed receiver is running.
 func (m *CaptureManager) getStatus() CaptureStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.status
+	var combined CaptureStatus
+	combined.Interface = "None"
+	for _, name := range []string{"can0", "can1", "vcan0"} {
+		status, ok := m.statuses[name]
+		if !ok {
+			continue
+		}
+		if status.Running && !combined.Running {
+			combined = status
+		}
+		combined.FramesReceived += status.FramesReceived
+		combined.FramesSaved += status.FramesSaved
+		if status.Error != "" {
+			combined.Error = status.Error
+		}
+	}
+	if combined.Interface == "None" {
+		return CaptureStatus{Interface: "None"}
+	}
+	return combined
 }
 
 func parseCandumpLine(line string, expectedInterface string) (parsedCANFrame, error) {
@@ -236,16 +266,19 @@ func interfaceIsUp(name string) bool {
 }
 
 func (m *CaptureManager) start() error {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-
-	if m.session != nil {
-		return fmt.Errorf("a capture is already running")
-	}
-
 	source, err := selectedCaptureSource()
 	if err != nil {
 		return fmt.Errorf("cannot select capture source: %w", err)
+	}
+	return m.startSource(source)
+}
+
+func (m *CaptureManager) startSource(source captureSource) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	if m.sessions[source.interfaceName] != nil {
+		return fmt.Errorf("a capture is already running on %s", source.interfaceName)
 	}
 
 	if !interfaceIsUp(source.interfaceName) {
@@ -253,18 +286,21 @@ func (m *CaptureManager) start() error {
 	}
 
 	if source.networkType == "physical" {
-		if source.interfaceName != "can0" {
-			return fmt.Errorf("physical capture source is not an approved HS-CAN configuration")
+		if source.interfaceName != "can0" && source.interfaceName != "can1" {
+			return fmt.Errorf("physical capture source is not an approved vehicle CAN interface")
 		}
-		if !canAdapterPresent() || !canInterfacePresent() {
-			return fmt.Errorf("CANable adapter or can0 interface not detected")
+		if err := verifyCANAdapterIdentity(source.interfaceName); err != nil {
+			return fmt.Errorf("physical CAN adapter identity check failed: %w", err)
 		}
-		details := canInterfaceDetails()
+		details, err := canInterfaceDetailsFor(source.interfaceName)
+		if err != nil {
+			return err
+		}
 		bitrate, supported := configuredCANBitrate(details)
-		if !supported || !canDetailsAreSafeAtBitrate(details, bitrate) {
-			return fmt.Errorf("can0 must be configured at 125000 or 500000 bit/s in verified listen-only mode")
+		if !supported || (source.bitrate > 0 && bitrate != source.bitrate) ||
+			!canDetailsAreSafeAtBitrate(details, bitrate) {
+			return fmt.Errorf("%s must be configured at its verified bitrate in listen-only mode", source.interfaceName)
 		}
-		// Record the actual interface bitrate, not the VAN mode's default.
 		source.bitrate = bitrate
 	}
 
@@ -359,8 +395,8 @@ func (m *CaptureManager) start() error {
 		done:          make(chan struct{}),
 	}
 
-	m.session = session
-	m.status = CaptureStatus{
+	m.sessions[source.interfaceName] = session
+	m.statuses[source.interfaceName] = CaptureStatus{
 		Running:   true,
 		CaptureID: captureID,
 		Interface: source.interfaceName,
@@ -459,7 +495,9 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		// derived factual message catalogue so a catalogue/schema problem can
 		// never roll back already received CAN frames or stop raw capture.
 		m.mu.Lock()
-		m.status.FramesSaved += int64(len(batch))
+		status := m.statuses[session.interfaceName]
+		status.FramesSaved += int64(len(batch))
+		m.statuses[session.interfaceName] = status
 		m.mu.Unlock()
 
 		if !captureMetadataUpdatesDisabled {
@@ -531,8 +569,10 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			}
 			batch = append(batch, frame)
 			m.mu.Lock()
-			m.status.FramesReceived++
-			m.status.LastFrameAt = frame.timestamp
+			status := m.statuses[session.interfaceName]
+			status.FramesReceived++
+			status.LastFrameAt = frame.timestamp
+			m.statuses[session.interfaceName] = status
 			m.mu.Unlock()
 			if len(batch) >= 100 && !flush() {
 				storageFailed = true
@@ -562,13 +602,15 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	}
 
 	m.mu.Lock()
-	m.status.Running = false
+	status := m.statuses[session.interfaceName]
+	status.Running = false
+	m.statuses[session.interfaceName] = status
 	m.mu.Unlock()
 
 	_, dbErr := m.db.Exec(
 		`UPDATE captures SET ended_at = ?, frame_count = ? WHERE id = ?`,
 		time.Now().UTC().Format(time.RFC3339Nano),
-		m.getStatus().FramesSaved,
+		m.getStatusForInterface(session.interfaceName).FramesSaved,
 		session.id,
 	)
 	if dbErr != nil {
@@ -576,8 +618,8 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 	}
 
 	m.mu.Lock()
-	if m.session == session {
-		m.session = nil
+	if m.sessions[session.interfaceName] == session {
+		delete(m.sessions, session.interfaceName)
 	}
 	m.mu.Unlock()
 }
@@ -593,24 +635,35 @@ func (m *CaptureManager) setCaptureError(err error) {
 		return
 	}
 	m.mu.Lock()
-	m.status.Error = err.Error()
+	for name, status := range m.statuses {
+		if status.Running {
+			status.Error = err.Error()
+			m.statuses[name] = status
+		}
+	}
 	m.mu.Unlock()
 	log.Printf("CAN capture: %v", err)
 }
 
 func (m *CaptureManager) stop() error {
-	session := m.activeCaptureSession()
-	if session == nil {
-		return fmt.Errorf("no capture is running")
+	source, err := selectedCaptureSource()
+	if err != nil {
+		return err
 	}
+	return m.stopInterface(source.interfaceName)
+}
 
+func (m *CaptureManager) stopInterface(name string) error {
+	session := m.activeCaptureSession(name)
+	if session == nil {
+		return fmt.Errorf("no capture is running on %s", name)
+	}
 	session.cancel()
-
 	select {
 	case <-session.done:
 		return nil
 	case <-time.After(5 * time.Second):
-		return fmt.Errorf("capture process did not stop within five seconds")
+		return fmt.Errorf("capture process on %s did not stop within five seconds", name)
 	}
 }
 
@@ -618,28 +671,57 @@ func (m *CaptureManager) stop() error {
 // handler, shutdown must not proceed while the capture goroutine is still
 // draining candump output or finalising its database transaction.
 func (m *CaptureManager) stopAndWait() error {
-	session := m.activeCaptureSession()
+	m.mu.Lock()
+	sessions := make([]*captureSession, 0, len(m.sessions))
+	for _, session := range m.sessions {
+		sessions = append(sessions, session)
+	}
+	m.mu.Unlock()
+	for _, session := range sessions {
+		session.cancel()
+	}
+	for _, session := range sessions {
+		<-session.done
+	}
+	return nil
+}
+
+func (m *CaptureManager) stopAndWaitInterface(name string) error {
+	session := m.activeCaptureSession(name)
 	if session == nil {
 		return nil
 	}
-
 	session.cancel()
 	<-session.done
 	return nil
 }
 
-func (m *CaptureManager) activeCaptureSession() *captureSession {
+func (m *CaptureManager) activeCaptureSession(name string) *captureSession {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	return m.session
+	return m.sessions[name]
 }
 
 // waitForSavedFrames waits until every frame already parsed by the receiver
 // has been committed to SQLite. It does not pause or stop CAN reception.
 func (m *CaptureManager) waitForSavedFrames(timeout time.Duration) error {
+	return m.waitForSavedFramesOnInterface("", timeout)
+}
+
+func (m *CaptureManager) waitForSavedFramesOnInterface(name string, timeout time.Duration) error {
 	m.mu.Lock()
-	target := m.status.FramesReceived
-	running := m.status.Running
+	var target int64
+	var running bool
+	if name == "" {
+		for _, status := range m.statuses {
+			target += status.FramesReceived
+			running = running || status.Running
+		}
+	} else {
+		status := m.statuses[name]
+		target = status.FramesReceived
+		running = status.Running
+	}
 	m.mu.Unlock()
 	if !running || target == 0 {
 		return nil
@@ -651,8 +733,18 @@ func (m *CaptureManager) waitForSavedFrames(timeout time.Duration) error {
 	defer ticker.Stop()
 	for {
 		m.mu.Lock()
-		saved := m.status.FramesSaved
-		stillRunning := m.status.Running
+		var saved int64
+		var stillRunning bool
+		if name == "" {
+			for _, status := range m.statuses {
+				saved += status.FramesSaved
+				stillRunning = stillRunning || status.Running
+			}
+		} else {
+			status := m.statuses[name]
+			saved = status.FramesSaved
+			stillRunning = status.Running
+		}
 		m.mu.Unlock()
 		if saved >= target || !stillRunning {
 			return nil
@@ -761,6 +853,5 @@ func (m *CaptureManager) handleRecentFrames(w http.ResponseWriter, r *http.Reque
 func (m *CaptureManager) hasActiveSession() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-
-	return m.session != nil
+	return len(m.sessions) > 0
 }
