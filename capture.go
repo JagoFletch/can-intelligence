@@ -90,26 +90,33 @@ func (m *CaptureManager) getStatusForInterface(name string) CaptureStatus {
 func (m *CaptureManager) getStatus() CaptureStatus {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	var combined CaptureStatus
-	combined.Interface = "None"
+	var primary CaptureStatus
+	primary.Interface = "None"
+	var received, saved int64
+	var lastError string
 	for _, name := range []string{"can0", "can1", "vcan0"} {
 		status, ok := m.statuses[name]
 		if !ok {
 			continue
 		}
-		if status.Running && !combined.Running {
-			combined = status
-		}
-		combined.FramesReceived += status.FramesReceived
-		combined.FramesSaved += status.FramesSaved
+		received += status.FramesReceived
+		saved += status.FramesSaved
 		if status.Error != "" {
-			combined.Error = status.Error
+			lastError = status.Error
+		}
+		if status.Running && !primary.Running {
+			primary = status
 		}
 	}
-	if combined.Interface == "None" {
-		return CaptureStatus{Interface: "None"}
+	if primary.Interface == "None" {
+		return CaptureStatus{Interface: "None", FramesReceived: received, FramesSaved: saved, Error: lastError}
 	}
-	return combined
+	primary.FramesReceived = received
+	primary.FramesSaved = saved
+	if lastError != "" {
+		primary.Error = lastError
+	}
+	return primary
 }
 
 func parseCandumpLine(line string, expectedInterface string) (parsedCANFrame, error) {
