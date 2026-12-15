@@ -9,6 +9,7 @@ const gridFields = fs.readFileSync('activity_grid_fields.go', 'utf8');
 const recovery = fs.readFileSync('session.go', 'utf8');
 const capture = fs.readFileSync('capture.go', 'utf8');
 const bitrateDiscovery = fs.readFileSync('bitrate_discovery.go', 'utf8');
+const receiver = fs.readFileSync('receiver.go', 'utf8');
 const exporter = fs.readFileSync('scripts/export-dataset.sh', 'utf8');
 
 function requireText(source, text, description) {
@@ -17,17 +18,17 @@ function requireText(source, text, description) {
 
 requireText(main, 'let manualActivityRequestID = 0;', 'activity request generation counter');
 requireText(main, 'id="manual-analysis-mode-control"', 'session analysis mode is selected before start');
-requireText(main, 'manualSelectedSessionStartFrameID=current?Number(current.start_frame_id)||1:1;', 'grid session resume honours its original frame boundary');
-requireText(main, 'start_frame_id:manualSelectedSessionStartFrameID', 'resumed grid does not replay pre-session CAN frames');
+requireText(main, 'state.cursor=Math.max(0,Number(session.start_frame_id||session.startFrameID||1)-1);', 'each network resumes from its own original frame boundary');
+requireText(main, 'after_frame_id="+state.cursor', 'each grid requests only frames after its own incremental cursor');
 requireText(main, 'manualJSON("/api/activity-preferences"', 'remembered activity mode preference is persisted');
 requireText(main, 'id="manual-grid-label-toggle"', 'labelled and compact CAN grid toggle exists');
-requireText(main, 'setInterval(pollManualGrid,250)', 'live grid polls at 250ms while active');
+requireText(main, 'setInterval(()=>pollManualGrid(network),250)', 'each live network grid polls independently at 250ms');
 const gridPollSource=main.slice(main.indexOf('async function pollManualGrid'),main.indexOf('function startManualGrid'));
 assert.ok(!gridPollSource.includes('showManualGridMessage('), 'routine grid polling must not rebuild the open frame inspector');
 requireText(main, 'if(!manualSelectedMessageKey)renderManualActivity();', 'routine control polling preserves the open frame inspector');
-requireText(main, 'async function pollManualGrid(allowDuringFilter=false)', 'filter actions can explicitly request a synchronised grid refresh');
+requireText(main, 'async function pollManualGrid(network,allowDuringFilter=false)', 'each network has its own live grid poller');
 requireText(main, 'manualGridFilterBusy&&!allowDuringFilter', 'ordinary polling remains paused while a filter is being applied');
-requireText(main, 'await pollManualGrid(true);', 'filter action refreshes the grid despite its own busy guard');
+requireText(main, 'await pollManualGrid(network,true);', 'filter action refreshes only its own network grid');
 requireText(main, 'after_frame_id=', 'live grid requests only frames after its incremental cursor');
 requireText(main, 'manualJSON("/api/activity-sessions/grid/message?', 'selected grid IDs open targeted byte/bit detail');
 requireText(main, 'manualJSON("/api/activity-sessions/grid/field-filter"', 'individual bytes and bits can be hidden and unhidden');
@@ -42,9 +43,9 @@ requireText(main, 'Name this CAN message', 'grid message can be manually registe
 requireText(main, "bitLength===8?'byte':'bit'", 'individual bytes and bits can be registered through the signal definition editor');
 requireText(main, "bitLength===8?'byte':'bit'", 'individual bits can be registered with the signal definition editor');
 requireText(grid, 'activity_grid_session_state', 'session-wide clear-to-now boundary is persisted');
-requireText(main, 'const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;', 'workspace resumes only active or explicitly retained session');
-requireText(main, 'manualCurrentSessionMode===\'grid\'?(startManualGrid(data.session),true):await loadManualActivity(true)', 'start session opens only its selected analysis mode');
-requireText(main, 'if(manualCurrentSessionMode===\'grid\'){await pollManualGrid();', 'end session retains the correct analysis workspace');
+requireText(main, 'const networkSessions=sessions.filter(item=>item.interface===network);', 'each network independently selects its own activity session');
+
+
 requireText(sessions, 'ORDER BY id DESC', 'session API returns newest session first');
 requireText(main, 'requestID!==manualActivityRequestID||sessionID!==manualSelectedSessionID', 'stale activity response guard');
 requireText(main, "if(!sessionID){", 'empty session selection handling');
@@ -52,28 +53,48 @@ requireText(main, "setText('manual-session-summary','Choose a session to inspect
 requireText(main, "save.disabled=!canAnnotate", 'message/field discovery disabled during active session');
 requireText(main, 'markByte.disabled=!canAnnotate||activeNoise.has(byteKey)', 'byte exclusion disabled during active session');
 requireText(main, 'markBit.disabled=!canAnnotate||activeNoise.has(bitKey)', 'bit exclusion disabled during active session');
-requireText(main, "manualSelectedSessionID===manualActiveSessionID", 'end button tied to selected active session');
-requireText(main, 'body:JSON.stringify({session_id:sessionID})', 'end request includes exact session ID');
+
+requireText(main, 'body:JSON.stringify({session_id:state.sessionID})', 'each end request includes its exact network session ID');
 requireText(main, "manualJSON('/api/activity-sessions/activity/reset'", 'activity reset uses its dedicated endpoint');
 requireText(main, "bulkButton.textContent='Exclude baseline'", 'activity baseline control has clear semantics');
 requireText(main, 'payload.baseline_applied&&bit.baseline_changed', 'baseline comparisons reveal changed bits');
 requireText(main, "refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions())", 'status and activity preferences load before the selected network session workspace');
-requireText(main, 'id="manual-network-select"', 'Signal Activity exposes a CAN network selector');
+assert.ok(!main.includes('id="manual-network-select"'), 'simultaneous view must not require an exclusive network selector');
+requireText(main, 'id="manual-grid-can0"', 'HS-CAN has its own live grid');
+requireText(main, 'id="manual-grid-can1"', 'MS-CAN has its own live grid');
+requireText(main, 'manualGridStates = {', 'each CAN network has independent session, cursor, messages and polling state');
+requireText(main, 'showManualGridMessage(item,network)', 'message inspector is bound to the network whose grid was selected');
+requireText(main, 'manualGridInspectorRequest', 'message inspector invalidates stale asynchronous responses');
+requireText(main, 'requestToken!==manualGridInspectorRequest', 'message inspector checks request generation before rendering');
+requireText(main, 'network!==manualGridInspectorNetwork', 'message inspector rejects responses from a previously selected network');
+
+requireText(main, "status.network_type==='physical'?['can0','can1']:['vcan0']", 'VAN starts both physical networks and HOME keeps its virtual network');
 requireText(main, 'id="ms-bitrate-discover"', 'overview exposes passive MS-CAN bitrate discovery');
 requireText(main, "window.confirm('Confirm the vehicle is stationary", 'bitrate discovery requires explicit stationary-vehicle confirmation');
 requireText(main, "fetch('/api/can/ms-bitrate-discovery'", 'overview control calls the passive MS-CAN discovery endpoint');
 requireText(main, 'mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)', 'passive MS-CAN discovery endpoint is registered');
+requireText(main, 'id="ms-bitrate-confirm"', 'detected MS-CAN bitrate requires an explicit confirmation control');
+requireText(main, "fetch('/api/can/ms-bitrate-discovery'", 'passive MS-CAN discovery is requested from the UI');
+requireText(main, "manualJSON('/api/can/ms-bitrate'", 'confirmed MS-CAN bitrate is sent to the configuration endpoint');
+requireText(main, 'mux.HandleFunc("/api/can/ms-bitrate", app.handleMSCANConfiguration)', 'MS-CAN configuration endpoint is registered');
+requireText(bitrateDiscovery, 'saveMSCANCandidate(a.db, result.DetectedBitrate)', 'only successful passive candidates are persisted');
+const mscanConfig=fs.readFileSync('mscan_config.go','utf8');
+requireText(mscanConfig, 'msCANConfirmedBitratePreference', 'confirmed MS-CAN bitrate is stored persistently');
+requireText(mscanConfig, 'candidateText != strconv.Itoa(request.Bitrate)', 'confirmation must match the latest detected candidate');
+requireText(receiver, 'canDetailsAreSafeAtBitrate(details, source.bitrate)', 'MS-CAN remains listen-only when automatically configured');
 requireText(bitrateDiscovery, '"listen-only", "on"', 'both candidate bitrate probes are configured listen-only');
 requireText(bitrateDiscovery, 'candump", "-L", interfaceName', 'bitrate discovery only listens to received CAN frames');
 requireText(bitrateDiscovery, 'assessPassiveBitrateProbes', 'bitrate is assessed from both passive candidate tests');
 requireText(bitrateDiscovery, 'InterfaceLeftDown: true', 'discovery reports the required final interface state');
 requireText(bitrateDiscovery, 'Both rates produced sufficient valid frames', 'ambiguous bitrate results are not accepted');
 requireText(bitrateDiscovery, 'canControlMutex.Lock()', 'bitrate discovery is serialised with the receiver supervisor');
-requireText(main, 'interface:manualSelectedNetwork', 'activity session start is bound to the selected CAN network');
+requireText(main, 'interface:network', 'activity session start is bound to each automatic network');
 requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture interface');
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
 requireText(main, "className='message-inspector-popover'", 'selected message opens in a popover');
 requireText(main, 'is-bit-flashing', 'live bit transitions have a blue flash state');
+requireText(main, 'mscan-grid-item', 'MS-CAN activity tiles have a distinct network class');
+requireText(main, '@keyframes mscan-aqua-flash', 'MS-CAN live activity flashes teal/aquamarine');
 requireText(main, 'grid-squircle bit-grid-cell', 'frame inspector renders compact square bit cells');
 requireText(main, 'is-bit-active', 'active bits use a persistent blue highlight');
 requireText(main, 'refreshManualGridBitCells();', 'live polling refreshes bit cells without rebuilding the open inspector');
@@ -82,7 +103,7 @@ requireText(main, 'aria-current', 'accessible primary navigation state');
 requireText(main, 'prefers-reduced-motion:reduce', 'reduced-motion accessibility support');
 requireText(main, 'scroll-behavior:auto!important', 'reduced-motion scroll behaviour');
 if (main.includes('scroll-behaviour')) throw new Error('Invalid CSS spelling in reduced-motion rules');
-requireText(main, "Session #'+createdSessionID+' started, but the session list could not be refreshed", 'start success separated from follow-up refresh failure');
+requireText(main, "Started '+started.map(labels).join(' and ')", 'start feedback reports which independent networks were started');
 
 const htmlIDs=new Set([...main.matchAll(/\bid="([^"]+)"/g)].map(match=>match[1]));
 const domReferences=[
@@ -183,13 +204,16 @@ const bitSamples=Array.from({length:8},(_,index)=>({
 let delaySessionOne=false;
 const apiData={
   '/api/status':{
-    network_type:'virtual',capture_interface:'vcan0',capture_interface_exists:true,
+    network_type:'physical',capture_interface:'can0',capture_interface_exists:true,
     capture_interface_up:true,capture_interface_state:'up',adapter_connected:true,
     database_frames:2,database_captures:1,database_messages:1,receiver_running:true,
     server_time:'2026-12-11T12:00:00Z',interface_exists:false,interface_state:'Not present'
   },
   '/api/activity-preferences':{default_mode:'control'},
-  '/api/activity-sessions':{sessions:[{id:1,status:'active',analysis_mode:'control',interface:'vcan0',started_at:'2026-12-11T12:00:00Z'}]},
+  '/api/activity-sessions':{sessions:[
+    {id:1,status:'active',analysis_mode:'grid',interface:'can0',start_frame_id:1,started_at:'2026-12-11T12:00:00Z'},
+    {id:2,status:'active',analysis_mode:'grid',interface:'can1',start_frame_id:1,started_at:'2026-12-11T12:00:00Z'}
+  ]},
   '/api/activity-sessions/activity?session_id=1':{
     session:{id:1,status:'active'},frame_count:2,measurement_only:true,
     messages:[{network_id:1,can_id:291,can_id_hex:'0x123',extended:false,frames:2,
@@ -207,45 +231,44 @@ const apiData={
   '/api/discoveries/manual-fields':{discoveries:[]}
 };
 const fakeFetch=async url=>{
+  const detailMatch=String(url).match(/^\/api\/activity-sessions\/grid\/message\?session_id=(\d+)&can_id=(\d+)&extended=(\d+)$/);
+  if(detailMatch){
+    const sessionID=Number(detailMatch[1]),canID=Number(detailMatch[2]);
+    if(sessionID===1)await new Promise(resolve=>setTimeout(resolve,30));
+    const hex='0x'+canID.toString(16).toUpperCase();
+    return {ok:true,json:async()=>({message:{network_id:sessionID,can_id:canID,can_id_hex:hex,extended:false,bytes:[]},field_filters:[]})};
+  }
   if(delaySessionOne&&String(url)==='/api/activity-sessions/activity?session_id=1')
     await new Promise(resolve=>setTimeout(resolve,25));
+  const gridMatch=String(url).match(/^\/api\/activity-sessions\/grid\?session_id=(\d+)&after_frame_id=(\d+)$/);
+  if(gridMatch){
+    const sessionID=Number(gridMatch[1]),networkID=sessionID===1?1:2,canID=sessionID===1?291:292;
+    return {ok:true,json:async()=>({session_id:sessionID,next_frame_id:2,processed_frames:1,latest_frame_age_ms:10,messages:[{network_id:networkID,can_id:canID,can_id_hex:'0x'+canID.toString(16).toUpperCase(),extended:false,frames:1,first_seen:'2026-12-11T12:00:00Z',last_seen:'2026-12-11T12:00:01Z',last_frame_id:2}]})};
+  }
   const data=apiData[String(url)];
   if(!data)throw new Error('Unexpected test API request: '+url);
   return {ok:true,json:async()=>data};
 };
 const scriptMatch=main.match(/<script>\s*([\s\S]*?)\s*<\/script>/);
 assert.ok(scriptMatch,'Could not extract the page JavaScript');
-const context={document,fetch:fakeFetch,setInterval(){},console,Date};
+const context={document,fetch:fakeFetch,setInterval(){return 1;},clearInterval(){},performance:{now:()=>Date.now()},console,Date};
 vm.runInNewContext(scriptMatch[1],context,{timeout:2000});
 const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
 (async()=>{
-  await wait(); await wait();
-  assert.equal(getElement('manual-session-end').disabled,false,'selected active session should be endable');
-  assert.equal(getElement('manual-session-start').disabled,true,'a second session must not be startable');
-  assert.ok(getElement('manual-activity-list').children.length>0,'activity should render without runtime errors');
-  const workspace=getElement('manual-activity-list').children[0];
-  assert.equal(workspace.dataset.mobileState,'list','mobile activity should start in message-list view');
-  const messageList=workspace.children[0].children[1];
-  assert.equal(messageList.children.length,1,'message browser should render the available CAN message');
-  messageList.children[0].listeners.click();
-  assert.equal(getElement('manual-activity-list').children[0].dataset.mobileState,'list','message list remains visible behind the popover');
-  assert.equal(getElement('manual-activity-list').children.length,2,'selecting a message should add a popover');
-  const messageSearch=getElement('manual-message-search');
-  messageSearch.value='0x999';messageSearch.listeners.input({target:messageSearch});
-  assert.equal(getElement('manual-activity-list').children.length,1,'a search that excludes the selected message should close the popover');
-  messageSearch.value='';messageSearch.listeners.input({target:messageSearch});
-  getElement('manual-activity-list').children[0].children[0].children[1].children[0].listeners.click();
-  const editorButtons=[];
-  const visit=node=>{for(const child of node.children){if(child.textContent==='Define this byte'||child.textContent==='Define this bit')editorButtons.push(child);visit(child);}};
-  visit(getElement('manual-activity-list'));
-  assert.ok(editorButtons.length>0,'active fields should render their naming controls');
-  assert.ok(editorButtons.every(button=>button.disabled),'naming controls must be disabled while recording');
-  const activePopover=getElement('manual-activity-list').children[1];
-  const activeInspector=activePopover.children[0];
-  activeInspector.children[0].children[1].listeners.click();
-  assert.equal(getElement('manual-activity-list').children.length,1,'popover close control should return to the message browser');
-  assert.ok(!htmlIDs.has('manual-session-select'),'session history selector must not be present in the single-session workspace');
-  assert.ok(getElement('manual-session-status').textContent.includes('Showing session #1'),'current active session should load into the workspace');
+  await wait(); await wait(); await new Promise(resolve=>setTimeout(resolve,25));
+  assert.equal(getElement('manual-session-end').disabled,false,'end control should be enabled when either network session is active');
+  assert.equal(getElement('manual-session-start').disabled,true,'monitoring must not start duplicate active sessions');
+  assert.ok(getElement('manual-grid-can0').children.length>0,'HS-CAN grid should render its own live CAN IDs: '+getElement('manual-grid-status-can0').textContent);
+  assert.ok(getElement('manual-grid-can1').children.length>0,'MS-CAN grid should render its own live CAN IDs: '+getElement('manual-grid-status-can1').textContent);
+  assert.ok(getElement('manual-grid-status-can0').textContent.includes('CAN IDs'),'HS-CAN grid should report its own activity');
+  assert.ok(getElement('manual-grid-status-can1').textContent.includes('CAN IDs'),'MS-CAN grid should report its own activity');
+  assert.ok(getElement('manual-vcan-panel').hidden,'virtual CAN panel should remain hidden in VAN mode');
+  assert.ok(!htmlIDs.has('manual-network-select'),'simultaneous monitoring must not use an exclusive network selector');
+  const hsRequest=context.showManualGridMessage({can_id:291,can_id_hex:'0x123',extended:false},'can0');
+  const msRequest=context.showManualGridMessage({can_id:292,can_id_hex:'0x124',extended:false},'can1');
+  await Promise.all([hsRequest,msRequest]);
+  assert.equal(getElement('manual-grid-detail-body').children[0].textContent,'0x124',
+    'late HS-CAN inspector response must not overwrite the newer MS-CAN selection');
   console.log('Manual activity browser runtime checks passed.');
   console.log('Manual activity UI/API and raw-data safety contract checks passed.');
 })().catch(error=>{console.error(error);process.exitCode=1;});

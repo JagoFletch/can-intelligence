@@ -98,6 +98,7 @@ func main() {
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/odometer", app.handleOdometer)
 	mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)
+	mux.HandleFunc("/api/can/ms-bitrate", app.handleMSCANConfiguration)
 	mux.HandleFunc("/api/activity-sessions", app.handleActivitySessions)
 	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
 	mux.HandleFunc("/api/activity-preferences", app.handleActivityPreferences)
@@ -146,14 +147,27 @@ func main() {
 		}
 
 		if captureManager.hasActiveSession() {
-			captureStatus := captureManager.getStatus()
 			if err := captureManager.stopAndWait(); err != nil {
-				log.Printf("Could not confirm capture finalisation; leaving %s untouched: %v", captureStatus.Interface, err)
-			} else if captureStatus.Interface == "can0" {
-				output, err := canCommand("link", "set", "can0", "down")
-				if err != nil {
-					log.Printf("Could not bring can0 DOWN during shutdown: %s (%v)", output, err)
-				}
+				log.Printf("Could not confirm capture finalisation during shutdown: %v", err)
+			}
+		}
+
+		// The receiver supervisor has now stopped every capture process. Bring
+		// both app-owned physical interfaces DOWN, including can1; the aggregate
+		// capture status cannot identify every concurrently active interface.
+		for _, name := range []string{"can0", "can1"} {
+			if !canInterfacePresentFor(name) {
+				continue
+			}
+			if err := verifyCANAdapterIdentity(name); err != nil {
+				log.Printf("Leaving %s unchanged during shutdown because adapter identity is not verified: %v", name, err)
+				continue
+			}
+			canControlMutex.Lock()
+			output, err := canCommand("link", "set", name, "down")
+			canControlMutex.Unlock()
+			if err != nil {
+				log.Printf("Could not bring %s DOWN during shutdown: %s (%v)", name, output, err)
 			}
 		}
 	}
@@ -811,11 +825,15 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 .activity-mode-button.session-end:hover { color:#ff8585; border-color:#e06b6b; }
 .activity-mode-button.session-refresh { color:var(--muted); }
 .activity-mode-button.session-action:disabled { opacity:.4; }
+.dual-can-grid-panel{border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0;background:var(--surface)}
+.dual-can-grid-panel .panel-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
 .activity-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); gap:8px; margin-top:12px; }
 .activity-grid.compact { grid-template-columns:repeat(auto-fill,minmax(31px,1fr)); gap:5px; }
 .grid-squircle { min-width:0; aspect-ratio:1.12; display:flex; align-items:center; justify-content:center; border:1px solid var(--line); border-radius:12px; background:var(--surface-raised); color:var(--text); font-size:12px; font-weight:750; font-variant-numeric:tabular-nums; overflow:hidden; }
 .activity-grid.compact .grid-squircle { aspect-ratio:1; border-radius:8px; }
 .grid-squircle.is-live { background:#f28c28; border-color:#ffad55; color:#151515; box-shadow:0 0 0 2px rgba(242,140,40,.2); }
+.grid-squircle.mscan-grid-item.is-live { background:#35d6c2; border-color:#8affef; color:#062c2a; box-shadow:0 0 0 2px rgba(53,214,194,.28); animation:mscan-aqua-flash .8s ease-out; }
+@keyframes mscan-aqua-flash { 0% { background:#a0fff3; border-color:#d1fff9; box-shadow:0 0 0 3px rgba(53,214,194,.6),0 0 18px rgba(53,214,194,.75); } 100% { background:#35d6c2; border-color:#8affef; box-shadow:0 0 0 2px rgba(53,214,194,.28); } }
 .grid-squircle.has-reactivated { background:#f5d76e; border-color:#b88a16; color:#29220d; box-shadow:0 0 0 2px rgba(245,215,110,.28); }
 .field-hidden,.field-reactivated { display:inline-block; margin:6px 8px 4px 0; padding:3px 7px; border-radius:6px; font-size:12px; }
 .field-hidden { background:var(--surface-raised); color:var(--muted); border:1px solid var(--line); }
@@ -961,10 +979,11 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     </div>
     <div class="notice">Passive monitoring only at this stage. No CAN frames are being transmitted and no vehicle settings are being changed.</div>
     <div class="panel" style="margin-top:14px">
-      <div class="panel-head"><strong>MS-CAN bitrate discovery</strong><span class="metric-note">Not yet established</span></div>
+      <div class="panel-head"><strong>MS-CAN bitrate discovery</strong><span class="metric-note" id="ms-bitrate-state">Not yet confirmed</span></div>
       <div class="panel-body">
         <p class="metric-note">Use only when the second verified CANable is physically connected to the vehicle's MS-CAN bus, the vehicle is stationary and the ignition is on. The test listens at 125,000 and 500,000 bit/s; it does not transmit.</p>
         <button class="action-button primary" id="ms-bitrate-discover" type="button">Test MS-CAN bitrate</button>
+        <button class="action-button primary" id="ms-bitrate-confirm" type="button" hidden style="margin-top:10px">Confirm detected bitrate</button>
         <div class="control-message" id="ms-bitrate-result" role="status" aria-live="polite">MS-CAN remains disabled until its bitrate is established and reviewed.</div>
       </div>
     </div>
@@ -1001,12 +1020,8 @@ td,th { border-bottom-color:var(--line-soft)!important; }
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="10" y="3" width="5" height="5" rx="1"/><rect x="17" y="3" width="4" height="5" rx="1"/><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="17" y="10" width="4" height="5" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/><rect x="10" y="17" width="5" height="4" rx="1"/><rect x="17" y="17" width="4" height="4" rx="1"/></svg>
             </button>
           </div>
-          <label for="manual-network-select" class="metric-note" style="align-self:center">Network</label>
-          <select id="manual-network-select" aria-label="Signal Activity CAN network" style="min-height:42px;max-width:150px;padding:6px 9px;border:1px solid var(--line);border-radius:9px;background:var(--surface-raised);color:var(--text)">
-            <option value="can0">HS-CAN</option>
-            <option value="can1">MS-CAN</option>
-            <option value="vcan0">Virtual CAN</option>
-          </select>
+          <span class="metric-note" style="align-self:center">Live networks</span>
+          <span id="manual-network-status" class="metric-note">Waiting for automatic receivers…</span>
           <button id="manual-session-start" class="activity-mode-button session-action session-start" type="button" aria-label="Start session" title="Start session">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none"/></svg>
           </button>
@@ -1021,14 +1036,24 @@ td,th { border-bottom-color:var(--line-soft)!important; }
         <div id="manual-session-summary" class="metric-note" style="margin:10px 0" aria-live="polite">Choose or start a session to inspect raw CAN activity.</div>
         <div id="manual-activity-tools" class="activity-tools"><label>Find a CAN message<input id="manual-message-search" type="search" placeholder="Search CAN ID" autocomplete="off"></label><span class="metric-note">Select a message to inspect its bytes and bits.</span></div>
         <div id="manual-activity-list" class="signal-activity-list" aria-live="polite"></div>
-        <div id="manual-grid-workspace" hidden>
+        <div id="manual-grid-workspace">
           <div class="signal-activity-toolbar">
             <button id="manual-grid-hide-regular" class="signal-activity-filter-button" type="button">Hide Repeating</button>
             <button id="manual-grid-clear" class="signal-activity-filter-button" type="button">Hide baseline</button>
             <button id="manual-grid-restore" class="signal-activity-filter-button" type="button">Unhide IDs</button>
           </div>
-          <div id="manual-grid-status" class="metric-note" aria-live="polite">Waiting for live CAN messages…</div>
-          <div id="manual-grid" class="activity-grid" aria-label="Live CAN message activity"></div>
+          <section id="manual-hscan-panel" class="dual-can-grid-panel" aria-labelledby="manual-hscan-heading">
+            <div class="panel-head"><strong id="manual-hscan-heading">HS-CAN</strong><span id="manual-grid-status-can0" class="metric-note" aria-live="polite">Waiting for HS-CAN receiver…</span></div>
+            <div id="manual-grid-can0" class="activity-grid" aria-label="Live HS-CAN message activity"></div>
+          </section>
+          <section id="manual-mscan-panel" class="dual-can-grid-panel" aria-labelledby="manual-mscan-heading">
+            <div class="panel-head"><strong id="manual-mscan-heading">MS-CAN</strong><span id="manual-grid-status-can1" class="metric-note" aria-live="polite">Waiting for MS-CAN receiver…</span></div>
+            <div id="manual-grid-can1" class="activity-grid" aria-label="Live MS-CAN message activity"></div>
+          </section>
+          <section id="manual-vcan-panel" class="dual-can-grid-panel" aria-labelledby="manual-vcan-heading" hidden>
+            <div class="panel-head"><strong id="manual-vcan-heading">Virtual CAN</strong><span id="manual-grid-status-vcan0" class="metric-note" aria-live="polite">Waiting for virtual receiver…</span></div>
+            <div id="manual-grid-vcan0" class="activity-grid" aria-label="Live virtual CAN message activity"></div>
+          </section>
           <div id="manual-grid-detail" class="panel" hidden style="margin-top:12px"><div class="panel-body" id="manual-grid-detail-body"></div></div>
         </div>
         <div style="display:flex;justify-content:flex-end;margin-top:12px">
@@ -1072,6 +1097,12 @@ let manualAnalysisMode = "control";
 let manualCurrentSessionMode = "control";
 let manualGridCursor = 0;
 let manualGridMessages = new Map();
+const manualGridStates = {
+  can0:{sessionID:0,status:"",cursor:0,messages:new Map(),busy:false,timer:null},
+  can1:{sessionID:0,status:"",cursor:0,messages:new Map(),busy:false,timer:null},
+  vcan0:{sessionID:0,status:"",cursor:0,messages:new Map(),busy:false,timer:null}
+};
+let manualGridInspectorNetwork = "can0";
 let manualGridSelectedMessageKey = "";
 let manualGridBusy = false;
 let manualGridFilterBusy = false;
@@ -1079,6 +1110,7 @@ let manualGridCompact = false;
 let manualGridTimer = null;
 let manualGridInspectorRefreshBusy = false;
 let manualGridInspectorLastRefresh = 0;
+let manualGridInspectorRequest = 0;
 
 // Keep the three primary sections navigable. The controls are rendered in the
 // page, but must be wired explicitly because this application has no framework.
@@ -1108,73 +1140,90 @@ async function loadActivityPreferences() {
   renderActivityMode();
 }
 function renderActivityMode() {
-  const grid=(manualSelectedSessionID>0?manualCurrentSessionMode:manualAnalysisMode)==="grid";
-  $("manual-analysis-mode-control").classList.toggle("active",!grid);
-  $("manual-analysis-mode-control").setAttribute("aria-pressed",String(!grid));
-  $("manual-analysis-mode-grid").classList.toggle("active",grid);
-  $("manual-analysis-mode-grid").setAttribute("aria-pressed",String(grid));
-  $("manual-analysis-mode-control").disabled=manualActiveSessionID>0;
-  $("manual-analysis-mode-grid").disabled=manualActiveSessionID>0;
-  $("manual-grid-workspace").hidden=!grid;
-  $("manual-activity-list").hidden=grid;
-  $("manual-activity-tools").hidden=grid;
-  $("manual-noise-reset").hidden=grid;
-  $("manual-noise-details").hidden=grid;
-  $("manual-grid").classList.toggle("compact",manualGridCompact);
+  $("manual-analysis-mode-control").classList.toggle("active",false);
+  $("manual-analysis-mode-control").setAttribute("aria-pressed","false");
+  $("manual-analysis-mode-grid").classList.toggle("active",true);
+  $("manual-analysis-mode-grid").setAttribute("aria-pressed","true");
+  $("manual-analysis-mode-control").disabled=true;
+  $("manual-analysis-mode-grid").disabled=true;
+  $("manual-grid-workspace").hidden=false;
+  $("manual-activity-list").hidden=true;
+  $("manual-activity-tools").hidden=true;
+  $("manual-noise-reset").hidden=false;
+  $("manual-noise-details").hidden=false;
+  for(const network of ["can0","can1","vcan0"]) { const grid=$("manual-grid-"+network);if(grid)grid.classList.toggle("compact",manualGridCompact); }
   $("manual-grid-label-toggle").setAttribute("aria-label",manualGridCompact?"Show CAN IDs":"Compact grid");
   $("manual-grid-label-toggle").title=manualGridCompact?"Show CAN IDs":"Compact grid";
   $("manual-grid-label-toggle").setAttribute("aria-pressed",String(manualGridCompact));
   $("manual-grid-label-toggle").classList.toggle("active",manualGridCompact);
 }
-function renderManualGrid(liveKeys=new Set()) {
-  const root=$("manual-grid");if(!root)return;root.replaceChildren();
+function renderManualGrid(liveKeys=new Set(),network=manualGridInspectorNetwork) {
+  const state=manualGridStates[network];if(!state)return;
+  const root=$("manual-grid-"+network);if(!root)return;root.replaceChildren();
   root.classList.toggle("compact",manualGridCompact);
-  const items=Array.from(manualGridMessages.values()).sort((a,b)=>String(a.first_seen).localeCompare(String(b.first_seen))||Number(a.can_id)-Number(b.can_id)||Number(a.extended)-Number(b.extended));
+  const items=Array.from(state.messages.values()).sort((a,b)=>String(a.first_seen).localeCompare(String(b.first_seen))||Number(a.can_id)-Number(b.can_id)||Number(a.extended)-Number(b.extended));
   for(const item of items) {
     const button=document.createElement("button");button.type="button";button.className="grid-squircle";
+    if(network==="can1")button.classList.add("mscan-grid-item");
     button.textContent=manualGridCompact?"":item.can_id_hex;
     button.title=item.can_id_hex+" · "+item.frames+" frames · last seen "+item.last_seen;
-    button.setAttribute("aria-label",item.can_id_hex+" CAN message");
+    button.setAttribute("aria-label",item.can_id_hex+" "+(network==="can1"?"MS-CAN":"HS-CAN")+" message");
     if(liveKeys.has(item.can_id+":"+(item.extended?1:0)))button.classList.add("is-live");
     if(Number(item.reactivated_fields||0)>0) { button.classList.add("has-reactivated");button.title+=" · "+item.reactivated_fields+" field(s) automatically reinstated"; }
-    button.addEventListener("click",()=>showManualGridMessage(item));root.appendChild(button);
+    button.addEventListener("click",()=>showManualGridMessage(item,network));root.appendChild(button);
   }
-  setText("manual-grid-status",items.length+" CAN IDs · cursor "+manualGridCursor+" · polling live activity");
+  setText("manual-grid-status-"+network,items.length+" CAN IDs · cursor "+state.cursor+" · "+(state.status==="active"?"polling live activity":state.status||"no session"));
 }
-async function pollManualGrid(allowDuringFilter=false) {
-  if(manualGridBusy||(manualGridFilterBusy&&!allowDuringFilter)||!manualSelectedSessionID||manualCurrentSessionMode!=="grid")return;
-  manualGridBusy=true;
+async function pollManualGrid(network,allowDuringFilter=false) {
+  const state=manualGridStates[network];if(!state||state.busy||(manualGridFilterBusy&&!allowDuringFilter)||!state.sessionID)return;
+  state.busy=true;
   try {
     const requestStarted=performance.now();
-    const data=await manualJSON("/api/activity-sessions/grid?session_id="+manualSelectedSessionID+"&after_frame_id="+manualGridCursor);
+    const data=await manualJSON("/api/activity-sessions/grid?session_id="+state.sessionID+"&after_frame_id="+state.cursor);
     const roundTripMS=performance.now()-requestStarted;
-    if(manualSelectedSessionID!==Number(data.session_id))return;
-    manualGridCursor=Math.max(manualGridCursor,Number(data.next_frame_id)||0);
-    const live=new Set();
-    const previousMessages=manualGridMessages;
-    manualGridMessages=new Map();
+    if(state.sessionID!==Number(data.session_id))return;
+    state.cursor=Math.max(state.cursor,Number(data.next_frame_id)||0);
+    const live=new Set(),previousMessages=state.messages;
+    state.messages=new Map();
     for(const item of data.messages||[]) {
-      const key=Number(item.can_id)+":"+(item.extended?1:0);
-      const previous=previousMessages.get(key);
+      const key=Number(item.can_id)+":"+(item.extended?1:0),previous=previousMessages.get(key);
       if(!previous||Number(item.last_frame_id)>Number(previous.last_frame_id))live.add(key);
       if(Number(item.reactivated_fields||0)>Number(previous?.reactivated_fields||0))live.add(key);
-      manualGridMessages.set(key,item);
+      state.messages.set(key,item);
     }
-    renderManualGrid(live);
-    refreshManualGridBitCells();
-    // Keep an open message inspector mounted during live polling. Its byte/bit
-    // snapshot refreshes when opened again or after an explicit filter action.
-    const age=Number(data.latest_frame_age_ms);setText("manual-grid-status",manualGridMessages.size+" CAN IDs · "+Number(data.processed_frames||0)+" new frames · "+Math.round(roundTripMS)+" ms round trip · "+Number(data.api_processing_ms||0)+" ms API · latest frame age "+(age>=0?age+" ms":"not available"));
-  } catch(error) { setText("manual-grid-status","Live grid update failed: "+error.message); }
-  finally { manualGridBusy=false; }
+    renderManualGrid(live,network);
+    if(manualGridInspectorNetwork===network){manualGridMessages=state.messages;manualGridCursor=state.cursor;manualSelectedSessionID=state.sessionID;manualSelectedSessionStatus=state.status;refreshManualGridBitCells();}
+    const age=Number(data.latest_frame_age_ms);
+    setText("manual-grid-status-"+network,state.messages.size+" CAN IDs · "+Number(data.processed_frames||0)+" new frames · "+Math.round(roundTripMS)+" ms round trip · latest frame age "+(age>=0?age+" ms":"not available"));
+  } catch(error) { setText("manual-grid-status-"+network,"Live grid update failed: "+error.message); }
+  finally { state.busy=false; }
 }
-function startManualGrid(session) {
-  if(manualGridTimer)clearInterval(manualGridTimer);
-  manualGridMessages=new Map();manualGridCursor=Math.max(0,Number(session.start_frame_id||session.startFrameID||1)-1);
-  manualGridSelectedMessageKey="";
-  $("manual-grid-detail").hidden=true;$("manual-grid-detail").classList.remove("message-inspector-popover");renderManualGrid();pollManualGrid();
-  if(session.status==="active")manualGridTimer=setInterval(pollManualGrid,250);
+function startManualGrid(session,network) {
+  const state=manualGridStates[network];if(!state)return;
+  const sessionID=Number(session.id||session.session_id||0),status=session.status||"active";
+  if(state.sessionID===sessionID&&sessionID>0){
+    state.status=status;
+    if(status!=="active"&&state.timer){clearInterval(state.timer);state.timer=null;}
+    if(status==="active"&&!state.timer)state.timer=setInterval(()=>pollManualGrid(network),250);
+    if(manualGridInspectorNetwork===network){
+      manualSelectedSessionID=state.sessionID;manualSelectedSessionStatus=state.status;
+      manualGridMessages=state.messages;manualGridCursor=state.cursor;
+    }
+    renderManualGrid(new Set(),network);pollManualGrid(network);return;
+  }
+  if(state.timer)clearInterval(state.timer);
+  state.sessionID=sessionID;state.status=status;
+  state.cursor=Math.max(0,Number(session.start_frame_id||session.startFrameID||1)-1);
+  state.messages=new Map();
+  if(manualGridInspectorNetwork===network){
+    manualSelectedSessionID=state.sessionID;manualSelectedSessionStatus=state.status;
+    manualGridMessages=state.messages;manualGridCursor=state.cursor;
+  }
+  $("manual-grid-detail").hidden=true;$("manual-grid-detail").classList.remove("message-inspector-popover");
+  renderManualGrid(new Set(),network);pollManualGrid(network);
+  if(state.status==="active")state.timer=setInterval(()=>pollManualGrid(network),250);
 }
+
 async function saveGridDiscovery(item,startBit,bitLength,button) {
   if(!["completed","interrupted"].includes(manualSelectedSessionStatus))return;
   const container=button.parentElement||button;
@@ -1205,13 +1254,17 @@ async function refreshManualGridBitCells() {
   const panel=$("manual-grid-detail");
   if(!panel||panel.hidden)return;
   const selectedKey=manualGridSelectedMessageKey;
+  const network=manualGridInspectorNetwork;
+  const sessionID=manualSelectedSessionID;
+  const requestToken=manualGridInspectorRequest;
   const item=manualGridMessages.get(selectedKey);
   if(!item)return;
   manualGridInspectorRefreshBusy=true;
   manualGridInspectorLastRefresh=Date.now();
   try {
-    const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+manualSelectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
-    if(selectedKey!==manualGridSelectedMessageKey||panel.hidden)return;
+    const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+sessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
+    if(requestToken!==manualGridInspectorRequest||network!==manualGridInspectorNetwork||
+      sessionID!==manualSelectedSessionID||selectedKey!==manualGridSelectedMessageKey||panel.hidden)return;
     const filters=new Map((data.field_filters||[]).map(filter=>[filter.start_bit+":"+filter.bit_length,filter]));
     const cells=Array.from(panel.querySelectorAll(".bit-grid-cell"));
     const byBit=new Map(cells.map(cell=>[Number(cell.dataset.startBit),cell]));
@@ -1236,18 +1289,27 @@ async function refreshManualGridBitCells() {
     setText("manual-grid-status","Could not refresh selected bit activity: "+error.message);
   } finally { manualGridInspectorRefreshBusy=false; }
 }
-async function showManualGridMessage(item) {
+async function showManualGridMessage(item,network=manualGridInspectorNetwork) {
+  const state=manualGridStates[network];if(!state||!state.sessionID)return;
+  manualGridInspectorNetwork=network;manualSelectedNetwork=network;
+  manualSelectedSessionID=state.sessionID;manualSelectedSessionStatus=state.status;
+  manualGridMessages=state.messages;manualGridCursor=state.cursor;
   manualGridSelectedMessageKey=Number(item.can_id)+":"+(item.extended?1:0);
+  const requestToken=++manualGridInspectorRequest;
+  const selectedSessionID=state.sessionID;
+  const selectedKey=manualGridSelectedMessageKey;
   const panel=$("manual-grid-detail");const body=$("manual-grid-detail-body");
   panel.hidden=false;panel.classList.add("message-inspector-popover");
   panel.setAttribute("role","presentation");
   if(!panel.dataset.popoverBound){
     panel.dataset.popoverBound="1";
-    panel.addEventListener("click",event=>{if(event.target===panel){panel.hidden=true;panel.classList.remove("message-inspector-popover");manualGridSelectedMessageKey="";}});
+    panel.addEventListener("click",event=>{if(event.target===panel){panel.hidden=true;panel.classList.remove("message-inspector-popover");manualGridInspectorRequest++;manualGridSelectedMessageKey="";}});
   }
   body.textContent="Loading bit activity…";
   try {
-    const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+manualSelectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
+    const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+selectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
+    if(requestToken!==manualGridInspectorRequest||network!==manualGridInspectorNetwork||
+      selectedSessionID!==manualSelectedSessionID||selectedKey!==manualGridSelectedMessageKey||panel.hidden)return;
     const message=data.message;body.replaceChildren();
     const heading=document.createElement("strong");heading.textContent=item.can_id_hex;
     body.appendChild(heading);
@@ -1291,22 +1353,27 @@ async function showManualGridMessage(item) {
       }
       row.appendChild(bits);body.appendChild(row);
     }
-  } catch(error) { body.textContent="Could not load message detail: "+error.message; }
+  } catch(error) {
+    if(requestToken===manualGridInspectorRequest&&network===manualGridInspectorNetwork&&
+      selectedSessionID===manualSelectedSessionID&&selectedKey===manualGridSelectedMessageKey&&!panel.hidden)
+      body.textContent="Could not load message detail: "+error.message;
+  }
 }
 async function applyManualGridFilter(action) {
-  if(!manualSelectedSessionID||(manualSelectedSessionStatus!=="active"&&action!=="restore")||manualGridFilterBusy)return;
+  const network=manualGridInspectorNetwork,state=manualGridStates[network];
+  if(!state?.sessionID||(state.status!=="active"&&action!=="restore")||manualGridFilterBusy)return;
   manualGridFilterBusy=true;
   try {
     const names={hide_regular:"identify stable bytes and bits in regularly repeating messages",clear_to_now:"hide the current activity baseline and start a fresh observation window",restore:"unhide all manually hidden CAN IDs, bytes and bits"};
     if(!window.confirm("Are you sure you want to "+names[action]+"? Raw CAN frames will be retained."))return;
     if(action==="hide_regular") {
-      while(manualGridBusy)await new Promise(resolve=>setTimeout(resolve,25));
-      await pollManualGrid(true);
+      while(state.busy)await new Promise(resolve=>setTimeout(resolve,25));
+      await pollManualGrid(network,true);
     }
     const result=await manualJSON("/api/activity-sessions/grid/filter",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({session_id:manualSelectedSessionID,action})});
-    await pollManualGrid(true);
-    setText("manual-grid-status",action==="clear_to_now"?"Baseline hidden through saved frame "+result.boundary_frame_id+". New changes will appear; previous field changes have been reset for monitoring.":action==="hide_regular"?"Hidden "+result.hidden_count+" stable byte/bit fields in regularly repeating messages. Hidden fields remain monitored; raw frames retained.":"Unhid all filtered CAN IDs, bytes and bits. Raw frames retained.");
-  } catch(error) { setText("manual-grid-status","Could not update grid filter: "+error.message); }
+    await pollManualGrid(network,true);
+    setText("manual-grid-status-"+network,action==="clear_to_now"?"Baseline hidden through saved frame "+result.boundary_frame_id+". New changes will appear; previous field changes have been reset for monitoring.":action==="hide_regular"?"Hidden "+result.hidden_count+" stable byte/bit fields in regularly repeating messages. Hidden fields remain monitored; raw frames retained.":"Unhid all filtered CAN IDs, bytes and bits. Raw frames retained.");
+  } catch(error) { setText("manual-grid-status-"+manualGridInspectorNetwork,"Could not update grid filter: "+error.message); }
   finally { manualGridFilterBusy=false; }
 }
 async function selectManualAnalysisMode(mode) {
@@ -1322,7 +1389,7 @@ async function selectManualAnalysisMode(mode) {
 }
 $("manual-analysis-mode-control").addEventListener("click",()=>selectManualAnalysisMode("control"));
 $("manual-analysis-mode-grid").addEventListener("click",()=>selectManualAnalysisMode("grid"));
-$("manual-grid-label-toggle").addEventListener("click",()=>{manualGridCompact=!manualGridCompact;try{localStorage.setItem("can-grid-compact",manualGridCompact?"1":"0");}catch(error){}renderActivityMode();renderManualGrid();});
+$("manual-grid-label-toggle").addEventListener("click",()=>{manualGridCompact=!manualGridCompact;try{localStorage.setItem("can-grid-compact",manualGridCompact?"1":"0");}catch(error){}renderActivityMode();for(const network of ["can0","can1","vcan0"])renderManualGrid(new Set(),network);});
 $("manual-grid-hide-regular").addEventListener("click",()=>applyManualGridFilter("hide_regular"));
 $("manual-grid-clear").addEventListener("click",()=>applyManualGridFilter("clear_to_now"));
 $("manual-grid-restore").addEventListener("click",()=>applyManualGridFilter("restore"));
@@ -1355,10 +1422,9 @@ async function refresh() {
     const s = await response.json();
 
 
-    if(!manualNetworkTouched&&s.capture_interface&&$('manual-network-select')){
-      manualSelectedNetwork=s.capture_interface;
-      $('manual-network-select').value=s.capture_interface;
-    }
+    if($('manual-vcan-panel'))$('manual-vcan-panel').hidden=s.network_type!=='virtual';
+    if($('manual-hscan-panel'))$('manual-hscan-panel').hidden=s.network_type==='virtual';
+    if($('manual-mscan-panel'))$('manual-mscan-panel').hidden=s.network_type==='virtual';
     setText('selected-mode',s.network_type==='virtual'?'HOME':s.network_type==='physical'?'VAN':'Unavailable');
     setText('selected-capture-source',s.capture_interface||'Unavailable');
     setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
@@ -1611,32 +1677,55 @@ async function refreshManualNoise() {
   renderManualNoiseList();
 }
 function updateManualSessionControls() {
-  const selectedIsActive=manualSelectedSessionID>0 &&
-    manualSelectedSessionID===manualActiveSessionID &&
-    manualSelectedSessionStatus==='active';
-  $('manual-session-end').disabled=!selectedIsActive;
-  $('manual-session-start').disabled=manualActiveSessionID>0;
+  const active=Object.values(manualGridStates).filter(state=>state.status==="active"&&state.sessionID);
+  $("manual-session-end").disabled=active.length===0;
+  $("manual-session-start").disabled=active.length>0;
+  $("manual-session-start").title=active.length?"Monitoring is already active on one or more networks":"Start monitoring on every available CAN network";
+  $("manual-session-end").title=active.length?"End all active CAN activity sessions":"No active activity sessions";
+  setText("manual-network-status",active.length
+    ?active.map(state=>(state===manualGridStates.can0?"HS-CAN":state===manualGridStates.can1?"MS-CAN":"Virtual CAN")+" active").join(" · ")
+    :"No activity sessions active");
 }
 async function refreshManualSessions(preferredSessionID=0) {
   const data=await manualJSON('/api/activity-sessions');
-  const sessions=(data.sessions||[]).filter(item=>item.interface===manualSelectedNetwork);
-  const active=sessions.find(item=>item.status==='active')||null;
-  manualActiveSessionID=active?Number(active.id):0;
-  // Resume an active session automatically. A completed session is retained
-  // only when the current page explicitly asks to keep that workspace.
+  const sessions=data.sessions||[];
   const preferred=Number(preferredSessionID)||0;
-  const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;
-  manualSelectedSessionID=current?Number(current.id):0;
-  manualSelectedSessionStartFrameID=current?Number(current.start_frame_id)||1:1;
-  manualSelectedSessionStatus=current?current.status:'';
-  if(current&&current.analysis_mode){manualCurrentSessionMode=current.analysis_mode;if(active){manualAnalysisMode=current.analysis_mode;}}else{manualCurrentSessionMode=manualAnalysisMode;}renderActivityMode();
-  manualSessionStatus=manualSelectedSessionStatus;
-  updateManualSessionControls();
-  setText('manual-session-status',active
-    ? 'Session #'+active.id+' is recording activity; receiver remains running.'
-    : current?'Current session #'+current.id+' is '+current.status+'. Start a new session when ready.'
-    :'No current session. Start one when ready; receiver remains running.');
+  for(const network of ["can0","can1","vcan0"]) {
+    const state=manualGridStates[network];
+    const networkSessions=sessions.filter(item=>item.interface===network);
+    const active=networkSessions.find(item=>item.status==="active")||null;
+    const current=active||(preferred?networkSessions.find(item=>Number(item.id)===preferred):null)||networkSessions[0]||null;
+    if(current) {
+      const same=state.sessionID===Number(current.id);
+      if(!same||state.status!==current.status)startManualGrid(current,network);
+      else if(state.status==="active"&&!state.timer)state.timer=setInterval(()=>pollManualGrid(network),250);
+      state.status=current.status;
+    } else {
+      if(state.timer){clearInterval(state.timer);state.timer=null;}
+      state.sessionID=0;state.status="";state.cursor=0;state.messages=new Map();
+      renderManualGrid(new Set(),network);
+      setText("manual-grid-status-"+network,"No activity session · receiver remains automatic");
+    }
+  }
+  const selected=manualGridStates[manualGridInspectorNetwork];
+  if(selected&&selected.sessionID){
+    manualSelectedSessionID=selected.sessionID;manualSelectedSessionStatus=selected.status;
+    manualGridMessages=selected.messages;manualGridCursor=selected.cursor;
+  } else {
+    const fallback=manualGridStates.can0.sessionID?manualGridStates.can0:manualGridStates.can1.sessionID?manualGridStates.can1:manualGridStates.vcan0;
+    manualGridInspectorNetwork=fallback===manualGridStates.can1?"can1":fallback===manualGridStates.vcan0?"vcan0":"can0";
+    manualSelectedSessionID=fallback.sessionID;manualSelectedSessionStatus=fallback.status;manualGridMessages=fallback.messages;
+  }
+  const activeCount=Object.values(manualGridStates).filter(state=>state.status==="active"&&state.sessionID).length;
+  manualActiveSessionID=manualSelectedSessionID;
+  manualSelectedSessionStartFrameID=selected?.cursor||1;
+  manualCurrentSessionMode="grid";
+  renderActivityMode();updateManualSessionControls();
+  setText("manual-session-status",activeCount
+    ?activeCount+" independent CAN activity session(s) recording. Both physical networks are monitored concurrently when available."
+    :"No active activity sessions. The automatic CAN receiver remains running.");
 }
+
 function renderManualActivity() {
   const root=$('manual-activity-list');
   if(!root)return;
@@ -1922,73 +2011,60 @@ async function markManualNoise(message,startBit,bitLength,button) {
     setText('manual-session-status','Selection not registered: '+error.message);
   }
 }
+$('manual-session-start').textContent='Start monitoring';
+$('manual-session-end').textContent='End monitoring';
 $('manual-session-start').addEventListener('click',async()=>{
-  const startButton=$('manual-session-start');
-  if(startButton.disabled)return;
-  startButton.disabled=true;
-  let data;
-  try {
-    data=await manualJSON('/api/activity-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({analysis_mode:manualAnalysisMode,interface:manualSelectedNetwork})});
-  } catch(error) {
-    try {await refreshManualSessions(manualSelectedSessionID);} catch(refreshError) {}
-    setText('manual-session-status','Start request failed or was not confirmed: '+error.message+'. Check the session list before trying again.');
-    updateManualSessionControls();return;
-  }
-  const createdSessionID=Number(data.session.id);
-  manualSelectedMessageKey='';
-  manualSelectedSessionID=createdSessionID;manualSelectedSessionStatus='active';
-  manualActiveSessionID=createdSessionID;manualActivityPayload=null;
-  updateManualSessionControls();
-  try {
-    await refreshManualSessions(createdSessionID);
-  } catch(error) {
-    setText('manual-session-status','Session #'+createdSessionID+' started, but the session list could not be refreshed: '+error.message);
-  }
-  manualCurrentSessionMode=manualAnalysisMode;renderActivityMode();
-  const activityLoaded=manualCurrentSessionMode==='grid'?(startManualGrid(data.session),true):await loadManualActivity(true);
-  if(createdSessionID===manualSelectedSessionID)
-    setText('manual-session-status',activityLoaded
-      ? 'Session #'+createdSessionID+' started. Receiver remains running.'
-      : 'Session #'+createdSessionID+' started, but its activity view could not be refreshed.');
-});
-$('manual-network-select').addEventListener('change',async(event)=>{
-  manualSelectedNetwork=event.target.value;
-  manualNetworkTouched=true;
-  manualSelectedSessionID=0;
-  manualSelectedSessionStatus='';
-  manualSelectedMessageKey='';
-  manualActivityPayload=null;
-  if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}
-  updateManualSessionControls();
+  const button=$('manual-session-start');if(button.disabled)return;
+  button.disabled=true;
+  const started=[],already=[],failed=[];
   try{
-    await refreshManualSessions();
-    if(manualSelectedSessionID){
-      if(manualCurrentSessionMode==='grid'){
-        const selected={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};
-        startManualGrid(selected);
-      }else await loadManualActivity(true);
-    }else{
-      renderManualActivity();
-      setText('manual-session-status','No active session on '+manualSelectedNetwork+'. Start one when the receiver is available.');
+    const status=await manualJSON('/api/status');
+    const networks=status.network_type==='physical'?['can0','can1']:['vcan0'];
+    const listed=await manualJSON('/api/activity-sessions');
+    for(const network of networks){
+      const active=(listed.sessions||[]).find(item=>item.interface===network&&item.status==='active');
+      if(active){already.push(network);continue;}
+      try{
+        const result=await manualJSON('/api/activity-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({analysis_mode:'grid',interface:network})});
+        started.push(network);
+        if(result.session)listed.sessions.unshift(result.session);
+      }catch(error){failed.push(network+': '+error.message);}
     }
-  }catch(error){setText('manual-session-status','Could not load '+manualSelectedNetwork+' sessions: '+error.message);}
+    await refreshManualSessions();
+    const labels=network=>network==='can0'?'HS-CAN':network==='can1'?'MS-CAN':'Virtual CAN';
+    setText('manual-session-status',
+      (started.length?'Started '+started.map(labels).join(' and ')+'. ':'')+
+      (already.length?'Already active: '+already.map(labels).join(', ')+'. ':'')+
+      (failed.length?'Not started: '+failed.join(' · '):'')||
+      'No eligible CAN receivers are currently running.');
+  }catch(error){
+    setText('manual-session-status','Could not start simultaneous monitoring: '+error.message);
+    try{await refreshManualSessions();}catch(refreshError){}
+  }finally{updateManualSessionControls();}
 });
 $('manual-session-end').addEventListener('click',async()=>{
-  const sessionID=manualSelectedSessionID;
-  if(!sessionID||sessionID!==manualActiveSessionID||manualSelectedSessionStatus!=='active')return;
-  $('manual-session-end').disabled=true;
-  try {
-    await manualJSON('/api/activity-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({session_id:sessionID})});
-  } catch(error) {
-    setText('manual-session-status','Could not end session #'+sessionID+': '+error.message);
-    try {await refreshManualSessions();} catch(refreshError) {}
-    return;
+  const button=$('manual-session-end');if(button.disabled)return;
+  button.disabled=true;
+  const active=Object.entries(manualGridStates).filter(([,state])=>state.sessionID&&state.status==='active');
+  const ended=[],failed=[];
+  for(const [network,state] of active){
+    try{
+      await manualJSON('/api/activity-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:state.sessionID})});
+      ended.push(network);
+    }catch(error){failed.push(network+': '+error.message);}
   }
-  try {await refreshManualSessions(sessionID);if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}if(manualCurrentSessionMode==='grid'){await pollManualGrid();setText("manual-grid-status","Session ended · "+manualGridMessages.size+" CAN IDs retained for inspection.");}else await loadManualActivity(true);}
-  catch(error){setText('manual-session-status','Session #'+sessionID+' ended, but its view could not be refreshed: '+error.message);}
+  try{await refreshManualSessions();}
+  catch(error){failed.push('refresh: '+error.message);}
+  const labels=network=>network==='can0'?'HS-CAN':network==='can1'?'MS-CAN':'Virtual CAN';
+  setText('manual-session-status',
+    (ended.length?'Ended '+ended.map(labels).join(' and ')+'. ':'')+
+    (failed.length?'Could not end: '+failed.join(' · '):''));
+  updateManualSessionControls();
 });
-$('manual-session-refresh').addEventListener('click',()=>manualCurrentSessionMode==='grid'?pollManualGrid():loadManualActivity(true));
+$('manual-session-refresh').addEventListener('click',async()=>{
+  await Promise.all(["can0","can1","vcan0"].map(network=>pollManualGrid(network)));
+  await refreshManualSessions();
+});
 $('manual-noise-reset').addEventListener('click',async()=>{
   if(!manualNoiseRecords.length){setText('manual-session-status','There are no background-noise exclusions to reset.');return;}
   if(!window.confirm('Remove all '+manualNoiseRecords.length+' background-noise exclusions? Raw CAN frames, activity sessions and manual discoveries will remain untouched.'))return;
@@ -2001,11 +2077,22 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   }catch(error){setText('manual-session-status','Could not reset exclusions: '+error.message);}
   finally{button.disabled=false;}
 });
+async function refreshMSCANConfiguration(){
+  try{
+    const config=await manualJSON('/api/can/ms-bitrate');
+    $('ms-bitrate-state').textContent=config.confirmed_bitrate
+      ? 'Confirmed · '+(config.confirmed_bitrate/1000)+' kbit/s'
+      : config.candidate_bitrate?'Candidate awaiting confirmation':'Not yet confirmed';
+    if(config.confirmed_bitrate){
+      $('ms-bitrate-result').textContent='MS-CAN is configured for '+(config.confirmed_bitrate/1000)+' kbit/s. The automatic receiver will run it in listen-only mode when both adapters are verified.';
+    }
+  }catch(error){$('ms-bitrate-state').textContent='Configuration unavailable';}
+}
 $('ms-bitrate-discover').addEventListener('click',async()=>{
   const button=$('ms-bitrate-discover');
   if(button.disabled)return;
   if(!window.confirm('Confirm the vehicle is stationary, the ignition is on, and the second verified CANable is connected to MS-CAN. The test is listen-only and will leave can1 DOWN. Continue?'))return;
-  button.disabled=true;
+  button.disabled=true;$('ms-bitrate-confirm').hidden=true;
   $('ms-bitrate-result').textContent='Testing 125,000 and 500,000 bit/s in listen-only mode…';
   try{
     const response=await fetch('/api/can/ms-bitrate-discovery',{method:'POST',headers:{'Accept':'application/json'}});
@@ -2020,19 +2107,37 @@ $('ms-bitrate-discover').addEventListener('click',async()=>{
     lines.push('Interface left DOWN: '+(data.interface_left_down?'verified':'NOT verified'));
     lines.push(data.transmission||'');
     $('ms-bitrate-result').textContent=lines.filter(Boolean).join('\n');
+    if(data.candidate_saved&&data.detected_bitrate){
+      $('ms-bitrate-confirm').textContent='Confirm '+(data.detected_bitrate/1000)+' kbit/s and enable MS-CAN';
+      $('ms-bitrate-confirm').dataset.bitrate=String(data.detected_bitrate);
+      $('ms-bitrate-confirm').hidden=false;
+      $('ms-bitrate-state').textContent='Candidate · awaiting confirmation';
+    }
   }catch(error){
     $('ms-bitrate-result').textContent='Bitrate discovery did not complete: '+error.message+'. Keep MS-CAN disabled.';
-  }finally{
-    button.disabled=false;
-  }
+  }finally{button.disabled=false;}
 });
-refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions()).then(()=>{if(manualSelectedSessionID){if(manualCurrentSessionMode==='grid'){const activeSession={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};startManualGrid(activeSession);}else loadManualActivity();}else{manualActivityPayload=null;renderManualActivity();setText('manual-session-status','No active session. Start one when ready; receiver remains running.');}})
-  .catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
+$('ms-bitrate-confirm').addEventListener('click',async()=>{
+  const button=$('ms-bitrate-confirm'),bitrate=Number(button.dataset.bitrate);
+  if(button.disabled||![125000,500000].includes(bitrate))return;
+  if(!window.confirm('Confirm that passive MS-CAN discovery identified '+(bitrate/1000)+' kbit/s on this vehicle? This saves the setting and allows the automatic listen-only receiver to start.'))return;
+  button.disabled=true;
+  try{
+    const config=await manualJSON('/api/can/ms-bitrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bitrate})});
+    $('ms-bitrate-result').textContent=config.message||'MS-CAN bitrate confirmed.';
+    $('ms-bitrate-state').textContent='Confirmed · '+(bitrate/1000)+' kbit/s';
+    button.hidden=true;
+  }catch(error){
+    $('ms-bitrate-result').textContent='Could not confirm MS-CAN bitrate: '+error.message+'. MS-CAN remains disabled.';
+  }finally{button.disabled=false;}
+});
+refreshMSCANConfiguration();
+refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions()).catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
 setInterval(refresh,3000);
 setInterval(()=>{
-  if(manualSelectedSessionID>0&&manualSelectedSessionID===manualActiveSessionID&&manualSelectedSessionStatus==='active'&&manualCurrentSessionMode==='control')
+  if(manualSelectedSessionID>0&&manualSelectedSessionStatus==='active'&&manualCurrentSessionMode==='control')
     loadManualActivity();
 },1500);
 </script>

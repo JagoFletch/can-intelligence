@@ -31,6 +31,7 @@ type bitrateDiscoveryResult struct {
 	Probes             []bitrateProbeResult `json:"probes"`
 	InterfaceLeftDown  bool                `json:"interface_left_down"`
 	Transmission       string              `json:"transmission"`
+	CandidateSaved     bool                `json:"candidate_saved"`
 }
 
 func (a *App) handleMSCANBitrateDiscovery(w http.ResponseWriter, r *http.Request) {
@@ -70,6 +71,13 @@ func (a *App) handleMSCANBitrateDiscovery(w http.ResponseWriter, r *http.Request
 	}
 	if up {
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "can1 is unexpectedly UP. Discovery will not interrupt an interface that another process may be using"})
+		return
+	}
+	// A new discovery attempt invalidates any older unconfirmed candidate.
+	// This prevents a failed or ambiguous test from leaving a stale rate
+	// available for confirmation.
+	if err := clearMSCANCandidate(a.db); err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": err.Error()})
 		return
 	}
 
@@ -115,6 +123,16 @@ func (a *App) handleMSCANBitrateDiscovery(w http.ResponseWriter, r *http.Request
 		result.Recommendation = "Could not verify can1 is DOWN. Do not enable MS-CAN; inspect the interface before continuing."
 		writeJSON(w, http.StatusInternalServerError, result)
 		return
+	}
+	// Persist only a successful, unambiguous passive candidate. It remains
+	// disabled until the user explicitly confirms this exact bitrate.
+	if result.DetectedBitrate > 0 {
+		if err := saveMSCANCandidate(a.db, result.DetectedBitrate); err != nil {
+			result.DetectedBitrate = 0
+			result.Recommendation = "A candidate was detected but could not be saved. MS-CAN remains disabled: " + err.Error()
+		} else {
+			result.CandidateSaved = true
+		}
 	}
 	writeJSON(w, http.StatusOK, result)
 }
