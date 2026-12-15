@@ -56,7 +56,9 @@ requireText(main, 'body:JSON.stringify({session_id:sessionID})', 'end request in
 requireText(main, "manualJSON('/api/activity-sessions/activity/reset'", 'activity reset uses its dedicated endpoint');
 requireText(main, "bulkButton.textContent='Exclude baseline'", 'activity baseline control has clear semantics');
 requireText(main, 'payload.baseline_applied&&bit.baseline_changed', 'baseline comparisons reveal changed bits');
-requireText(main, "loadActivityPreferences().then(()=>refreshManualSessions())", 'activity preferences load before the current session workspace');
+requireText(main, "refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions())", 'status and activity preferences load before the selected network session workspace');
+requireText(main, 'id="manual-network-select"', 'Signal Activity exposes a CAN network selector');
+requireText(main, 'interface:manualSelectedNetwork', 'activity session start is bound to the selected CAN network');
 requireText(main, "s.capture_interface_exists", 'dashboard uses selected capture interface');
 requireText(main, "s.capture_interface_state", 'dashboard reports selected capture interface state');
 requireText(main, "className='message-inspector-popover'", 'selected message opens in a popover');
@@ -176,7 +178,7 @@ const apiData={
     server_time:'2026-12-11T12:00:00Z',interface_exists:false,interface_state:'Not present'
   },
   '/api/activity-preferences':{default_mode:'control'},
-  '/api/activity-sessions':{sessions:[{id:1,status:'active',analysis_mode:'control',started_at:'2026-12-11T12:00:00Z'}]},
+  '/api/activity-sessions':{sessions:[{id:1,status:'active',analysis_mode:'control',interface:'vcan0',started_at:'2026-12-11T12:00:00Z'}]},
   '/api/activity-sessions/activity?session_id=1':{
     session:{id:1,status:'active'},frame_count:2,measurement_only:true,
     messages:[{network_id:1,can_id:291,can_id_hex:'0x123',extended:false,frames:2,
