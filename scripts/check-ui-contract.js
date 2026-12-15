@@ -63,6 +63,15 @@ requireText(main, 'id="ms-bitrate-discover"', 'overview exposes passive MS-CAN b
 requireText(main, "window.confirm('Confirm the vehicle is stationary", 'bitrate discovery requires explicit stationary-vehicle confirmation');
 requireText(main, "fetch('/api/can/ms-bitrate-discovery'", 'overview control calls the passive MS-CAN discovery endpoint');
 requireText(main, 'mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)', 'passive MS-CAN discovery endpoint is registered');
+requireText(main, 'id="ms-bitrate-confirm"', 'detected MS-CAN bitrate requires an explicit confirmation control');
+requireText(main, "fetch('/api/can/ms-bitrate-discovery'", 'passive MS-CAN discovery is requested from the UI');
+requireText(main, "manualJSON('/api/can/ms-bitrate'", 'confirmed MS-CAN bitrate is sent to the configuration endpoint');
+requireText(main, 'mux.HandleFunc("/api/can/ms-bitrate", app.handleMSCANConfiguration)', 'MS-CAN configuration endpoint is registered');
+requireText(bitrateDiscovery, 'saveMSCANCandidate(a.db, result.DetectedBitrate)', 'only successful passive candidates are persisted');
+const mscanConfig=fs.readFileSync('mscan_config.go','utf8');
+requireText(mscanConfig, 'msCANConfirmedBitratePreference', 'confirmed MS-CAN bitrate is stored persistently');
+requireText(mscanConfig, 'candidateText != strconv.Itoa(request.Bitrate)', 'confirmation must match the latest detected candidate');
+requireText(mscanConfig, 'canDetailsAreSafeAtBitrate', 'MS-CAN remains listen-only when automatically configured');
 requireText(bitrateDiscovery, '"listen-only", "on"', 'both candidate bitrate probes are configured listen-only');
 requireText(bitrateDiscovery, 'candump", "-L", interfaceName', 'bitrate discovery only listens to received CAN frames');
 requireText(bitrateDiscovery, 'assessPassiveBitrateProbes', 'bitrate is assessed from both passive candidate tests');
