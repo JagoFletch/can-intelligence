@@ -39,6 +39,10 @@ type Status struct {
 	DatabaseCaptures       int64  `json:"database_captures"`
 	DatabaseMessages       int64  `json:"database_messages"`
 	ReceiverRunning        bool   `json:"receiver_running"`
+	HSReceiverRunning      bool   `json:"hs_receiver_running"`
+	MSReceiverRunning      bool   `json:"ms_receiver_running"`
+	MSBitrate              int    `json:"ms_bitrate"`
+	MSBitrateConfirmed     bool   `json:"ms_bitrate_confirmed"`
 	ServerTime             string `json:"server_time"`
 	Mode                   string `json:"mode"`
 	CaptureInterface       string `json:"capture_interface"`
@@ -98,6 +102,7 @@ func main() {
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/odometer", app.handleOdometer)
 	mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)
+	mux.HandleFunc("/api/can/ms-bitrate-confirm", app.handleMSCANBitrateConfirm)
 	mux.HandleFunc("/api/activity-sessions", app.handleActivitySessions)
 	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
 	mux.HandleFunc("/api/activity-preferences", app.handleActivityPreferences)
@@ -429,7 +434,11 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	if a.capture != nil {
 		status.ReceiverRunning = a.capture.getStatus().Running
+		status.HSReceiverRunning = a.capture.getStatusForInterface("can0").Running
+		status.MSReceiverRunning = a.capture.getStatusForInterface("can1").Running
 	}
+	status.MSBitrate = readConfirmedMSCANBitrate()
+	status.MSBitrateConfirmed = status.MSBitrate > 0
 	if a.odometer != nil {
 		status.OdometerReady, status.OdometerRunning, status.OdometerMiles, status.OdometerStatus = a.odometer.snapshot()
 	}
