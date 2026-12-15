@@ -100,6 +100,9 @@ func ensureAutomaticCaptureSource(source captureSource) error {
 		if source.interfaceName != "can0" {
 			return fmt.Errorf("refusing automatic setup of unapproved physical interface %q", source.interfaceName)
 		}
+		if err := verifyCANAdapterIdentity(source.interfaceName); err != nil {
+			return fmt.Errorf("physical CAN adapter identity check failed: %w", err)
+		}
 		if !canAdapterPresent() {
 			return fmt.Errorf("CANable V2 adapter (1d50:606f) is not connected")
 		}
