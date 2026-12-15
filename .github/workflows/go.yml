@@ -5,6 +5,7 @@ on:
     branches:
       - feature/message-discovery
       - feature/unified-capture-controller
+      - feature/dual-can-network-capture
       - feature/live-signal-activity-monitor
       - feature/signal-definitions
   pull_request:
