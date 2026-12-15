@@ -9,6 +9,7 @@ const gridFields = fs.readFileSync('activity_grid_fields.go', 'utf8');
 const recovery = fs.readFileSync('session.go', 'utf8');
 const capture = fs.readFileSync('capture.go', 'utf8');
 const bitrateDiscovery = fs.readFileSync('bitrate_discovery.go', 'utf8');
+const receiver = fs.readFileSync('receiver.go', 'utf8');
 const exporter = fs.readFileSync('scripts/export-dataset.sh', 'utf8');
 
 function requireText(source, text, description) {
@@ -71,7 +72,7 @@ requireText(bitrateDiscovery, 'saveMSCANCandidate(a.db, result.DetectedBitrate)'
 const mscanConfig=fs.readFileSync('mscan_config.go','utf8');
 requireText(mscanConfig, 'msCANConfirmedBitratePreference', 'confirmed MS-CAN bitrate is stored persistently');
 requireText(mscanConfig, 'candidateText != strconv.Itoa(request.Bitrate)', 'confirmation must match the latest detected candidate');
-requireText(mscanConfig, 'canDetailsAreSafeAtBitrate', 'MS-CAN remains listen-only when automatically configured');
+requireText(receiver, 'canDetailsAreSafeAtBitrate(details, source.bitrate)', 'MS-CAN remains listen-only when automatically configured');
 requireText(bitrateDiscovery, '"listen-only", "on"', 'both candidate bitrate probes are configured listen-only');
 requireText(bitrateDiscovery, 'candump", "-L", interfaceName', 'bitrate discovery only listens to received CAN frames');
 requireText(bitrateDiscovery, 'assessPassiveBitrateProbes', 'bitrate is assessed from both passive candidate tests');
