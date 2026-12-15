@@ -229,7 +229,7 @@ const apiData={
 const fakeFetch=async url=>{
   if(delaySessionOne&&String(url)==='/api/activity-sessions/activity?session_id=1')
     await new Promise(resolve=>setTimeout(resolve,25));
-  const gridMatch=String(url).match(/^\\/api\\/activity-sessions\\/grid\\?session_id=(\\d+)&after_frame_id=(\\d+)$/);
+  const gridMatch=String(url).match(/^\/api\/activity-sessions\/grid\?session_id=(\d+)&after_frame_id=(\d+)$/);
   if(gridMatch){
     const sessionID=Number(gridMatch[1]),networkID=sessionID===1?1:2,canID=sessionID===1?291:292;
     return {ok:true,json:async()=>({session_id:sessionID,next_frame_id:2,processed_frames:1,latest_frame_age_ms:10,messages:[{network_id:networkID,can_id:canID,can_id_hex:'0x'+canID.toString(16).toUpperCase(),extended:false,frames:1,first_seen:'2026-12-11T12:00:00Z',last_seen:'2026-12-11T12:00:01Z',last_frame_id:2}]})};
