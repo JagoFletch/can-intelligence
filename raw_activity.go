@@ -6,6 +6,7 @@ import (
 	"net/http"
 	"sort"
 	"strconv"
+	"time"
 )
 
 type rawActivityBit struct {
@@ -125,6 +126,16 @@ func (a *App) handleRawActivity(w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "Activity session was not found"})
 		return
+	}
+	if session.Status == "active" && a.capture != nil {
+		if err := a.capture.waitForSavedFramesOnInterface(session.Interface, 150*time.Millisecond); err != nil {
+			writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": err.Error()})
+			return
+		}
+		if err := a.db.QueryRow(`SELECT COALESCE(MAX(f.id),0) FROM can_frames f JOIN captures c ON c.id=f.capture_id WHERE c.network_id=?`, session.NetworkID).Scan(&endFrameID); err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot establish live activity frame boundary: " + err.Error()})
+			return
+		}
 	}
 	baselineApplied:=activityStartFrameID>session.StartFrameID
 	baseline:=make(map[rawMessageKey]*rawBaselineMessage)
