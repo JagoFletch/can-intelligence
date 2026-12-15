@@ -1060,6 +1060,8 @@ let manualGridBusy = false;
 let manualGridFilterBusy = false;
 let manualGridCompact = false;
 let manualGridTimer = null;
+let manualGridInspectorRefreshBusy = false;
+let manualGridInspectorLastRefresh = 0;
 
 // Keep the three primary sections navigable. The controls are rendered in the
 // page, but must be wired explicitly because this application has no framework.
@@ -1142,6 +1144,7 @@ async function pollManualGrid(allowDuringFilter=false) {
       manualGridMessages.set(key,item);
     }
     renderManualGrid(live);
+    refreshManualGridBitCells();
     // Keep an open message inspector mounted during live polling. Its byte/bit
     // snapshot refreshes when opened again or after an explicit filter action.
     const age=Number(data.latest_frame_age_ms);setText("manual-grid-status",manualGridMessages.size+" CAN IDs · "+Number(data.processed_frames||0)+" new frames · "+Math.round(roundTripMS)+" ms round trip · "+Number(data.api_processing_ms||0)+" ms API · latest frame age "+(age>=0?age+" ms":"not available"));
@@ -1178,6 +1181,43 @@ async function applyManualGridFieldFilter(item,startBit,bitLength,action,button)
     button.disabled=false;
     setText("manual-grid-status","Could not "+action+" field: "+error.message);
   }
+}
+async function refreshManualGridBitCells() {
+  if(!manualGridSelectedMessageKey||manualGridInspectorRefreshBusy||
+    Date.now()-manualGridInspectorLastRefresh<750)return;
+  const panel=$("manual-grid-detail");
+  if(!panel||panel.hidden)return;
+  const selectedKey=manualGridSelectedMessageKey;
+  const item=manualGridMessages.get(selectedKey);
+  if(!item)return;
+  manualGridInspectorRefreshBusy=true;
+  manualGridInspectorLastRefresh=Date.now();
+  try {
+    const data=await manualJSON("/api/activity-sessions/grid/message?session_id="+manualSelectedSessionID+"&can_id="+item.can_id+"&extended="+(item.extended?1:0));
+    if(selectedKey!==manualGridSelectedMessageKey||panel.hidden)return;
+    const filters=new Map((data.field_filters||[]).map(filter=>[filter.start_bit+":"+filter.bit_length,filter]));
+    const cells=Array.from(panel.querySelectorAll(".bit-grid-cell"));
+    const byBit=new Map(cells.map(cell=>[Number(cell.dataset.startBit),cell]));
+    for(const byte of data.message.bytes||[])for(const bit of byte.bits||[]) {
+      const cell=byBit.get(Number(bit.start_bit));if(!cell)continue;
+      const value=Number(bit.last_value),transitions=Number(bit.transitions)||0;
+      const key=[data.message.network_id,data.message.can_id,data.message.extended?1:0,bit.start_bit,1,"little_endian"].join(":");
+      const previous=manualBitLastStates.get(key);
+      const changed=previous!==undefined&&(previous.value!==value||previous.transitions!==transitions);
+      manualBitLastStates.set(key,{value,transitions});
+      cell.textContent=String(value);
+      const filter=filters.get(bit.start_bit+":1");
+      cell.classList.toggle("is-bit-active",transitions>0||!!bit.baseline_changed||(filter&&filter.status==="reactivated"));
+      cell.classList.toggle("field-collapsed",!!filter&&filter.status==="hidden");
+      if(changed) {
+        cell.classList.remove("is-bit-flashing");
+        void cell.offsetWidth;
+        cell.classList.add("is-bit-flashing");
+      }
+    }
+  } catch(error) {
+    setText("manual-grid-status","Could not refresh selected bit activity: "+error.message);
+  } finally { manualGridInspectorRefreshBusy=false; }
 }
 async function showManualGridMessage(item) {
   manualGridSelectedMessageKey=Number(item.can_id)+":"+(item.extended?1:0);
