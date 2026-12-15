@@ -1385,10 +1385,7 @@ async function refresh() {
     const s = await response.json();
 
 
-    if(!manualNetworkTouched&&s.capture_interface&&$('manual-network-select')){
-      manualSelectedNetwork=s.capture_interface;
-      $('manual-network-select').value=s.capture_interface;
-    }
+    if($('manual-vcan-panel'))$('manual-vcan-panel').hidden=s.network_type!=='virtual';
     setText('selected-mode',s.network_type==='virtual'?'HOME':s.network_type==='physical'?'VAN':'Unavailable');
     setText('selected-capture-source',s.capture_interface||'Unavailable');
     setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
@@ -1641,32 +1638,55 @@ async function refreshManualNoise() {
   renderManualNoiseList();
 }
 function updateManualSessionControls() {
-  const selectedIsActive=manualSelectedSessionID>0 &&
-    manualSelectedSessionID===manualActiveSessionID &&
-    manualSelectedSessionStatus==='active';
-  $('manual-session-end').disabled=!selectedIsActive;
-  $('manual-session-start').disabled=manualActiveSessionID>0;
+  const active=Object.values(manualGridStates).filter(state=>state.status==="active"&&state.sessionID);
+  $("manual-session-end").disabled=active.length===0;
+  $("manual-session-start").disabled=active.length>0;
+  $("manual-session-start").title=active.length?"Monitoring is already active on one or more networks":"Start monitoring on every available CAN network";
+  $("manual-session-end").title=active.length?"End all active CAN activity sessions":"No active activity sessions";
+  setText("manual-network-status",active.length
+    ?active.map(state=>(state===manualGridStates.can0?"HS-CAN":state===manualGridStates.can1?"MS-CAN":"Virtual CAN")+" active").join(" · ")
+    :"No activity sessions active");
 }
 async function refreshManualSessions(preferredSessionID=0) {
   const data=await manualJSON('/api/activity-sessions');
-  const sessions=(data.sessions||[]).filter(item=>item.interface===manualSelectedNetwork);
-  const active=sessions.find(item=>item.status==='active')||null;
-  manualActiveSessionID=active?Number(active.id):0;
-  // Resume an active session automatically. A completed session is retained
-  // only when the current page explicitly asks to keep that workspace.
+  const sessions=data.sessions||[];
   const preferred=Number(preferredSessionID)||0;
-  const current=active||(preferred?sessions.find(item=>Number(item.id)===preferred):null)||null;
-  manualSelectedSessionID=current?Number(current.id):0;
-  manualSelectedSessionStartFrameID=current?Number(current.start_frame_id)||1:1;
-  manualSelectedSessionStatus=current?current.status:'';
-  if(current&&current.analysis_mode){manualCurrentSessionMode=current.analysis_mode;if(active){manualAnalysisMode=current.analysis_mode;}}else{manualCurrentSessionMode=manualAnalysisMode;}renderActivityMode();
-  manualSessionStatus=manualSelectedSessionStatus;
-  updateManualSessionControls();
-  setText('manual-session-status',active
-    ? 'Session #'+active.id+' is recording activity; receiver remains running.'
-    : current?'Current session #'+current.id+' is '+current.status+'. Start a new session when ready.'
-    :'No current session. Start one when ready; receiver remains running.');
+  for(const network of ["can0","can1","vcan0"]) {
+    const state=manualGridStates[network];
+    const networkSessions=sessions.filter(item=>item.interface===network);
+    const active=networkSessions.find(item=>item.status==="active")||null;
+    const current=active||(preferred?networkSessions.find(item=>Number(item.id)===preferred):null)||networkSessions[0]||null;
+    if(current) {
+      const same=state.sessionID===Number(current.id);
+      if(!same||state.status!==current.status)startManualGrid(current,network);
+      else if(state.status==="active"&&!state.timer)state.timer=setInterval(()=>pollManualGrid(network),250);
+      state.status=current.status;
+    } else {
+      if(state.timer){clearInterval(state.timer);state.timer=null;}
+      state.sessionID=0;state.status="";state.cursor=0;state.messages=new Map();
+      renderManualGrid(new Set(),network);
+      setText("manual-grid-status-"+network,"No activity session · receiver remains automatic");
+    }
+  }
+  const selected=manualGridStates[manualGridInspectorNetwork];
+  if(selected&&selected.sessionID){
+    manualSelectedSessionID=selected.sessionID;manualSelectedSessionStatus=selected.status;
+    manualGridMessages=selected.messages;manualGridCursor=selected.cursor;
+  } else {
+    const fallback=manualGridStates.can0.sessionID?manualGridStates.can0:manualGridStates.can1.sessionID?manualGridStates.can1:manualGridStates.vcan0;
+    manualGridInspectorNetwork=fallback===manualGridStates.can1?"can1":fallback===manualGridStates.vcan0?"vcan0":"can0";
+    manualSelectedSessionID=fallback.sessionID;manualSelectedSessionStatus=fallback.status;manualGridMessages=fallback.messages;
+  }
+  const activeCount=Object.values(manualGridStates).filter(state=>state.status==="active"&&state.sessionID).length;
+  manualActiveSessionID=manualSelectedSessionID;
+  manualSelectedSessionStartFrameID=selected?.cursor||1;
+  manualCurrentSessionMode="grid";
+  renderActivityMode();updateManualSessionControls();
+  setText("manual-session-status",activeCount
+    ?activeCount+" independent CAN activity session(s) recording. Both physical networks are monitored concurrently when available."
+    :"No active activity sessions. The automatic CAN receiver remains running.");
 }
+
 function renderManualActivity() {
   const root=$('manual-activity-list');
   if(!root)return;
@@ -1952,73 +1972,60 @@ async function markManualNoise(message,startBit,bitLength,button) {
     setText('manual-session-status','Selection not registered: '+error.message);
   }
 }
+$('manual-session-start').textContent='Start monitoring';
+$('manual-session-end').textContent='End monitoring';
 $('manual-session-start').addEventListener('click',async()=>{
-  const startButton=$('manual-session-start');
-  if(startButton.disabled)return;
-  startButton.disabled=true;
-  let data;
-  try {
-    data=await manualJSON('/api/activity-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({analysis_mode:manualAnalysisMode,interface:manualSelectedNetwork})});
-  } catch(error) {
-    try {await refreshManualSessions(manualSelectedSessionID);} catch(refreshError) {}
-    setText('manual-session-status','Start request failed or was not confirmed: '+error.message+'. Check the session list before trying again.');
-    updateManualSessionControls();return;
-  }
-  const createdSessionID=Number(data.session.id);
-  manualSelectedMessageKey='';
-  manualSelectedSessionID=createdSessionID;manualSelectedSessionStatus='active';
-  manualActiveSessionID=createdSessionID;manualActivityPayload=null;
-  updateManualSessionControls();
-  try {
-    await refreshManualSessions(createdSessionID);
-  } catch(error) {
-    setText('manual-session-status','Session #'+createdSessionID+' started, but the session list could not be refreshed: '+error.message);
-  }
-  manualCurrentSessionMode=manualAnalysisMode;renderActivityMode();
-  const activityLoaded=manualCurrentSessionMode==='grid'?(startManualGrid(data.session),true):await loadManualActivity(true);
-  if(createdSessionID===manualSelectedSessionID)
-    setText('manual-session-status',activityLoaded
-      ? 'Session #'+createdSessionID+' started. Receiver remains running.'
-      : 'Session #'+createdSessionID+' started, but its activity view could not be refreshed.');
-});
-$('manual-network-select').addEventListener('change',async(event)=>{
-  manualSelectedNetwork=event.target.value;
-  manualNetworkTouched=true;
-  manualSelectedSessionID=0;
-  manualSelectedSessionStatus='';
-  manualSelectedMessageKey='';
-  manualActivityPayload=null;
-  if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}
-  updateManualSessionControls();
+  const button=$('manual-session-start');if(button.disabled)return;
+  button.disabled=true;
+  const started=[],already=[],failed=[];
   try{
-    await refreshManualSessions();
-    if(manualSelectedSessionID){
-      if(manualCurrentSessionMode==='grid'){
-        const selected={start_frame_id:manualSelectedSessionStartFrameID,status:manualSelectedSessionStatus};
-        startManualGrid(selected);
-      }else await loadManualActivity(true);
-    }else{
-      renderManualActivity();
-      setText('manual-session-status','No active session on '+manualSelectedNetwork+'. Start one when the receiver is available.');
+    const status=await manualJSON('/api/status');
+    const networks=status.network_type==='physical'?['can0','can1']:['vcan0'];
+    const listed=await manualJSON('/api/activity-sessions');
+    for(const network of networks){
+      const active=(listed.sessions||[]).find(item=>item.interface===network&&item.status==='active');
+      if(active){already.push(network);continue;}
+      try{
+        const result=await manualJSON('/api/activity-sessions/start',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({analysis_mode:'grid',interface:network})});
+        started.push(network);
+        if(result.session)listed.sessions.unshift(result.session);
+      }catch(error){failed.push(network+': '+error.message);}
     }
-  }catch(error){setText('manual-session-status','Could not load '+manualSelectedNetwork+' sessions: '+error.message);}
+    await refreshManualSessions();
+    const labels=network=>network==='can0'?'HS-CAN':network==='can1'?'MS-CAN':'Virtual CAN';
+    setText('manual-session-status',
+      (started.length?'Started '+started.map(labels).join(' and ')+'. ':'')+
+      (already.length?'Already active: '+already.map(labels).join(', ')+'. ':'')+
+      (failed.length?'Not started: '+failed.join(' · '):'')||
+      'No eligible CAN receivers are currently running.');
+  }catch(error){
+    setText('manual-session-status','Could not start simultaneous monitoring: '+error.message);
+    try{await refreshManualSessions();}catch(refreshError){}
+  }finally{updateManualSessionControls();}
 });
 $('manual-session-end').addEventListener('click',async()=>{
-  const sessionID=manualSelectedSessionID;
-  if(!sessionID||sessionID!==manualActiveSessionID||manualSelectedSessionStatus!=='active')return;
-  $('manual-session-end').disabled=true;
-  try {
-    await manualJSON('/api/activity-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({session_id:sessionID})});
-  } catch(error) {
-    setText('manual-session-status','Could not end session #'+sessionID+': '+error.message);
-    try {await refreshManualSessions();} catch(refreshError) {}
-    return;
+  const button=$('manual-session-end');if(button.disabled)return;
+  button.disabled=true;
+  const active=Object.entries(manualGridStates).filter(([,state])=>state.sessionID&&state.status==='active');
+  const ended=[],failed=[];
+  for(const [network,state] of active){
+    try{
+      await manualJSON('/api/activity-sessions/end',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({session_id:state.sessionID})});
+      ended.push(network);
+    }catch(error){failed.push(network+': '+error.message);}
   }
-  try {await refreshManualSessions(sessionID);if(manualGridTimer){clearInterval(manualGridTimer);manualGridTimer=null;}if(manualCurrentSessionMode==='grid'){await pollManualGrid();setText("manual-grid-status","Session ended · "+manualGridMessages.size+" CAN IDs retained for inspection.");}else await loadManualActivity(true);}
-  catch(error){setText('manual-session-status','Session #'+sessionID+' ended, but its view could not be refreshed: '+error.message);}
+  try{await refreshManualSessions();}
+  catch(error){failed.push('refresh: '+error.message);}
+  const labels=network=>network==='can0'?'HS-CAN':network==='can1'?'MS-CAN':'Virtual CAN';
+  setText('manual-session-status',
+    (ended.length?'Ended '+ended.map(labels).join(' and ')+'. ':'')+
+    (failed.length?'Could not end: '+failed.join(' · '):''));
+  updateManualSessionControls();
 });
-$('manual-session-refresh').addEventListener('click',()=>manualCurrentSessionMode==='grid'?pollManualGrid():loadManualActivity(true));
+$('manual-session-refresh').addEventListener('click',async()=>{
+  await Promise.all(["can0","can1","vcan0"].map(network=>pollManualGrid(network)));
+  await refreshManualSessions();
+});
 $('manual-noise-reset').addEventListener('click',async()=>{
   if(!manualNoiseRecords.length){setText('manual-session-status','There are no background-noise exclusions to reset.');return;}
   if(!window.confirm('Remove all '+manualNoiseRecords.length+' background-noise exclusions? Raw CAN frames, activity sessions and manual discoveries will remain untouched.'))return;
