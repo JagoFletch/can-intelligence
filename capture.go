@@ -318,7 +318,7 @@ func (m *CaptureManager) startSource(source captureSource) error {
 		bitrateValue = source.bitrate
 	}
 
-	_, err = m.db.Exec(`
+	_, err := m.db.Exec(`
 		INSERT INTO networks
 			(name, interface, bitrate, description, created_at,
 			 network_type, network_key)
