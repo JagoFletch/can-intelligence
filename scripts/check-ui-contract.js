@@ -54,7 +54,7 @@ requireText(main, "save.disabled=!canAnnotate", 'message/field discovery disable
 requireText(main, 'markByte.disabled=!canAnnotate||activeNoise.has(byteKey)', 'byte exclusion disabled during active session');
 requireText(main, 'markBit.disabled=!canAnnotate||activeNoise.has(bitKey)', 'bit exclusion disabled during active session');
 
-requireText(main, 'body:JSON.stringify({session_id:sessionID})', 'end request includes exact session ID');
+requireText(main, 'body:JSON.stringify({session_id:state.sessionID})', 'each end request includes its exact network session ID');
 requireText(main, "manualJSON('/api/activity-sessions/activity/reset'", 'activity reset uses its dedicated endpoint');
 requireText(main, "bulkButton.textContent='Exclude baseline'", 'activity baseline control has clear semantics');
 requireText(main, 'payload.baseline_applied&&bit.baseline_changed', 'baseline comparisons reveal changed bits');
