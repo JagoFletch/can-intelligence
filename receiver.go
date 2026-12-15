@@ -42,6 +42,17 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 			}
 		} else {
 			sources, sourceErr := captureSourcesForMode(mode)
+			if sourceErr == nil && mode == "VAN" {
+				configured, configErr := confirmedMSCANSource(a.db, sources)
+				if configErr != nil {
+					// Keep HS-CAN available, but fail closed on MS-CAN if its
+					// persisted confirmation is unreadable or invalid.
+					log.Printf("MS-CAN remains disabled because its confirmed bitrate could not be loaded: %v", configErr)
+					for i := range sources { if sources[i].interfaceName == "can1" { sources[i].bitrate = 0 } }
+				} else {
+					sources = configured
+				}
+			}
 			if sourceErr != nil {
 				log.Printf("Automatic CAN receiver cannot select sources: %v", sourceErr)
 			} else {
@@ -116,14 +127,14 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 					}
 
 					// MS-CAN stays physically DOWN until its bitrate has been
-					// established for this vehicle. Never guess 125 or 500 kbit/s.
+					// explicitly confirmed. Never guess 125 or 500 kbit/s.
 					if source.networkType == "physical" && source.bitrate == 0 {
 						canControlMutex.Lock()
 						if canInterfacePresentFor(source.interfaceName) {
 							_, _ = canCommand("link", "set", source.interfaceName, "down")
 						}
 						canControlMutex.Unlock()
-						log.Printf("%s bitrate has not yet been established; interface remains DOWN", source.networkName)
+						log.Printf("%s bitrate has not been explicitly confirmed; interface remains DOWN", source.networkName)
 						continue
 					}
 
