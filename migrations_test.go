@@ -233,8 +233,8 @@ func TestInitialiseDatabaseMigratesAndIsIdempotent(t *testing.T) {
 	).Scan(&version); err != nil {
 		t.Fatal(err)
 	}
-	if version != 24 {
-		t.Fatalf("expected schema version 24, found %d", version)
+	if version != 25 {
+		t.Fatalf("expected schema version 25, found %d", version)
 	}
 
 	afterFirstRun := readFrameSnapshots(t, db)
