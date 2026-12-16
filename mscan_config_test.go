@@ -78,3 +78,67 @@ func TestSaveMSCANCandidateRejectsUnapprovedBitrate(t *testing.T) {
 		}
 	}
 }
+
+
+// TestMigrationV25SeedsTheMeasuredMSCANBitrateWithoutOverridingAnExplicitSetting.
+func TestMigrationV25SeedsTheMeasuredMSCANBitrateWithoutOverridingAnExplicitSetting(t *testing.T) {
+	t.Run("seeds measured bitrate when unset", func(t *testing.T) {
+		db := newMSCANConfigTestDB(t)
+		if _, err := db.Exec(`CREATE TABLE schema_version (
+			version INTEGER PRIMARY KEY,
+			applied_at TEXT NOT NULL
+		)`); err != nil {
+			t.Fatal(err)
+		}
+		if err := saveMSCANCandidate(db, 500000); err != nil {
+			t.Fatal(err)
+		}
+		if err := migrateToV25(db); err != nil {
+			t.Fatalf("migration failed: %v", err)
+		}
+		bitrate, err := readConfirmedMSCANBitrate(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bitrate != 500000 {
+			t.Fatalf("confirmed MS-CAN bitrate = %d, want 500000", bitrate)
+		}
+		candidate, err := readMSCANPreference(db, msCANCandidateBitratePreference)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if candidate != "" {
+			t.Fatalf("pending candidate was not cleared: %s", candidate)
+		}
+		var version int
+		if err := db.QueryRow(`SELECT MAX(version) FROM schema_version`).Scan(&version); err != nil {
+			t.Fatal(err)
+		}
+		if version != 25 {
+			t.Fatalf("schema version = %d, want 25", version)
+		}
+	})
+
+	t.Run("preserves an existing explicit setting", func(t *testing.T) {
+		db := newMSCANConfigTestDB(t)
+		if _, err := db.Exec(`CREATE TABLE schema_version (
+			version INTEGER PRIMARY KEY,
+			applied_at TEXT NOT NULL
+		)`); err != nil {
+			t.Fatal(err)
+		}
+		if err := saveMSCANPreference(db, msCANConfirmedBitratePreference, "125000"); err != nil {
+			t.Fatal(err)
+		}
+		if err := migrateToV25(db); err != nil {
+			t.Fatalf("migration failed: %v", err)
+		}
+		bitrate, err := readConfirmedMSCANBitrate(db)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if bitrate != 125000 {
+			t.Fatalf("existing confirmed bitrate was overwritten: %d", bitrate)
+		}
+	})
+}
