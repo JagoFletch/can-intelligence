@@ -134,7 +134,7 @@ func (s *OdometerDiscoveryState) begin() (context.Context, bool) {
 			"Only UDS ReadDataByIdentifier service 0x22 is used. No writes, security access, session changes, programming or routine-control commands are sent.",
 			"DD01 is decoded as a 24-bit big-endian whole-kilometre value. 404C is retained as an exploratory DID and decoded in 0.1 km units only if a valid positive response is received.",
 			"Diagnostic address reachability on MS-CAN is unproven. The same documented ECU addresses are tested independently on both buses; a no-response result is not proof that the ECU or DID does not exist.",
-			"Passive frame 0x430 layouts and 0x3A0 are exploratory candidates only, not confirmed Transit odometer signals.",
+			"Passive frame 0x430 layouts and 0x3A0 are exploratory candidates only, not confirmed Transit odometer signals; treat 0 and 0xFFFFFF as invalid candidate values.",
 			"Only candidate IDs 0x430 and 0x3A0 are copied into this report; all other received raw frames remain in the CAN database under the capture IDs listed per network.",
 		},
 	}
