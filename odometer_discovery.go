@@ -363,73 +363,12 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 			a.odometerTest.addEvent(OdometerTestEvent{Stage:"preflight", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:err.Error()})
 			break
 		}
-		status := a.capture.getStatusForInterface(source.interfaceName)
-		captureWasRunning := status.Running
-		if status.CaptureID > 0 { networkCaptureIDs[source.interfaceName] = append(networkCaptureIDs[source.interfaceName], status.CaptureID) }
-		a.odometerTest.addEvent(OdometerTestEvent{Stage:"preflight", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:fmt.Sprintf("Adapter identity, interface and configured bitrate verified; capture running=%t", captureWasRunning)})
-
-		if captureWasRunning {
-			if err = a.capture.stopAndWaitInterface(source.interfaceName); err != nil {
-				err = fmt.Errorf("could not pause %s passive capture: %w", source.interfaceName, err)
-				break
-			}
-			a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_paused", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Paused the passive candump process before diagnostic transmission"})
-		}
-
-		if err = ensureAutomaticCaptureSource(source); err != nil {
-			err = fmt.Errorf("could not prepare %s in listen-only mode: %w", source.networkName, err)
+		captureIDs, networkErr := a.runOdometerNetwork(ctx, source)
+		networkCaptureIDs[source.interfaceName] = append(networkCaptureIDs[source.interfaceName], captureIDs...)
+		if networkErr != nil {
+			err = networkErr
 			break
 		}
-		if err = setCANListenOnlyFor(source.interfaceName, source.bitrate, false); err != nil {
-			err = fmt.Errorf("could not enable temporary diagnostic transmission on %s: %w", source.networkName, err)
-			break
-		}
-		a.odometerTest.addEvent(OdometerTestEvent{Stage:"transmit_enabled", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Temporarily disabled listen-only to permit explicitly requested UDS read requests"})
-
-		blockedECUs := make(map[string]bool)
-		for _, query := range transitOdometerQueries {
-			if ctx.Err() != nil { err = ctx.Err(); break }
-			if blockedECUs[query.ecu] { continue }
-			if modeErr := verifyOdometerInterfaceDuringTest(source); modeErr != nil {
-				err = modeErr
-				break
-			}
-			result, stopECU := runTransitOdometerQuery(ctx, source.interfaceName, query)
-			key := strings.TrimSuffix(source.interfaceName, "0")
-			if source.interfaceName == "can0" { key = "hs" } else { key = "ms" }
-			resultKey := key + "_" + query.key
-			a.odometerTest.setResult(resultKey, result, OdometerTestEvent{
-				Stage:"diagnostic_query", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate,
-				Message:query.label+" UDS ReadDataByIdentifier",
-				RequestID:fmt.Sprintf("0x%03X", query.requestID), ResponseID:fmt.Sprintf("0x%03X", query.responseID), DID:fmt.Sprintf("0x%04X", query.did),
-			})
-			log.Printf("Odometer discovery %s %s request=0x%03X response=0x%03X DID=0x%04X status=%s raw=%s requested_at=%s received_at=%s",
-				source.interfaceName, query.label, query.requestID, query.responseID, query.did, result.Status, result.Raw, result.RequestedAt, result.ReceivedAt)
-			if stopECU { blockedECUs[query.ecu] = true }
-		}
-
-		restoreErr := setCANListenOnlyFor(source.interfaceName, source.bitrate, true)
-		if restoreErr != nil {
-			err = fmt.Errorf("CRITICAL: could not restore %s listen-only mode: %w", source.interfaceName, restoreErr)
-			a.odometerTest.addEvent(OdometerTestEvent{Stage:"restoration_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:err.Error()})
-			break
-		}
-		a.odometerTest.addEvent(OdometerTestEvent{Stage:"listen_only_restored", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Verified listen-only mode restored"})
-
-		if captureWasRunning {
-			if restartErr := ensureAutomaticCaptureSource(source); restartErr != nil {
-				err = fmt.Errorf("listen-only restored but %s could not be prepared for passive capture: %w", source.interfaceName, restartErr)
-				break
-			}
-			if restartErr := a.capture.startSource(source); restartErr != nil {
-				err = fmt.Errorf("listen-only restored but %s passive capture could not restart: %w", source.interfaceName, restartErr)
-				break
-			}
-			newStatus := a.capture.getStatusForInterface(source.interfaceName)
-			if newStatus.CaptureID > 0 { networkCaptureIDs[source.interfaceName] = append(networkCaptureIDs[source.interfaceName], newStatus.CaptureID) }
-			a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_restarted", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Passive capture restarted"})
-		}
-		if err != nil { break }
 	}
 
 	for _, source := range sources {
@@ -448,6 +387,76 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 
 	a.odometerTest.finish(err)
 }
+
+
+func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) ([]int64, error) {
+	status := a.capture.getStatusForInterface(source.interfaceName)
+	captureWasRunning := status.Running
+	captureIDs := make([]int64, 0, 2)
+	if status.CaptureID > 0 { captureIDs = append(captureIDs, status.CaptureID) }
+	if captureWasRunning {
+		if err := a.capture.stopAndWaitInterface(source.interfaceName); err != nil {
+			return captureIDs, fmt.Errorf("could not pause %s passive capture: %w", source.interfaceName, err)
+		}
+		a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_paused", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Paused the passive candump process before diagnostic transmission"})
+	}
+
+	// Once the capture has been paused, always attempt to restore listen-only
+	// and the receiver, even if setup, a query or cancellation fails.
+	defer func() {
+		restoreErr := setCANListenOnlyFor(source.interfaceName, source.bitrate, true)
+		if restoreErr != nil {
+			a.odometerTest.addEvent(OdometerTestEvent{Stage:"restoration_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"CRITICAL: "+restoreErr.Error()})
+			log.Printf("CRITICAL: could not restore %s listen-only mode after odometer test: %v", source.interfaceName, restoreErr)
+			return
+		}
+		a.odometerTest.addEvent(OdometerTestEvent{Stage:"listen_only_restored", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Verified listen-only mode restored"})
+		if captureWasRunning {
+			if restartErr := ensureAutomaticCaptureSource(source); restartErr != nil {
+				log.Printf("CRITICAL: listen-only restored but %s receiver could not be prepared: %v", source.interfaceName, restartErr)
+				a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_restart_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:restartErr.Error()})
+				return
+			}
+			if restartErr := a.capture.startSource(source); restartErr != nil {
+				log.Printf("CRITICAL: listen-only restored but %s passive capture could not restart: %v", source.interfaceName, restartErr)
+				a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_restart_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:restartErr.Error()})
+				return
+			}
+			newStatus := a.capture.getStatusForInterface(source.interfaceName)
+			if newStatus.CaptureID > 0 { captureIDs = append(captureIDs, newStatus.CaptureID) }
+			a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_restarted", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Passive capture restarted"})
+		}
+	}()
+
+	if err := ensureAutomaticCaptureSource(source); err != nil {
+		return captureIDs, fmt.Errorf("could not prepare %s in listen-only mode: %w", source.networkName, err)
+	}
+	if err := setCANListenOnlyFor(source.interfaceName, source.bitrate, false); err != nil {
+		return captureIDs, fmt.Errorf("could not enable temporary diagnostic transmission on %s: %w", source.networkName, err)
+	}
+	a.odometerTest.addEvent(OdometerTestEvent{Stage:"transmit_enabled", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Temporarily disabled listen-only to permit explicitly requested UDS read requests"})
+
+	blockedECUs := make(map[string]bool)
+	for _, query := range transitOdometerQueries {
+		if ctx.Err() != nil { return captureIDs, ctx.Err() }
+		if blockedECUs[query.ecu] { continue }
+		if modeErr := verifyOdometerInterfaceDuringTest(source); modeErr != nil { return captureIDs, modeErr }
+		result, stopECU := runTransitOdometerQuery(ctx, source.interfaceName, query)
+		networkKey := "ms"
+		if source.interfaceName == "can0" { networkKey = "hs" }
+		resultKey := networkKey + "_" + query.key
+		a.odometerTest.setResult(resultKey, result, OdometerTestEvent{
+			Stage:"diagnostic_query", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate,
+			Message:query.label+" UDS ReadDataByIdentifier",
+			RequestID:fmt.Sprintf("0x%03X", query.requestID), ResponseID:fmt.Sprintf("0x%03X", query.responseID), DID:fmt.Sprintf("0x%04X", query.did),
+		})
+		log.Printf("Odometer discovery %s %s request=0x%03X response=0x%03X DID=0x%04X status=%s raw=%s requested_at=%s received_at=%s",
+			source.interfaceName, query.label, query.requestID, query.responseID, query.did, result.Status, result.Raw, result.RequestedAt, result.ReceivedAt)
+		if stopECU { blockedECUs[query.ecu] = true }
+	}
+	return captureIDs, nil
+}
+
 
 func verifyOdometerInterface(source captureSource) error {
 	if source.interfaceName != "can0" && source.interfaceName != "can1" { return fmt.Errorf("unapproved CAN interface") }
