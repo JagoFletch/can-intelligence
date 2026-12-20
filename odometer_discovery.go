@@ -180,8 +180,12 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 	canControlMutex.Lock()
 	defer canControlMutex.Unlock()
 
+	mode, modeErr := readMileageMode()
 	source, err := selectedCaptureSource()
-	if err == nil && (source.mode != "VAN" || source.networkType != "physical" || source.interfaceName != "can0") {
+	if modeErr != nil {
+		err = modeErr
+	}
+	if err == nil && (mode != "VAN" || source.networkType != "physical" || source.interfaceName != "can0") {
 		err = fmt.Errorf("the odometer test is available only in VAN mode on HS-CAN")
 	}
 	if err == nil {
@@ -196,7 +200,7 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 		details := canInterfaceDetails()
 		var ok bool
 		bitrate, ok = configuredCANBitrate(details)
-		if !ok || (bitrate != 125000 && bitrate != 500000) || !canDetailsAreSafeAtBitrate(details, bitrate) {
+		if !ok || bitrate != automaticHSCanBitrate || !canDetailsAreSafeAtBitrate(details, bitrate) {
 			err = fmt.Errorf("HS-CAN bitrate and listen-only state are not verified")
 		}
 	}
