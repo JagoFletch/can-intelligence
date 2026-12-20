@@ -309,30 +309,8 @@ func runTransitOdometerQuery(parent context.Context, query odometerQuery) (Odome
 		if readErr == nil {
 			payload := response[:n]
 			result.Raw = strings.ToUpper(hex.EncodeToString(payload))
-			if len(payload) >= 3 && payload[0] == 0x7F && payload[1] == 0x22 {
-				result.Status = "negative_response"
-				result.NRC = fmt.Sprintf("%02X", payload[2])
-				result.Display = "Rejected · NRC 0x" + result.NRC
-				return result, true
-			}
-			if len(payload) < 6 || payload[0] != 0x62 || payload[1] != byte(query.did>>8) || payload[2] != byte(query.did) {
-				result.Status = "unexpected_response"
-				result.Display = "Unexpected response"
-				return result, false
-			}
-			raw := uint32(payload[3])<<16 | uint32(payload[4])<<8 | uint32(payload[5])
-			if raw == 0 || raw == 0xFFFFFF {
-				result.Status = "invalid_value"
-				result.Display = "No valid data"
-				return result, false
-			}
-			km := float64(raw) * query.scale
-			miles := km * 0.621371192237334
-			result.Status = "reading"
-			result.KM = &km
-			result.Miles = &miles
-			result.Display = fmt.Sprintf("%.1f km · %.1f mi", km, miles)
-			return result, false
+			decoded, stopAfter := decodeTransitOdometerResponse(query, payload)
+			return decoded, stopAfter
 		}
 		if errors.Is(readErr, syscall.EAGAIN) || errors.Is(readErr, syscall.EWOULDBLOCK) || errors.Is(readErr, syscall.EINTR) {
 			continue
@@ -369,4 +347,31 @@ func openTransitUDSSocket(interfaceName string, requestID, responseID uint32) (i
 		return -1, fmt.Errorf("set ISO-TP receive timeout: %w", err)
 	}
 	return fd, nil
+}
+
+
+func decodeTransitOdometerResponse(query odometerQuery, payload []byte) (OdometerDiscoveryResult, bool) {
+	result := OdometerDiscoveryResult{Status: "unexpected_response", Display: "Unexpected response", Raw: strings.ToUpper(hex.EncodeToString(payload))}
+	if len(payload) >= 3 && payload[0] == 0x7F && payload[1] == 0x22 {
+		result.Status = "negative_response"
+		result.NRC = fmt.Sprintf("%02X", payload[2])
+		result.Display = "Rejected · NRC 0x" + result.NRC
+		return result, true
+	}
+	if len(payload) < 6 || payload[0] != 0x62 || payload[1] != byte(query.did>>8) || payload[2] != byte(query.did) {
+		return result, false
+	}
+	raw := uint32(payload[3])<<16 | uint32(payload[4])<<8 | uint32(payload[5])
+	if raw == 0 || raw == 0xFFFFFF {
+		result.Status = "invalid_value"
+		result.Display = "No valid data"
+		return result, false
+	}
+	km := float64(raw) * query.scale
+	miles := km * 0.621371192237334
+	result.Status = "reading"
+	result.KM = &km
+	result.Miles = &miles
+	result.Display = fmt.Sprintf("%.1f km · %.1f mi", km, miles)
+	return result, false
 }
