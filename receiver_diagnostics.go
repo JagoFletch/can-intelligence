@@ -41,6 +41,9 @@ func receiverDiagnosticState(d receiverDiagnostic) string {
 	if !d.InterfaceExists {
 		return "fault"
 	}
+	if d.Bitrate == 0 {
+		return "waiting"
+	}
 	if !d.InterfaceUp {
 		return "fault"
 	}
@@ -157,7 +160,11 @@ func (a *App) handleReceiverDiagnostics(w http.ResponseWriter, r *http.Request) 
 				d.StateReason = "Listen-only configuration is not verified"
 			}
 		case "waiting":
-			d.StateReason = "Capture process is not running"
+			if source.networkType == "physical" && source.bitrate == 0 {
+				d.StateReason = "MS-CAN bitrate has not been confirmed; interface is intentionally kept DOWN"
+			} else {
+				d.StateReason = "Capture process is not running"
+			}
 		case "no_traffic":
 			d.StateReason = "Capture process is running but has not received a frame"
 		}
