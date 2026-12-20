@@ -191,12 +191,14 @@ func (s *OdometerDiscoveryState) finish(err error) {
 	s.running = false
 	s.report.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	switch {
-	case errors.Is(err, context.Canceled):
-		s.status = "Stopped"
-	case err != nil:
-		s.status = "Test finished with an error: " + err.Error()
-	default:
+	case err == nil:
 		s.status = "Test complete"
+	case errors.Is(err, context.Canceled) && err.Error() == context.Canceled.Error():
+		s.status = "Stopped"
+	default:
+		// A cancellation combined with a restoration/restart failure is a
+		// fault, not a clean user stop.
+		s.status = "Test finished with an error: " + err.Error()
 	}
 	s.report.Status = s.status
 	s.report.Events = append(s.report.Events, OdometerTestEvent{
