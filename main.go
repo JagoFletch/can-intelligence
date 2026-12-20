@@ -827,6 +827,8 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 .activity-mode-button.session-end:hover { color:#ff8585; border-color:#e06b6b; }
 .activity-mode-button.session-refresh { color:var(--muted); }
 .activity-mode-button.session-action:disabled { opacity:.4; }
+.activity-mode-button.session-action { width:42px; height:42px; min-width:42px; flex:0 0 42px; padding:0; display:inline-flex; align-items:center; justify-content:center; line-height:1; }
+.activity-mode-button.session-action svg { width:20px; height:20px; flex:0 0 20px; }
 .dual-can-grid-panel{border:1px solid var(--line);border-radius:12px;padding:12px;margin:12px 0;background:var(--surface)}
 .dual-can-grid-panel .panel-head{display:flex;justify-content:space-between;align-items:center;gap:10px;margin-bottom:10px}
 .activity-grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(76px,1fr)); gap:8px; margin-top:12px; }
@@ -982,7 +984,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="panel" style="margin-top:14px">
       <div class="panel-head"><strong>Odometer discovery test</strong><span id="odometer-test-state" class="metric-note" aria-live="polite">Not run</span></div>
       <div class="panel-body">
-        <p class="metric-note" style="margin:0 0 12px">A manually started, bounded read-only test using UDS 22 DD 01 against the PCM, ABS and cluster. It uses the existing HS-CAN bitrate and restores passive listening afterwards. No write or programming commands are sent.</p>
+        <p class="metric-note" style="margin:0 0 12px">A manually started, bounded read-only test using UDS 22 DD 01 against the PCM, ABS and cluster. It uses the existing verified HS-CAN bitrate (125 kbit/s on this van), makes one request per test item, and restores passive listening afterwards. A negative response stops the remaining tests. No write or programming commands are sent.</p>
         <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-pcm-result">Not tested</span></div>
         <div class="status-row"><span>ABS · 0x760 → 0x768 · DD01</span><span id="odometer-abs-result">Not tested</span></div>
         <div class="status-row"><span>Cluster · 0x720 → 0x728 · DD01</span><span id="odometer-ipc-dd01-result">Not tested</span></div>
