@@ -136,7 +136,7 @@ func (s *OdometerDiscoveryState) begin() (context.Context, bool) {
 			"Passive frame 0x430 layouts and 0x3A0 are exploratory candidates only, not confirmed Transit odometer signals.",
 		},
 	}
-	_ = s.persistLocked()
+	if err := s.persistLocked(); err != nil { log.Printf("Could not persist odometer test report: %v", err) }
 	return ctx, true
 }
 
@@ -158,14 +158,14 @@ func (s *OdometerDiscoveryState) addEvent(event OdometerTestEvent) {
 		event.At = time.Now().UTC().Format(time.RFC3339Nano)
 	}
 	s.report.Events = append(s.report.Events, event)
-	_ = s.persistLocked()
+	if err := s.persistLocked(); err != nil { log.Printf("Could not persist odometer test report: %v", err) }
 }
 
 func (s *OdometerDiscoveryState) addNetwork(report OdometerNetworkReport) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.report.Networks = append(s.report.Networks, report)
-	_ = s.persistLocked()
+	if err := s.persistLocked(); err != nil { log.Printf("Could not persist odometer test report: %v", err) }
 }
 
 func (s *OdometerDiscoveryState) setResult(key string, result OdometerDiscoveryResult, event OdometerTestEvent) {
@@ -177,7 +177,7 @@ func (s *OdometerDiscoveryState) setResult(key string, result OdometerDiscoveryR
 	}
 	event.Result = &result
 	s.report.Events = append(s.report.Events, event)
-	_ = s.persistLocked()
+	if err := s.persistLocked(); err != nil { log.Printf("Could not persist odometer test report: %v", err) }
 }
 
 func (s *OdometerDiscoveryState) finish(err error) {
@@ -201,7 +201,7 @@ func (s *OdometerDiscoveryState) finish(err error) {
 	s.report.Events = append(s.report.Events, OdometerTestEvent{
 		At: s.report.FinishedAt, Stage: "finished", Message: s.status,
 	})
-	_ = s.persistLocked()
+	if err := s.persistLocked(); err != nil { log.Printf("Could not persist odometer test report: %v", err) }
 }
 
 func (s *OdometerDiscoveryState) persistLocked() error {
@@ -260,7 +260,7 @@ func (a *App) handleOdometerReport(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not create the odometer report"})
 		return
 	}
-	if len(data) == 0 || string(data) == "{}" {
+	if len(data) == 0 || string(data) == "{}" || !strings.Contains(string(data), `"started_at":`) {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "No odometer test report is available yet"})
 		return
 	}
@@ -422,6 +422,7 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (cap
 			if restartErr := a.capture.startSource(source); restartErr != nil {
 				log.Printf("CRITICAL: listen-only restored but %s passive capture could not restart: %v", source.interfaceName, restartErr)
 				a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_restart_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:restartErr.Error()})
+				if retErr == nil { retErr = fmt.Errorf("%s passive capture restart failed: %w", source.interfaceName, restartErr) }
 				return
 			}
 			newStatus := a.capture.getStatusForInterface(source.interfaceName)
