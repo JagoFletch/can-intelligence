@@ -970,7 +970,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     </div>
     <div class="section-title">Recording status</div>
     <div class="panel">
-      <div class="panel-head"><strong>System status</strong><span style="display:flex;align-items:center;gap:14px"><a href="/api/diagnostics/receivers" target="_blank" rel="noopener">Receiver diagnostics ↗</a><span id="refresh-state" class="metric-note">Refreshing automatically</span></span></div>
+      <div class="panel-head"><strong>System status</strong><span id="refresh-state" class="metric-note">Refreshing automatically</span></div>
       <div class="panel-body">
         <div class="status-row"><span>USB adapter</span><span id="usb-detail">—</span></div>
         <div class="status-row"><span>Linux interface</span><span id="can-detail">—</span></div>
@@ -979,6 +979,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
         <div class="status-row"><span>Continuous receiver</span><span id="receiver-status">Checking</span></div>
         <div class="status-row"><span>Database captures</span><span id="captures">—</span></div>
         <div class="status-row"><span>Known CAN IDs</span><span id="messages">—</span></div>
+        <div class="status-row"><span>Receiver diagnostics</span><a href="/api/diagnostics/receivers" target="_blank" rel="noopener">Open diagnostics ↗</a></div>
       </div>
     </div>
     <div class="panel" style="margin-top:14px">
