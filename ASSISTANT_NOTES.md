@@ -92,3 +92,26 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 - Use one action per section, with clear labels and concise explanations.
 - Prefer inspect-before-change, backups, explicit verification and conservative commands.
 - Never ask the user to test while driving.
+
+
+## Ford OBD-II connector reference (generic reference; verify against this vehicle)
+
+Source reviewed: FlexiHub, “OBD2 Pinout Explained”, Ford-specific table, last updated 1 October 2026:
+https://www.flexihub.com/oobd2-pinout/
+
+The page lists the following Ford connector assignments:
+- Pins 6 (CAN High) and 14 (CAN Low): standard CAN, stated as 500 kbit/s.
+- Pin 3 (Medium-Speed CAN High) and pin 11 (Medium-Speed CAN Low): stated as 125 or 250 kbit/s.
+- Pin 1 (Infotainment CAN High) and pin 8 (Infotainment CAN Low): an additional CAN pair is listed, but the page gives no bitrate.
+- Pins 2 and 10: Ford SCP / SAE J1850 PWM, 41.6 kbit/s.
+- Pin 7: ISO 9141 / ISO 14230 K-Line.
+- Pin 9: switched battery power.
+- Pin 12: Flash EEPROM.
+- Pin 13: FEPS ECU programming voltage.
+
+Important interpretation for the 2014 Transit investigation:
+- This is a generic Ford pinout summary, not a model-year-specific wiring diagram or proof of the exact Transit network topology. Do not treat its pin labels or nominal bitrates as definitive for this van.
+- The user's passive observations on this Transit currently appear reversed relative to the page: OBD pins 6/14 have shown activity at 125 kbit/s, while pins 3/11 have shown activity at 500 kbit/s. Keep observed physical pin pair, measured bitrate, adapter identity and logical network name as separate facts. Do not relabel or change confirmed configuration until further passive testing and vehicle-specific documentation reconcile the discrepancy.
+- The pin 1/8 infotainment CAN pair is a possible additional network worth investigating only after the two existing pairs are understood and safe physical access is established. The webpage does not establish its bitrate or whether it is present/accessible on this Transit.
+- Do not transmit or apply test signals to unknown/vendor-option pins. Pins 12 and 13 are specifically identified as EEPROM/programming-related; do not probe them with CAN transmitters.
+- The page's caution that manufacturer-option pins can carry other networks reinforces the need to distinguish connector pin assignment from network topology. Passive listening and verified wiring documentation should precede any active diagnostic experiment.
