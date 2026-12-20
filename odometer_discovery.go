@@ -416,7 +416,7 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (cap
 		if modeErr != nil || mode != "VAN" {
 			// A HOME-mode transition must leave physical interfaces DOWN;
 			// never bring a vehicle bus back UP after the mode selector changes.
-			if verifyCANAdapterIdentity(source.interfaceName) == nil && canInterfacePresentFor(source.interfaceName) {
+			if canInterfacePresentFor(source.interfaceName) {
 				if output, downErr := canCommand("link", "set", source.interfaceName, "down"); downErr != nil {
 					retErr = errors.Join(retErr, fmt.Errorf("mode changed and %s could not be left DOWN: %s (%w)", source.interfaceName, output, downErr))
 				}
