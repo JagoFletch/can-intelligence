@@ -227,14 +227,18 @@ func (s *OdometerDiscoveryState) snapshot() map[string]interface{} {
 	if s.running {
 		summary = "ODO · Testing both networks…"
 	} else {
+		foundReading := false
 		for _, key := range []string{"hs_pcm", "ms_pcm", "hs_abs", "ms_abs"} {
 			if value := s.report.Results[key]; value.KM != nil {
 				summary = fmt.Sprintf("ODO · %.0f km", *value.KM)
+				foundReading = true
 				break
 			}
 		}
 		if s.status == "Stopped" {
 			summary = "ODO · Stopped"
+		} else if !foundReading && s.report.StartedAt != "" {
+			summary = "ODO · Test complete"
 		}
 	}
 	results := make(map[string]OdometerDiscoveryResult, len(s.report.Results))
