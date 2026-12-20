@@ -378,6 +378,7 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 			break
 		}
 	}
+	if err == nil && ctx.Err() != nil { err = ctx.Err() }
 
 	for _, source := range sources {
 		ids := networkCaptureIDs[source.interfaceName]
