@@ -986,7 +986,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="panel" style="margin-top:14px">
       <div class="panel-head"><strong>Odometer discovery test</strong><span id="odometer-test-state" class="metric-note" aria-live="polite">Not run</span></div>
       <div class="panel-body">
-        <p class="metric-note" style="margin:0 0 12px">Tests the documented UDS odometer reads independently on both physical networks using their confirmed rates: HS-CAN can0 at 125 kbit/s and MS-CAN can1 at 500 kbit/s. The same ECU addresses are exploratory on MS-CAN; no response does not prove the ECU is absent. The test briefly disables listen-only on one bus at a time to send read-only service 0x22 requests, then restores passive listening. No writes, security access or programming commands are sent.</p>
+        <p class="metric-note" style="margin:0 0 12px">Tests the documented UDS odometer reads independently on both physical networks using their confirmed rates: HS-CAN can0 at 125 kbit/s and MS-CAN can1 at 500 kbit/s. The same ECU addresses are exploratory on MS-CAN; no response does not prove the ECU is absent. The test briefly disables listen-only on one bus at a time to send read-only service 0x22 requests, then restores passive listening. Run only while stationary, handbrake applied, ignition on and battery voltage stable (engine running or charger connected). No writes, security access or programming commands are sent.</p>
         <strong class="metric-note">HS-CAN · can0 · 125 kbit/s</strong>
         <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-hs-pcm-result">Not tested</span></div>
         <div class="status-row"><span>ABS · 0x760 → 0x768 · DD01</span><span id="odometer-hs-abs-result">Not tested</span></div>
@@ -1427,6 +1427,7 @@ async function toggleOdometerTest() {
   button.disabled = true;
   try {
     const action = odometerTestRunning ? 'stop' : 'start';
+    if (action === 'start' && !window.confirm('Before starting, make sure the van is stationary, the handbrake is applied, the ignition is on and battery voltage is stable. This test sends read-only diagnostic requests on HS-CAN and MS-CAN. Continue?')) return;
     const response = await fetch('/api/odometer', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action}),cache:'no-store'});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Odometer test request failed');
