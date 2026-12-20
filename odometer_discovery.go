@@ -405,6 +405,8 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 
 
 func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (captureIDs []int64, retErr error) {
+	mode, modeErr := readMileageMode()
+	if modeErr != nil || mode != "VAN" { return nil, errOdometerModeChanged }
 	status := a.capture.getStatusForInterface(source.interfaceName)
 	captureWasRunning := status.Running
 	captureIDs = make([]int64, 0, 2)
@@ -491,6 +493,8 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (cap
 
 
 func verifyOdometerInterface(source captureSource) error {
+	mode, modeErr := readMileageMode()
+	if modeErr != nil || mode != "VAN" { return errOdometerModeChanged }
 	if source.interfaceName != "can0" && source.interfaceName != "can1" { return fmt.Errorf("unapproved CAN interface") }
 	if err := verifyCANAdapterIdentity(source.interfaceName); err != nil { return fmt.Errorf("%s adapter identity failed: %w", source.interfaceName, err) }
 	if !canInterfacePresentFor(source.interfaceName) || !canInterfaceUpFor(source.interfaceName) { return fmt.Errorf("%s is not present and UP", source.interfaceName) }
