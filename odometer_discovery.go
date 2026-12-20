@@ -23,6 +23,8 @@ type OdometerDiscoveryResult struct {
 	KM      *float64 `json:"km,omitempty"`
 	Miles   *float64 `json:"miles,omitempty"`
 	NRC     string   `json:"nrc,omitempty"`
+	RequestedAt string `json:"requested_at,omitempty"`
+	ReceivedAt string `json:"received_at,omitempty"`
 }
 
 type OdometerDiscoveryState struct {
@@ -268,6 +270,7 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 			break
 		}
 		result, stopAfter := runTransitOdometerQuery(ctx, query)
+		log.Printf("Odometer discovery %s request=0x%03X response=0x%03X DID=0x%04X status=%s raw=%s requested_at=%s received_at=%s", query.label, query.requestID, query.responseID, query.did, result.Status, result.Raw, result.RequestedAt, result.ReceivedAt)
 		a.odometerTest.setResult(query.key, result)
 		if stopAfter {
 			break
@@ -282,7 +285,7 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 func runTransitOdometerQuery(parent context.Context, query odometerQuery) (OdometerDiscoveryResult, bool) {
 	ctx, cancel := context.WithTimeout(parent, 1400*time.Millisecond)
 	defer cancel()
-	result := OdometerDiscoveryResult{Status: "no_response", Display: "No response"}
+	result := OdometerDiscoveryResult{Status: "no_response", Display: "No response", RequestedAt: time.Now().UTC().Format(time.RFC3339Nano)}
 	fd, err := openTransitUDSSocket("can0", query.requestID, query.responseID)
 	if err != nil {
 		result.Status = "error"
@@ -313,6 +316,7 @@ func runTransitOdometerQuery(parent context.Context, query odometerQuery) (Odome
 		n, readErr := syscall.Read(fd, response)
 		if readErr == nil {
 			payload := response[:n]
+			result.ReceivedAt = time.Now().UTC().Format(time.RFC3339Nano)
 			result.Raw = strings.ToUpper(hex.EncodeToString(payload))
 			decoded, stopAfter := decodeTransitOdometerResponse(query, payload)
 			return decoded, stopAfter
