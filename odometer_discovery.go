@@ -263,6 +263,10 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 			err = ctx.Err()
 			break
 		}
+		if modeErr := verifyOdometerTestMode(bitrate); modeErr != nil {
+			err = modeErr
+			break
+		}
 		result, stopAfter := runTransitOdometerQuery(ctx, query)
 		a.odometerTest.setResult(query.key, result)
 		if stopAfter {
@@ -375,4 +379,34 @@ func decodeTransitOdometerResponse(query odometerQuery, payload []byte) (Odomete
 	result.Miles = &miles
 	result.Display = fmt.Sprintf("%.1f km · %.1f mi", km, miles)
 	return result, false
+}
+
+
+func verifyOdometerTestMode(expectedBitrate int) error {
+	mode, err := readMileageMode()
+	if err != nil {
+		return err
+	}
+	if mode != "VAN" {
+		return errOdometerModeChanged
+	}
+	source, err := selectedCaptureSource()
+	if err != nil {
+		return err
+	}
+	if source.networkType != "physical" || source.interfaceName != "can0" {
+		return errOdometerModeChanged
+	}
+	if err := verifyCANAdapterIdentity("can0"); err != nil {
+		return fmt.Errorf("HS-CAN adapter identity changed during odometer test: %w", err)
+	}
+	if !canInterfacePresent() || !canInterfaceUp() {
+		return fmt.Errorf("HS-CAN interface became unavailable during odometer test")
+	}
+	details := canInterfaceDetails()
+	bitrate, ok := configuredCANBitrate(details)
+	if !ok || bitrate != expectedBitrate {
+		return fmt.Errorf("HS-CAN bitrate changed during odometer test")
+	}
+	return nil
 }
