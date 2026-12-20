@@ -219,7 +219,7 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 	defer func() {
 		if captureWasRunning {
 			current, sourceErr := selectedCaptureSource()
-			if sourceErr == nil && current.mode == "VAN" && current.interfaceName == "can0" {
+			if sourceErr == nil && current.networkType == "physical" && current.interfaceName == "can0" {
 				if setupErr := ensureAutomaticCaptureSource(current); setupErr != nil {
 					log.Printf("CRITICAL: could not restore passive HS-CAN receiver after odometer test: %v", setupErr)
 				} else if startErr := a.capture.startSource(current); startErr != nil {
