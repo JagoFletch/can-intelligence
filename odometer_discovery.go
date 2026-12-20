@@ -319,6 +319,8 @@ func runTransitOdometerQuery(parent context.Context, query odometerQuery) (Odome
 			result.ReceivedAt = time.Now().UTC().Format(time.RFC3339Nano)
 			result.Raw = strings.ToUpper(hex.EncodeToString(payload))
 			decoded, stopAfter := decodeTransitOdometerResponse(query, payload)
+			decoded.RequestedAt = result.RequestedAt
+			decoded.ReceivedAt = result.ReceivedAt
 			return decoded, stopAfter
 		}
 		if errors.Is(readErr, syscall.EAGAIN) || errors.Is(readErr, syscall.EWOULDBLOCK) || errors.Is(readErr, syscall.EINTR) {
