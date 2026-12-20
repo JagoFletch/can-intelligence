@@ -251,6 +251,12 @@ func (s *OdometerDiscoveryState) snapshot() map[string]interface{} {
 	return map[string]interface{}{"running": s.running, "status": s.status, "summary": summary, "results": results}
 }
 
+func (s *OdometerDiscoveryState) hasReport() bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return s.report.StartedAt != ""
+}
+
 func (s *OdometerDiscoveryState) reportBytes() ([]byte, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -268,7 +274,7 @@ func (a *App) handleOdometerReport(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not create the odometer report"})
 		return
 	}
-	if len(data) == 0 || string(data) == "{}" || !strings.Contains(string(data), `"started_at":`) {
+	if len(data) == 0 || !a.odometerTest.hasReport() {
 		writeJSON(w, http.StatusNotFound, map[string]string{"error": "No odometer test report is available yet"})
 		return
 	}
