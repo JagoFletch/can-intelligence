@@ -610,30 +610,36 @@ func decodeTransitOdometerResponse(query odometerQuery, payload []byte) (Odomete
 func (a *App) readPassiveOdometerCandidates(captureIDs []int64) ([]OdometerPassiveFrame, error) {
 	if len(captureIDs) == 0 { return []OdometerPassiveFrame{}, nil }
 	placeholders := strings.TrimRight(strings.Repeat("?,", len(captureIDs)), ",")
-	args := make([]interface{}, 0, len(captureIDs)+2)
-	for _, id := range captureIDs { args = append(args, id) }
-	args = append(args, 0x430, 0x3A0)
-	query := "SELECT timestamp, can_id, data FROM can_frames WHERE capture_id IN ("+placeholders+") AND can_id IN (?,?) AND is_extended=0 AND is_remote=0 AND is_error=0 ORDER BY id DESC LIMIT 500"
-	rows, err := a.db.Query(query, args...)
-	if err != nil { return nil, err }
-	defer rows.Close()
 	frames := make([]OdometerPassiveFrame, 0)
-	for rows.Next() {
-		var timestamp string
-		var canID int
-		var data []byte
-		if err := rows.Scan(&timestamp, &canID, &data); err != nil { return nil, err }
-		frame := OdometerPassiveFrame{Timestamp:timestamp, CANID:fmt.Sprintf("0x%03X", canID), Data:strings.ToUpper(hex.EncodeToString(data))}
-		if canID == 0x430 && len(data) >= 6 {
-			a := uint32(data[1])<<16 | uint32(data[2])<<8 | uint32(data[3])
-			b := uint32(data[3])<<16 | uint32(data[4])<<8 | uint32(data[5])
-			frame.Byte1To3KM, frame.Byte3To5KM = &a, &b
+	// Query each candidate ID separately so a high-rate 0x430 stream cannot
+	// crowd every 0x3A0 sample out of the report (or vice versa).
+	for _, candidateID := range []int{0x430, 0x3A0} {
+		args := make([]interface{}, 0, len(captureIDs)+1)
+		for _, id := range captureIDs { args = append(args, id) }
+		args = append(args, candidateID)
+		query := "SELECT timestamp, can_id, data FROM can_frames WHERE capture_id IN ("+placeholders+") AND can_id=? AND is_extended=0 AND is_remote=0 AND is_error=0 ORDER BY id DESC LIMIT 500"
+		rows, err := a.db.Query(query, args...)
+		if err != nil { return nil, err }
+		for rows.Next() {
+			var timestamp string
+			var canID int
+			var data []byte
+			if err := rows.Scan(&timestamp, &canID, &data); err != nil { rows.Close(); return nil, err }
+			frame := OdometerPassiveFrame{Timestamp:timestamp, CANID:fmt.Sprintf("0x%03X", canID), Data:strings.ToUpper(hex.EncodeToString(data))}
+			if canID == 0x430 && len(data) >= 6 {
+				a := uint32(data[1])<<16 | uint32(data[2])<<8 | uint32(data[3])
+				b := uint32(data[3])<<16 | uint32(data[4])<<8 | uint32(data[5])
+				frame.Byte1To3KM, frame.Byte3To5KM = &a, &b
+			}
+			if canID == 0x3A0 && len(data) >= 6 {
+				b := uint32(data[3])<<16 | uint32(data[4])<<8 | uint32(data[5])
+				frame.Byte3To5KM = &b
+			}
+			frames = append(frames, frame)
 		}
-		if canID == 0x3A0 && len(data) >= 6 {
-			b := uint32(data[3])<<16 | uint32(data[4])<<8 | uint32(data[5])
-			frame.Byte3To5KM = &b
-		}
-		frames = append(frames, frame)
+		rowsErr := rows.Err()
+		_ = rows.Close()
+		if rowsErr != nil { return nil, rowsErr }
 	}
-	return frames, rows.Err()
+	return frames, nil
 }
