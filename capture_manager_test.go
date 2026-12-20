@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"errors"
+	"testing"
+)
 
 func TestCaptureManagerKeepsInterfaceStatusesSeparate(t *testing.T) {
 	manager := &CaptureManager{
@@ -42,5 +45,26 @@ func TestCaptureManagerReportsNoRunningReceiver(t *testing.T) {
 	}
 	if status.FramesReceived != 3 || status.FramesSaved != 3 {
 		t.Fatalf("historical counters were lost: %+v", status)
+	}
+}
+
+func TestCaptureErrorsAreScopedToTheirInterface(t *testing.T) {
+	manager := &CaptureManager{
+		sessions: make(map[string]*captureSession),
+		statuses: map[string]CaptureStatus{
+			"can0": {Running: true, Interface: "can0"},
+			"can1": {Running: true, Interface: "can1"},
+		},
+	}
+
+	manager.setCaptureError("can0", errors.New("simulated HS-CAN storage failure"))
+
+	hs := manager.getStatusForInterface("can0")
+	ms := manager.getStatusForInterface("can1")
+	if hs.Error != "simulated HS-CAN storage failure" {
+		t.Fatalf("HS-CAN error = %q", hs.Error)
+	}
+	if ms.Error != "" {
+		t.Fatalf("MS-CAN incorrectly inherited HS-CAN error: %q", ms.Error)
 	}
 }
