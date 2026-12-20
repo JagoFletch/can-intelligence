@@ -443,7 +443,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 
 		tx, err := m.db.Begin()
 		if err != nil {
-			m.setCaptureError(err)
+			m.setCaptureError(session.interfaceName, err)
 			return false
 		}
 
@@ -455,7 +455,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		`)
 		if err != nil {
 			_ = tx.Rollback()
-			m.setCaptureError(err)
+			m.setCaptureError(session.interfaceName, err)
 			return false
 		}
 
@@ -486,7 +486,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			); err != nil {
 				_ = stmt.Close()
 				_ = tx.Rollback()
-				m.setCaptureError(err)
+				m.setCaptureError(session.interfaceName, err)
 				return false
 			}
 		}
@@ -495,7 +495,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 
 		// Commit raw evidence independently of derived capture metadata.
 		if err := tx.Commit(); err != nil {
-			m.setCaptureError(err)
+			m.setCaptureError(session.interfaceName, err)
 			return false
 		}
 
@@ -572,7 +572,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			}
 			frame, err := parseCandumpLine(line, session.interfaceName)
 			if err != nil {
-				m.setCaptureError(err)
+				m.setCaptureError(session.interfaceName, err)
 				continue
 			}
 			batch = append(batch, frame)
@@ -589,7 +589,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 		}
 	}
 	if err := <-scanErrors; err != nil {
-		m.setCaptureError(err)
+		m.setCaptureError(session.interfaceName, err)
 		session.cancel()
 	}
 
@@ -603,9 +603,9 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 
 	if session.ctx.Err() == nil {
 		if waitErr != nil {
-			m.setCaptureError(fmt.Errorf("candump exited unexpectedly: %w", waitErr))
+			m.setCaptureError(session.interfaceName, fmt.Errorf("candump exited unexpectedly: %w", waitErr))
 		} else {
-			m.setCaptureError(fmt.Errorf("candump exited unexpectedly"))
+			m.setCaptureError(session.interfaceName, fmt.Errorf("candump exited unexpectedly"))
 		}
 	}
 
@@ -638,19 +638,16 @@ func captureNeedsInterfaceShutdown(_ *captureSession, _ bool) bool {
 	return false
 }
 
-func (m *CaptureManager) setCaptureError(err error) {
+func (m *CaptureManager) setCaptureError(interfaceName string, err error) {
 	if err == nil {
 		return
 	}
 	m.mu.Lock()
-	for name, status := range m.statuses {
-		if status.Running {
-			status.Error = err.Error()
-			m.statuses[name] = status
-		}
-	}
+	status := m.statuses[interfaceName]
+	status.Error = err.Error()
+	m.statuses[interfaceName] = status
 	m.mu.Unlock()
-	log.Printf("CAN capture: %v", err)
+	log.Printf("CAN capture on %s: %v", interfaceName, err)
 }
 
 func (m *CaptureManager) stop() error {
