@@ -19,42 +19,47 @@ func TestReceiverDiagnosticState(t *testing.T) {
 		},
 		{
 			name: "missing adapter is a fault",
-			diagnostic: receiverDiagnostic{Applicable: true, AdapterStatus: "missing", Bitrate: 125000},
+			diagnostic: receiverDiagnostic{Applicable: true, NetworkType: "physical", AdapterStatus: "missing", Bitrate: 125000},
 			want: "fault",
 		},
 		{
 			name: "unconfirmed bitrate waits safely",
-			diagnostic: receiverDiagnostic{Applicable: true, AdapterStatus: "verified", InterfaceExists: true, Bitrate: 0},
+			diagnostic: receiverDiagnostic{Applicable: true, NetworkType: "physical", AdapterStatus: "verified", InterfaceExists: true, Bitrate: 0},
 			want: "waiting",
 		},
 		{
 			name: "interface down is a fault",
-			diagnostic: receiverDiagnostic{Applicable: true, AdapterStatus: "verified", InterfaceExists: true, Bitrate: 500000},
+			diagnostic: receiverDiagnostic{Applicable: true, NetworkType: "physical", AdapterStatus: "verified", InterfaceExists: true, Bitrate: 500000},
 			want: "fault",
 		},
 		{
 			name: "listen only must be verified",
-			diagnostic: receiverDiagnostic{Applicable: true, AdapterStatus: "verified", InterfaceExists: true, InterfaceUp: true, Bitrate: 500000},
+			diagnostic: receiverDiagnostic{Applicable: true, NetworkType: "physical", AdapterStatus: "verified", InterfaceExists: true, InterfaceUp: true, Bitrate: 500000},
 			want: "fault",
 		},
 		{
 			name: "stopped receiver waits",
-			diagnostic: receiverDiagnostic{Applicable: true, AdapterStatus: "verified", InterfaceExists: true, InterfaceUp: true, ListenOnly: true, Bitrate: 500000},
+			diagnostic: receiverDiagnostic{Applicable: true, NetworkType: "physical", AdapterStatus: "verified", InterfaceExists: true, InterfaceUp: true, ListenOnly: true, Bitrate: 500000},
 			want: "waiting",
 		},
 		{
 			name: "running receiver without frames is no traffic",
-			diagnostic: receiverDiagnostic{Applicable: true, AdapterStatus: "verified", InterfaceExists: true, InterfaceUp: true, ListenOnly: true, ReceiverRunning: true, Bitrate: 500000},
+			diagnostic: receiverDiagnostic{Applicable: true, NetworkType: "physical", AdapterStatus: "verified", InterfaceExists: true, InterfaceUp: true, ListenOnly: true, ReceiverRunning: true, Bitrate: 500000},
 			want: "no_traffic",
 		},
 		{
 			name: "frames received means receiving",
-			diagnostic: receiverDiagnostic{Applicable: true, AdapterStatus: "verified", InterfaceExists: true, InterfaceUp: true, ListenOnly: true, ReceiverRunning: true, FramesReceived: 1, Bitrate: 500000},
+			diagnostic: receiverDiagnostic{Applicable: true, NetworkType: "physical", AdapterStatus: "verified", InterfaceExists: true, InterfaceUp: true, ListenOnly: true, ReceiverRunning: true, FramesReceived: 1, Bitrate: 500000},
+			want: "receiving",
+		},
+		{
+			name: "virtual receiver can receive frames without adapter checks",
+			diagnostic: receiverDiagnostic{Applicable: true, NetworkType: "virtual", InterfaceExists: true, InterfaceUp: true, ReceiverRunning: true, FramesReceived: 2},
 			want: "receiving",
 		},
 		{
 			name: "capture error overrides running status",
-			diagnostic: receiverDiagnostic{Applicable: true, AdapterStatus: "verified", InterfaceExists: true, InterfaceUp: true, ListenOnly: true, ReceiverRunning: true, FramesReceived: 5, CaptureError: "disk error", Bitrate: 500000},
+			diagnostic: receiverDiagnostic{Applicable: true, NetworkType: "physical", AdapterStatus: "verified", InterfaceExists: true, InterfaceUp: true, ListenOnly: true, ReceiverRunning: true, FramesReceived: 5, CaptureError: "disk error", Bitrate: 500000},
 			want: "fault",
 		},
 	}
