@@ -99,6 +99,7 @@ func main() {
 	mux.HandleFunc("/api/odometer", app.handleOdometer)
 	mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)
 	mux.HandleFunc("/api/can/ms-bitrate", app.handleMSCANConfiguration)
+	mux.HandleFunc("/api/diagnostics/receivers", app.handleReceiverDiagnostics)
 	mux.HandleFunc("/api/activity-sessions", app.handleActivitySessions)
 	mux.HandleFunc("/api/activity-sessions/start", app.handleActivitySessionStart)
 	mux.HandleFunc("/api/activity-preferences", app.handleActivityPreferences)
