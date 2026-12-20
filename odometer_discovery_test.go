@@ -52,3 +52,20 @@ func TestDecodeTransitOdometerResponseRejectsWrongDID(t *testing.T) {
 		t.Fatalf("wrong DID should be unexpected, got %+v stop=%v", result, stop)
 	}
 }
+
+func TestDecodePassiveOdometerFrame430KeepsBothCandidateLayouts(t *testing.T) {
+	frame := decodePassiveOdometerFrame("123.456", 0x430, []byte{0x83, 0x01, 0x00, 0x59, 0x84, 0x01, 0x13, 0x91})
+	if frame.CANID != "0x430" || frame.Byte1To3KM == nil || *frame.Byte1To3KM != 65625 {
+		t.Fatalf("unexpected byte 1-3 candidate: %+v", frame)
+	}
+	if frame.Byte3To5KM == nil || *frame.Byte3To5KM != 0x598401 {
+		t.Fatalf("unexpected byte 3-5 candidate: %+v", frame)
+	}
+}
+
+func TestDecodePassiveOdometerFrame3A0UsesBytes3To5(t *testing.T) {
+	frame := decodePassiveOdometerFrame("123.456", 0x3A0, []byte{0x00, 0x00, 0x00, 0x01, 0x02, 0x03, 0x00, 0x00})
+	if frame.Byte1To3KM != nil || frame.Byte3To5KM == nil || *frame.Byte3To5KM != 0x010203 {
+		t.Fatalf("unexpected 0x3A0 candidate: %+v", frame)
+	}
+}
