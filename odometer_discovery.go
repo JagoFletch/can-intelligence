@@ -9,6 +9,7 @@ import (
 	"log"
 	"net"
 	"net/http"
+	"os"
 	"strings"
 	"sync"
 	"syscall"
@@ -16,36 +17,99 @@ import (
 	"unsafe"
 )
 
+const odometerReportPath = "/var/lib/can-intelligence/odometer-tests/latest.json"
+
 type OdometerDiscoveryResult struct {
-	Display string   `json:"display"`
-	Status  string   `json:"status"`
-	Raw     string   `json:"raw,omitempty"`
-	KM      *float64 `json:"km,omitempty"`
-	Miles   *float64 `json:"miles,omitempty"`
-	NRC     string   `json:"nrc,omitempty"`
-	RequestedAt string `json:"requested_at,omitempty"`
-	ReceivedAt string `json:"received_at,omitempty"`
+	Display     string   `json:"display"`
+	Status      string   `json:"status"`
+	Raw         string   `json:"raw,omitempty"`
+	KM          *float64 `json:"km,omitempty"`
+	Miles       *float64 `json:"miles,omitempty"`
+	NRC         string   `json:"nrc,omitempty"`
+	RequestedAt string   `json:"requested_at,omitempty"`
+	ReceivedAt  string   `json:"received_at,omitempty"`
+}
+
+type OdometerTestEvent struct {
+	At         string                  `json:"at"`
+	Stage      string                  `json:"stage"`
+	Network    string                  `json:"network,omitempty"`
+	Interface  string                  `json:"interface,omitempty"`
+	Bitrate    int                     `json:"bitrate,omitempty"`
+	Message    string                  `json:"message"`
+	RequestID  string                  `json:"request_id,omitempty"`
+	ResponseID string                  `json:"response_id,omitempty"`
+	DID        string                  `json:"did,omitempty"`
+	Result     *OdometerDiscoveryResult `json:"result,omitempty"`
+}
+
+type OdometerPassiveFrame struct {
+	Timestamp       string `json:"timestamp"`
+	CANID           string `json:"can_id"`
+	Data            string `json:"data"`
+	Byte1To3KM      *uint32 `json:"byte_1_to_3_km,omitempty"`
+	Byte3To5KM      *uint32 `json:"byte_3_to_5_km,omitempty"`
+}
+
+type OdometerNetworkReport struct {
+	Network       string                `json:"network"`
+	Interface     string                `json:"interface"`
+	Bitrate       int                   `json:"bitrate"`
+	AdapterSerial string                `json:"adapter_serial"`
+	CaptureIDs    []int64               `json:"capture_ids,omitempty"`
+	PassiveFrames []OdometerPassiveFrame `json:"passive_candidate_frames,omitempty"`
+}
+
+type OdometerDiscoveryReport struct {
+	StartedAt  string                             `json:"started_at"`
+	FinishedAt string                             `json:"finished_at,omitempty"`
+	Status     string                             `json:"status"`
+	Vehicle    string                             `json:"vehicle"`
+	Networks   []OdometerNetworkReport            `json:"networks"`
+	Results    map[string]OdometerDiscoveryResult `json:"results"`
+	Events     []OdometerTestEvent                `json:"events"`
+	Notes      []string                           `json:"notes"`
 }
 
 type OdometerDiscoveryState struct {
 	mu      sync.RWMutex
 	running bool
 	status  string
-	results map[string]OdometerDiscoveryResult
+	report  OdometerDiscoveryReport
 	cancel  context.CancelFunc
 }
 
 func NewOdometerDiscoveryState() *OdometerDiscoveryState {
-	return &OdometerDiscoveryState{status: "Not run", results: emptyOdometerResults()}
+	s := &OdometerDiscoveryState{status: "Not run"}
+	if data, err := os.ReadFile(odometerReportPath); err == nil {
+		if json.Unmarshal(data, &s.report) == nil {
+			s.status = s.report.Status
+			if s.status == "Testing…" || s.status == "Running" {
+				s.report.Status = "Interrupted by application restart"
+				s.report.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
+				s.report.Events = append(s.report.Events, OdometerTestEvent{
+					At: s.report.FinishedAt, Stage: "interrupted",
+					Message: "The application restarted before the test completed. Any interface restoration must be verified before another test.",
+				})
+				s.status = s.report.Status
+				_ = s.persistLocked()
+			}
+		}
+	}
+	if s.report.Results == nil {
+		s.report.Results = emptyOdometerResults()
+	}
+	return s
 }
 
 func emptyOdometerResults() map[string]OdometerDiscoveryResult {
-	return map[string]OdometerDiscoveryResult{
-		"pcm":      {Display: "Not tested", Status: "not_tested"},
-		"abs":      {Display: "Not tested", Status: "not_tested"},
-		"ipc_dd01": {Display: "Not tested", Status: "not_tested"},
-		"ipc_404c": {Display: "Not tested", Status: "not_tested"},
+	results := make(map[string]OdometerDiscoveryResult)
+	for _, network := range []string{"hs", "ms"} {
+		for _, item := range []string{"pcm", "abs", "ipc_dd01", "ipc_404c"} {
+			results[network+"_"+item] = OdometerDiscoveryResult{Display: "Not tested", Status: "not_tested"}
+		}
 	}
+	return results
 }
 
 func (s *OdometerDiscoveryState) begin() (context.Context, bool) {
@@ -57,8 +121,22 @@ func (s *OdometerDiscoveryState) begin() (context.Context, bool) {
 	ctx, cancel := context.WithCancel(context.Background())
 	s.cancel = cancel
 	s.running = true
-	s.status = "Testing…"
-	s.results = emptyOdometerResults()
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	s.status = "Testing both CAN networks…"
+	s.report = OdometerDiscoveryReport{
+		StartedAt: now, Status: s.status, Vehicle: "2014 Ford Transit Mk8 / V363, 2.2 TDCi",
+		Networks: make([]OdometerNetworkReport, 0, 2),
+		Results: emptyOdometerResults(),
+		Events: []OdometerTestEvent{},
+		Notes: []string{
+			"Diagnostic requests are active CAN transmissions and occur only after the user presses Test odometer.",
+			"Only UDS ReadDataByIdentifier service 0x22 is used. No writes, security access, session changes, programming or routine-control commands are sent.",
+			"DD01 is decoded as a 24-bit big-endian whole-kilometre value. 404C is retained as an exploratory DID and decoded in 0.1 km units only if a valid positive response is received.",
+			"Diagnostic address reachability on MS-CAN is unproven. The same documented ECU addresses are tested independently on both buses; a no-response result is not proof that the ECU or DID does not exist.",
+			"Passive frame 0x430 layouts and 0x3A0 are exploratory candidates only, not confirmed Transit odometer signals.",
+		},
+	}
+	_ = s.persistLocked()
 	return ctx, true
 }
 
@@ -73,10 +151,33 @@ func (s *OdometerDiscoveryState) stop() bool {
 	return true
 }
 
-func (s *OdometerDiscoveryState) setResult(key string, result OdometerDiscoveryResult) {
+func (s *OdometerDiscoveryState) addEvent(event OdometerTestEvent) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.results[key] = result
+	if event.At == "" {
+		event.At = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	s.report.Events = append(s.report.Events, event)
+	_ = s.persistLocked()
+}
+
+func (s *OdometerDiscoveryState) addNetwork(report OdometerNetworkReport) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.report.Networks = append(s.report.Networks, report)
+	_ = s.persistLocked()
+}
+
+func (s *OdometerDiscoveryState) setResult(key string, result OdometerDiscoveryResult, event OdometerTestEvent) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.report.Results[key] = result
+	if event.At == "" {
+		event.At = time.Now().UTC().Format(time.RFC3339Nano)
+	}
+	event.Result = &result
+	s.report.Events = append(s.report.Events, event)
+	_ = s.persistLocked()
 }
 
 func (s *OdometerDiscoveryState) finish(err error) {
@@ -87,6 +188,7 @@ func (s *OdometerDiscoveryState) finish(err error) {
 	}
 	s.cancel = nil
 	s.running = false
+	s.report.FinishedAt = time.Now().UTC().Format(time.RFC3339Nano)
 	switch {
 	case errors.Is(err, context.Canceled):
 		s.status = "Stopped"
@@ -95,6 +197,26 @@ func (s *OdometerDiscoveryState) finish(err error) {
 	default:
 		s.status = "Test complete"
 	}
+	s.report.Status = s.status
+	s.report.Events = append(s.report.Events, OdometerTestEvent{
+		At: s.report.FinishedAt, Stage: "finished", Message: s.status,
+	})
+	_ = s.persistLocked()
+}
+
+func (s *OdometerDiscoveryState) persistLocked() error {
+	if err := os.MkdirAll("/var/lib/can-intelligence/odometer-tests", 0750); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(s.report, "", "  ")
+	if err != nil {
+		return err
+	}
+	tmp := odometerReportPath + ".tmp"
+	if err := os.WriteFile(tmp, data, 0640); err != nil {
+		return err
+	}
+	return os.Rename(tmp, odometerReportPath)
 }
 
 func (s *OdometerDiscoveryState) snapshot() map[string]interface{} {
@@ -102,23 +224,51 @@ func (s *OdometerDiscoveryState) snapshot() map[string]interface{} {
 	defer s.mu.RUnlock()
 	summary := "ODO · Not tested"
 	if s.running {
-		summary = "ODO · Testing…"
-	} else if s.status == "Test complete" {
-		if result, ok := s.results["pcm"]; ok && result.KM != nil {
-			summary = fmt.Sprintf("ODO · %.0f km", *result.KM)
-		} else if result, ok := s.results["abs"]; ok && result.KM != nil {
-			summary = fmt.Sprintf("ODO · %.0f km", *result.KM)
-		} else {
-			summary = "ODO · Test complete"
+		summary = "ODO · Testing both networks…"
+	} else {
+		for _, key := range []string{"hs_pcm", "ms_pcm", "hs_abs", "ms_abs"} {
+			if value := s.report.Results[key]; value.KM != nil {
+				summary = fmt.Sprintf("ODO · %.0f km", *value.KM)
+				break
+			}
 		}
-	} else if s.status == "Stopped" {
-		summary = "ODO · Stopped"
+		if s.status == "Stopped" {
+			summary = "ODO · Stopped"
+		}
 	}
-	results := make(map[string]OdometerDiscoveryResult, len(s.results))
-	for key, value := range s.results {
+	results := make(map[string]OdometerDiscoveryResult, len(s.report.Results))
+	for key, value := range s.report.Results {
 		results[key] = value
 	}
 	return map[string]interface{}{"running": s.running, "status": s.status, "summary": summary, "results": results}
+}
+
+func (s *OdometerDiscoveryState) reportBytes() ([]byte, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return json.MarshalIndent(s.report, "", "  ")
+}
+
+func (a *App) handleOdometerReport(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		w.Header().Set("Allow", "GET")
+		writeJSON(w, http.StatusMethodNotAllowed, map[string]string{"error": "GET required"})
+		return
+	}
+	data, err := a.odometerTest.reportBytes()
+	if err != nil {
+		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Could not create the odometer report"})
+		return
+	}
+	if len(data) == 0 || string(data) == "{}" {
+		writeJSON(w, http.StatusNotFound, map[string]string{"error": "No odometer test report is available yet"})
+		return
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Content-Disposition", "attachment; filename=\"transit-odometer-test-report.json\"")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(http.StatusOK)
+	_, _ = w.Write(data)
 }
 
 func (a *App) handleOdometerDiscovery(w http.ResponseWriter, r *http.Request) {
@@ -130,10 +280,8 @@ func (a *App) handleOdometerDiscovery(w http.ResponseWriter, r *http.Request) {
 	case http.MethodGet:
 		writeJSON(w, http.StatusOK, a.odometerTest.snapshot())
 	case http.MethodPost:
-		var request struct {
-			Action string `json:"action"`
-		}
-		if err := json.NewDecoder(r.Body).Decode(&request); err != nil {
+		var request struct { Action string `json:"action"` }
+		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4096)).Decode(&request); err != nil {
 			writeJSON(w, http.StatusBadRequest, map[string]string{"error": "Invalid request"})
 			return
 		}
@@ -163,6 +311,7 @@ func (a *App) handleOdometerDiscovery(w http.ResponseWriter, r *http.Request) {
 
 type odometerQuery struct {
 	key         string
+	ecu         string
 	label       string
 	requestID   uint32
 	responseID  uint32
@@ -171,248 +320,293 @@ type odometerQuery struct {
 }
 
 var transitOdometerQueries = []odometerQuery{
-	{key: "pcm", label: "PCM", requestID: 0x7E0, responseID: 0x7E8, did: 0xDD01, scale: 1},
-	{key: "abs", label: "ABS", requestID: 0x760, responseID: 0x768, did: 0xDD01, scale: 1},
-	{key: "ipc_dd01", label: "Cluster DD01", requestID: 0x720, responseID: 0x728, did: 0xDD01, scale: 1},
-	{key: "ipc_404c", label: "Cluster 404C", requestID: 0x720, responseID: 0x728, did: 0x404C, scale: 0.1},
+	{key: "pcm", ecu: "PCM", label: "PCM", requestID: 0x7E0, responseID: 0x7E8, did: 0xDD01, scale: 1},
+	{key: "abs", ecu: "ABS", label: "ABS", requestID: 0x760, responseID: 0x768, did: 0xDD01, scale: 1},
+	{key: "ipc_dd01", ecu: "IPC", label: "Cluster DD01", requestID: 0x720, responseID: 0x728, did: 0xDD01, scale: 1},
+	{key: "ipc_404c", ecu: "IPC", label: "Cluster 404C", requestID: 0x720, responseID: 0x728, did: 0x404C, scale: 0.1},
 }
 
 func (a *App) runOdometerDiscovery(parent context.Context) {
-	ctx, cancel := context.WithTimeout(parent, 8*time.Second)
+	ctx, cancel := context.WithTimeout(parent, 22*time.Second)
 	defer cancel()
 	canControlMutex.Lock()
 	defer canControlMutex.Unlock()
 
-	mode, modeErr := readMileageMode()
-	source, err := selectedCaptureSource()
-	if modeErr != nil {
-		err = modeErr
-	}
-	if err == nil && (mode != "VAN" || source.networkType != "physical" || source.interfaceName != "can0") {
-		err = fmt.Errorf("the odometer test is available only in VAN mode on HS-CAN")
-	}
-	if err == nil {
-		err = verifyCANAdapterIdentity("can0")
-	}
-	if err == nil && (!canInterfacePresent() || !canInterfaceUp()) {
-		err = fmt.Errorf("HS-CAN interface can0 is not present and UP")
-	}
-
-	var bitrate int
-	if err == nil {
-		details := canInterfaceDetails()
-		var ok bool
-		bitrate, ok = configuredCANBitrate(details)
-		if !ok || bitrate != automaticHSCanBitrate || !canDetailsAreSafeAtBitrate(details, bitrate) {
-			err = fmt.Errorf("HS-CAN bitrate and listen-only state are not verified")
-		}
-	}
-	if err != nil {
+	mode, err := readMileageMode()
+	if err != nil || mode != "VAN" {
+		if err == nil { err = fmt.Errorf("the odometer test is available only in verified VAN mode") }
+		a.odometerTest.addEvent(OdometerTestEvent{Stage:"preflight", Message:err.Error()})
 		a.odometerTest.finish(err)
 		return
 	}
 
-	captureWasRunning := a.capture.getStatusForInterface("can0").Running
-	if captureWasRunning {
-		if err = a.capture.stopAndWaitInterface("can0"); err != nil {
-			a.odometerTest.finish(fmt.Errorf("could not pause HS-CAN capture: %w", err))
-			return
-		}
+	sources := physicalCaptureSources()
+	sources, err = confirmedMSCANSource(a.db, sources)
+	if err != nil {
+		a.odometerTest.addEvent(OdometerTestEvent{Stage:"preflight", Message:err.Error()})
+		a.odometerTest.finish(err)
+		return
 	}
-	defer func() {
+
+	networkCaptureIDs := make(map[string][]int64)
+	for _, source := range sources {
+		if ctx.Err() != nil { err = ctx.Err(); break }
+		if source.interfaceName != "can0" && source.interfaceName != "can1" {
+			err = fmt.Errorf("refusing unapproved interface %s", source.interfaceName)
+			break
+		}
+		if source.bitrate == 0 {
+			err = fmt.Errorf("%s has no confirmed bitrate", source.networkName)
+			break
+		}
+		if err = verifyOdometerInterface(source); err != nil {
+			a.odometerTest.addEvent(OdometerTestEvent{Stage:"preflight", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:err.Error()})
+			break
+		}
+		status := a.capture.getStatusForInterface(source.interfaceName)
+		captureWasRunning := status.Running
+		if status.CaptureID > 0 { networkCaptureIDs[source.interfaceName] = append(networkCaptureIDs[source.interfaceName], status.CaptureID) }
+		a.odometerTest.addEvent(OdometerTestEvent{Stage:"preflight", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:fmt.Sprintf("Adapter identity, interface and configured bitrate verified; capture running=%t", captureWasRunning)})
+
 		if captureWasRunning {
-			current, sourceErr := selectedCaptureSource()
-			if sourceErr == nil && current.networkType == "physical" && current.interfaceName == "can0" {
-				if setupErr := ensureAutomaticCaptureSource(current); setupErr != nil {
-					log.Printf("CRITICAL: could not restore passive HS-CAN receiver after odometer test: %v", setupErr)
-				} else if startErr := a.capture.startSource(current); startErr != nil {
-					log.Printf("CRITICAL: could not restart passive HS-CAN capture after odometer test: %v", startErr)
-				}
+			if err = a.capture.stopAndWaitInterface(source.interfaceName); err != nil {
+				err = fmt.Errorf("could not pause %s passive capture: %w", source.interfaceName, err)
+				break
 			}
+			a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_paused", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Paused the passive candump process before diagnostic transmission"})
 		}
-	}()
 
-	if err = ensureAutomaticCaptureSource(source); err != nil {
-		a.odometerTest.finish(fmt.Errorf("could not verify passive HS-CAN setup: %w", err))
-		return
-	}
-	if err = setCANListenOnly(bitrate, false); err != nil {
-		a.odometerTest.finish(fmt.Errorf("could not enable the temporary diagnostic request mode: %w", err))
-		return
-	}
+		if err = ensureAutomaticCaptureSource(source); err != nil {
+			err = fmt.Errorf("could not prepare %s in listen-only mode: %w", source.networkName, err)
+			break
+		}
+		if err = setCANListenOnlyFor(source.interfaceName, source.bitrate, false); err != nil {
+			err = fmt.Errorf("could not enable temporary diagnostic transmission on %s: %w", source.networkName, err)
+			break
+		}
+		a.odometerTest.addEvent(OdometerTestEvent{Stage:"transmit_enabled", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Temporarily disabled listen-only to permit explicitly requested UDS read requests"})
 
-	restored := false
-	restore := func() error {
-		if restored {
-			return nil
-		}
-		if restoreErr := setCANListenOnly(bitrate, true); restoreErr != nil {
-			return restoreErr
-		}
-		restored = true
-		return nil
-	}
-	defer func() {
-		if !restored {
-			if restoreErr := restore(); restoreErr != nil {
-				log.Printf("CRITICAL: failed to restore HS-CAN listen-only mode after odometer test: %v", restoreErr)
+		blockedECUs := make(map[string]bool)
+		for _, query := range transitOdometerQueries {
+			if ctx.Err() != nil { err = ctx.Err(); break }
+			if blockedECUs[query.ecu] { continue }
+			if modeErr := verifyOdometerInterfaceDuringTest(source); modeErr != nil {
+				err = modeErr
+				break
 			}
+			result, stopECU := runTransitOdometerQuery(ctx, source.interfaceName, query)
+			key := strings.TrimSuffix(source.interfaceName, "0")
+			if source.interfaceName == "can0" { key = "hs" } else { key = "ms" }
+			resultKey := key + "_" + query.key
+			a.odometerTest.setResult(resultKey, result, OdometerTestEvent{
+				Stage:"diagnostic_query", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate,
+				Message:query.label+" UDS ReadDataByIdentifier",
+				RequestID:fmt.Sprintf("0x%03X", query.requestID), ResponseID:fmt.Sprintf("0x%03X", query.responseID), DID:fmt.Sprintf("0x%04X", query.did),
+			})
+			log.Printf("Odometer discovery %s %s request=0x%03X response=0x%03X DID=0x%04X status=%s raw=%s requested_at=%s received_at=%s",
+				source.interfaceName, query.label, query.requestID, query.responseID, query.did, result.Status, result.Raw, result.RequestedAt, result.ReceivedAt)
+			if stopECU { blockedECUs[query.ecu] = true }
 		}
-	}()
 
-	for _, query := range transitOdometerQueries {
-		if ctx.Err() != nil {
-			err = ctx.Err()
+		restoreErr := setCANListenOnlyFor(source.interfaceName, source.bitrate, true)
+		if restoreErr != nil {
+			err = fmt.Errorf("CRITICAL: could not restore %s listen-only mode: %w", source.interfaceName, restoreErr)
+			a.odometerTest.addEvent(OdometerTestEvent{Stage:"restoration_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:err.Error()})
 			break
 		}
-		if modeErr := verifyOdometerTestMode(bitrate); modeErr != nil {
-			err = modeErr
-			break
+		a.odometerTest.addEvent(OdometerTestEvent{Stage:"listen_only_restored", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Verified listen-only mode restored"})
+
+		if captureWasRunning {
+			if restartErr := ensureAutomaticCaptureSource(source); restartErr != nil {
+				err = fmt.Errorf("listen-only restored but %s could not be prepared for passive capture: %w", source.interfaceName, restartErr)
+				break
+			}
+			if restartErr := a.capture.startSource(source); restartErr != nil {
+				err = fmt.Errorf("listen-only restored but %s passive capture could not restart: %w", source.interfaceName, restartErr)
+				break
+			}
+			newStatus := a.capture.getStatusForInterface(source.interfaceName)
+			if newStatus.CaptureID > 0 { networkCaptureIDs[source.interfaceName] = append(networkCaptureIDs[source.interfaceName], newStatus.CaptureID) }
+			a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_restarted", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Passive capture restarted"})
 		}
-		result, stopAfter := runTransitOdometerQuery(ctx, query)
-		log.Printf("Odometer discovery %s request=0x%03X response=0x%03X DID=0x%04X status=%s raw=%s requested_at=%s received_at=%s", query.label, query.requestID, query.responseID, query.did, result.Status, result.Raw, result.RequestedAt, result.ReceivedAt)
-		a.odometerTest.setResult(query.key, result)
-		if stopAfter {
-			break
-		}
+		if err != nil { break }
 	}
-	if restoreErr := restore(); restoreErr != nil {
-		err = fmt.Errorf("odometer test finished but HS-CAN listen-only restoration failed: %w", restoreErr)
+
+	for _, source := range sources {
+		ids := networkCaptureIDs[source.interfaceName]
+		passive, readErr := a.readPassiveOdometerCandidates(ids)
+		if readErr != nil {
+			a.odometerTest.addEvent(OdometerTestEvent{Stage:"passive_analysis", Network:source.networkName, Interface:source.interfaceName, Message:"Could not retrieve passive candidate frames: "+readErr.Error()})
+			continue
+		}
+		a.odometerTest.addNetwork(OdometerNetworkReport{
+			Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate,
+			AdapterSerial:source.adapterSerial, CaptureIDs:ids, PassiveFrames:passive,
+		})
+		a.odometerTest.addEvent(OdometerTestEvent{Stage:"passive_analysis", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:fmt.Sprintf("Recorded %d passive candidate frames across IDs 0x430 and 0x3A0", len(passive))})
 	}
+
 	a.odometerTest.finish(err)
 }
 
-func runTransitOdometerQuery(parent context.Context, query odometerQuery) (OdometerDiscoveryResult, bool) {
-	ctx, cancel := context.WithTimeout(parent, 1400*time.Millisecond)
-	defer cancel()
-	result := OdometerDiscoveryResult{Status: "no_response", Display: "No response", RequestedAt: time.Now().UTC().Format(time.RFC3339Nano)}
-	fd, err := openTransitUDSSocket("can0", query.requestID, query.responseID)
+func verifyOdometerInterface(source captureSource) error {
+	if source.interfaceName != "can0" && source.interfaceName != "can1" { return fmt.Errorf("unapproved CAN interface") }
+	if err := verifyCANAdapterIdentity(source.interfaceName); err != nil { return fmt.Errorf("%s adapter identity failed: %w", source.interfaceName, err) }
+	if !canInterfacePresentFor(source.interfaceName) || !canInterfaceUpFor(source.interfaceName) { return fmt.Errorf("%s is not present and UP", source.interfaceName) }
+	details, err := canInterfaceDetailsFor(source.interfaceName)
+	if err != nil { return err }
+	bitrate, ok := configuredCANBitrate(details)
+	if !ok || bitrate != source.bitrate || !canDetailsAreSafeAtBitrate(details, source.bitrate) {
+		return fmt.Errorf("%s must be verified at %d bit/s in listen-only mode before testing", source.interfaceName, source.bitrate)
+	}
+	return nil
+}
+
+func verifyOdometerInterfaceDuringTest(source captureSource) error {
+	mode, err := readMileageMode()
+	if err != nil { return err }
+	if mode != "VAN" { return errOdometerModeChanged }
+	if err := verifyCANAdapterIdentity(source.interfaceName); err != nil { return fmt.Errorf("%s adapter identity changed during odometer test: %w", source.interfaceName, err) }
+	if !canInterfacePresentFor(source.interfaceName) || !canInterfaceUpFor(source.interfaceName) { return fmt.Errorf("%s became unavailable during odometer test", source.interfaceName) }
+	details, err := canInterfaceDetailsFor(source.interfaceName)
+	if err != nil { return err }
+	bitrate, ok := configuredCANBitrate(details)
+	if !ok || bitrate != source.bitrate || canDetailsListenOnly(details) {
+		return fmt.Errorf("%s bitrate or temporary transmit state changed unexpectedly", source.interfaceName)
+	}
+	return nil
+}
+
+func setCANListenOnlyFor(interfaceName string, bitrate int, listenOnly bool) error {
+	if interfaceName != "can0" && interfaceName != "can1" { return fmt.Errorf("refusing unapproved CAN interface %q", interfaceName) }
+	if bitrate != 125000 && bitrate != 500000 { return fmt.Errorf("refusing unsupported CAN bitrate %d", bitrate) }
+	if err := verifyCANAdapterIdentity(interfaceName); err != nil { return fmt.Errorf("adapter identity check failed: %w", err) }
+	if output, err := canCommand("link", "set", interfaceName, "down"); err != nil {
+		return fmt.Errorf("bring %s down before changing listen-only: %s (%w)", interfaceName, output, err)
+	}
+	flag := "off"
+	if listenOnly { flag = "on" }
+	output, err := canCommand("link", "set", interfaceName, "type", "can", "bitrate", fmt.Sprint(bitrate), "listen-only", flag)
 	if err != nil {
-		result.Status = "error"
-		result.Display = "Socket error"
-		result.Raw = err.Error()
+		_, _ = canCommand("link", "set", interfaceName, "down")
+		return fmt.Errorf("configure %s listen-only=%s: %s (%w)", interfaceName, flag, output, err)
+	}
+	output, err = canCommand("link", "set", interfaceName, "up")
+	if err != nil {
+		_, _ = canCommand("link", "set", interfaceName, "down")
+		return fmt.Errorf("bring %s up after listen-only change: %s (%w)", interfaceName, output, err)
+	}
+	details, err := canInterfaceDetailsFor(interfaceName)
+	if err != nil {
+		_, _ = canCommand("link", "set", interfaceName, "down")
+		return err
+	}
+	configured, ok := configuredCANBitrate(details)
+	if !ok || configured != bitrate || canDetailsListenOnly(details) != listenOnly || !canInterfaceUpFor(interfaceName) {
+		_, _ = canCommand("link", "set", interfaceName, "down")
+		return fmt.Errorf("%s listen-only=%t verification failed; interface left DOWN", interfaceName, listenOnly)
+	}
+	return nil
+}
+
+func runTransitOdometerQuery(parent context.Context, interfaceName string, query odometerQuery) (OdometerDiscoveryResult, bool) {
+	ctx, cancel := context.WithTimeout(parent, 1200*time.Millisecond)
+	defer cancel()
+	result := OdometerDiscoveryResult{Status:"no_response", Display:"No response", RequestedAt:time.Now().UTC().Format(time.RFC3339Nano)}
+	fd, err := openTransitUDSSocket(interfaceName, query.requestID, query.responseID)
+	if err != nil {
+		result.Status, result.Display, result.Raw = "error", "Socket error", err.Error()
 		return result, false
 	}
 	defer syscall.Close(fd)
-
 	request := []byte{0x22, byte(query.did >> 8), byte(query.did)}
 	n, err := syscall.Write(fd, request)
 	if err != nil || n != len(request) {
-		result.Status = "error"
-		result.Display = "Request failed"
-		if err != nil {
-			result.Raw = err.Error()
-		} else {
-			result.Raw = fmt.Sprintf("Short request write: %d of %d bytes", n, len(request))
-		}
+		result.Status, result.Display = "error", "Request failed"
+		if err != nil { result.Raw = err.Error() } else { result.Raw = fmt.Sprintf("Short request write: %d of %d bytes", n, len(request)) }
 		return result, false
 	}
-
 	response := make([]byte, 64)
 	for {
-		if ctx.Err() != nil {
-			return result, false
-		}
+		if ctx.Err() != nil { return result, false }
 		n, readErr := syscall.Read(fd, response)
 		if readErr == nil {
 			payload := response[:n]
 			result.ReceivedAt = time.Now().UTC().Format(time.RFC3339Nano)
 			result.Raw = strings.ToUpper(hex.EncodeToString(payload))
-			decoded, stopAfter := decodeTransitOdometerResponse(query, payload)
-			decoded.RequestedAt = result.RequestedAt
-			decoded.ReceivedAt = result.ReceivedAt
-			return decoded, stopAfter
+			decoded, stopECU := decodeTransitOdometerResponse(query, payload)
+			decoded.RequestedAt, decoded.ReceivedAt = result.RequestedAt, result.ReceivedAt
+			return decoded, stopECU
 		}
-		if errors.Is(readErr, syscall.EAGAIN) || errors.Is(readErr, syscall.EWOULDBLOCK) || errors.Is(readErr, syscall.EINTR) {
-			continue
-		}
-		result.Status = "error"
-		result.Display = "Read error"
-		result.Raw = readErr.Error()
+		if errors.Is(readErr, syscall.EAGAIN) || errors.Is(readErr, syscall.EWOULDBLOCK) || errors.Is(readErr, syscall.EINTR) { continue }
+		result.Status, result.Display, result.Raw = "error", "Read error", readErr.Error()
 		return result, false
 	}
 }
 
 func openTransitUDSSocket(interfaceName string, requestID, responseID uint32) (int, error) {
+	if interfaceName != "can0" && interfaceName != "can1" { return -1, fmt.Errorf("unapproved ISO-TP interface %q", interfaceName) }
 	iface, err := net.InterfaceByName(interfaceName)
-	if err != nil {
-		return -1, fmt.Errorf("find %s: %w", interfaceName, err)
-	}
+	if err != nil { return -1, fmt.Errorf("find %s: %w", interfaceName, err) }
 	fd, err := syscall.Socket(29, syscall.SOCK_DGRAM, 6)
-	if err != nil {
-		return -1, fmt.Errorf("open ISO-TP socket: %w", err)
-	}
-	address := sockaddrCANISOTP{
-		Family:  29,
-		Ifindex: int32(iface.Index),
-		RxID:    responseID,
-		TxID:    requestID,
-	}
+	if err != nil { return -1, fmt.Errorf("open ISO-TP socket: %w", err) }
+	address := sockaddrCANISOTP{Family:29, Ifindex:int32(iface.Index), RxID:responseID, TxID:requestID}
 	_, _, errno := syscall.Syscall(syscall.SYS_BIND, uintptr(fd), uintptr(unsafe.Pointer(&address)), unsafe.Sizeof(address))
-	if errno != 0 {
-		_ = syscall.Close(fd)
-		return -1, fmt.Errorf("bind ISO-TP socket 0x%03X/0x%03X: %w", requestID, responseID, errno)
-	}
-	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &syscall.Timeval{Usec: 100000}); err != nil {
+	if errno != 0 { _ = syscall.Close(fd); return -1, fmt.Errorf("bind ISO-TP socket 0x%03X/0x%03X on %s: %w", requestID, responseID, interfaceName, errno) }
+	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &syscall.Timeval{Usec:100000}); err != nil {
 		_ = syscall.Close(fd)
 		return -1, fmt.Errorf("set ISO-TP receive timeout: %w", err)
 	}
 	return fd, nil
 }
 
-
 func decodeTransitOdometerResponse(query odometerQuery, payload []byte) (OdometerDiscoveryResult, bool) {
-	result := OdometerDiscoveryResult{Status: "unexpected_response", Display: "Unexpected response", Raw: strings.ToUpper(hex.EncodeToString(payload))}
+	result := OdometerDiscoveryResult{Status:"unexpected_response", Display:"Unexpected response", Raw:strings.ToUpper(hex.EncodeToString(payload))}
 	if len(payload) >= 3 && payload[0] == 0x7F && payload[1] == 0x22 {
-		result.Status = "negative_response"
-		result.NRC = fmt.Sprintf("%02X", payload[2])
+		result.Status, result.NRC = "negative_response", fmt.Sprintf("%02X", payload[2])
 		result.Display = "Rejected · NRC 0x" + result.NRC
 		return result, true
 	}
-	if len(payload) < 6 || payload[0] != 0x62 || payload[1] != byte(query.did>>8) || payload[2] != byte(query.did) {
-		return result, false
-	}
+	if len(payload) < 6 || payload[0] != 0x62 || payload[1] != byte(query.did>>8) || payload[2] != byte(query.did) { return result, false }
 	raw := uint32(payload[3])<<16 | uint32(payload[4])<<8 | uint32(payload[5])
 	if raw == 0 || raw == 0xFFFFFF {
-		result.Status = "invalid_value"
-		result.Display = "No valid data"
+		result.Status, result.Display = "invalid_value", "No valid data"
 		return result, false
 	}
 	km := float64(raw) * query.scale
 	miles := km * 0.621371192237334
-	result.Status = "reading"
-	result.KM = &km
-	result.Miles = &miles
+	result.Status, result.KM, result.Miles = "reading", &km, &miles
 	result.Display = fmt.Sprintf("%.1f km · %.1f mi", km, miles)
 	return result, false
 }
 
-
-func verifyOdometerTestMode(expectedBitrate int) error {
-	mode, err := readMileageMode()
-	if err != nil {
-		return err
+func (a *App) readPassiveOdometerCandidates(captureIDs []int64) ([]OdometerPassiveFrame, error) {
+	if len(captureIDs) == 0 { return []OdometerPassiveFrame{}, nil }
+	placeholders := strings.TrimRight(strings.Repeat("?,", len(captureIDs)), ",")
+	args := make([]interface{}, 0, len(captureIDs)+2)
+	for _, id := range captureIDs { args = append(args, id) }
+	args = append(args, 0x430, 0x3A0)
+	query := "SELECT timestamp, can_id, data FROM can_frames WHERE capture_id IN ("+placeholders+") AND can_id IN (?,?) ORDER BY id DESC LIMIT 500"
+	rows, err := a.db.Query(query, args...)
+	if err != nil { return nil, err }
+	defer rows.Close()
+	frames := make([]OdometerPassiveFrame, 0)
+	for rows.Next() {
+		var timestamp string
+		var canID int
+		var data []byte
+		if err := rows.Scan(&timestamp, &canID, &data); err != nil { return nil, err }
+		frame := OdometerPassiveFrame{Timestamp:timestamp, CANID:fmt.Sprintf("0x%03X", canID), Data:strings.ToUpper(hex.EncodeToString(data))}
+		if canID == 0x430 && len(data) >= 6 {
+			a := uint32(data[1])<<16 | uint32(data[2])<<8 | uint32(data[3])
+			b := uint32(data[3])<<16 | uint32(data[4])<<8 | uint32(data[5])
+			frame.Byte1To3KM, frame.Byte3To5KM = &a, &b
+		}
+		if canID == 0x3A0 && len(data) >= 6 {
+			b := uint32(data[3])<<16 | uint32(data[4])<<8 | uint32(data[5])
+			frame.Byte3To5KM = &b
+		}
+		frames = append(frames, frame)
 	}
-	if mode != "VAN" {
-		return errOdometerModeChanged
-	}
-	source, err := selectedCaptureSource()
-	if err != nil {
-		return err
-	}
-	if source.networkType != "physical" || source.interfaceName != "can0" {
-		return errOdometerModeChanged
-	}
-	if err := verifyCANAdapterIdentity("can0"); err != nil {
-		return fmt.Errorf("HS-CAN adapter identity changed during odometer test: %w", err)
-	}
-	if !canInterfacePresent() || !canInterfaceUp() {
-		return fmt.Errorf("HS-CAN interface became unavailable during odometer test")
-	}
-	details := canInterfaceDetails()
-	bitrate, ok := configuredCANBitrate(details)
-	if !ok || bitrate != expectedBitrate {
-		return fmt.Errorf("HS-CAN bitrate changed during odometer test")
-	}
-	return nil
+	return frames, rows.Err()
 }
