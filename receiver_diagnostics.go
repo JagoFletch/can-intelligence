@@ -8,6 +8,7 @@ import (
 type receiverDiagnostic struct {
 	Interface       string `json:"interface"`
 	Network         string `json:"network"`
+	NetworkType     string `json:"network_type"`
 	Applicable      bool   `json:"applicable"`
 	AdapterStatus   string `json:"adapter_status"`
 	AdapterError    string `json:"adapter_error,omitempty"`
@@ -35,19 +36,23 @@ func receiverDiagnosticState(d receiverDiagnostic) string {
 	if d.CaptureError != "" {
 		return "fault"
 	}
-	if d.AdapterStatus != "verified" {
-		return "fault"
-	}
 	if !d.InterfaceExists {
 		return "fault"
 	}
-	if d.Bitrate == 0 {
-		return "waiting"
-	}
-	if !d.InterfaceUp {
-		return "fault"
-	}
-	if !d.ListenOnly {
+	if d.NetworkType == "physical" {
+		if d.AdapterStatus != "verified" {
+			return "fault"
+		}
+		if d.Bitrate == 0 {
+			return "waiting"
+		}
+		if !d.InterfaceUp {
+			return "fault"
+		}
+		if !d.ListenOnly {
+			return "fault"
+		}
+	} else if !d.InterfaceUp {
 		return "fault"
 	}
 	if !d.ReceiverRunning {
@@ -90,7 +95,8 @@ func (a *App) handleReceiverDiagnostics(w http.ResponseWriter, r *http.Request) 
 		d := receiverDiagnostic{
 			Interface: source.interfaceName,
 			Network: source.networkName,
-			Applicable: source.networkType == "physical",
+			NetworkType: source.networkType,
+			Applicable: true,
 			AdapterStatus: "not_applicable",
 			InterfaceState: "not_present",
 			Bitrate: source.bitrate,
@@ -149,14 +155,14 @@ func (a *App) handleReceiverDiagnostics(w http.ResponseWriter, r *http.Request) 
 			switch {
 			case d.CaptureError != "":
 				d.StateReason = d.CaptureError
-			case d.AdapterStatus != "verified":
+			case d.NetworkType == "physical" && d.AdapterStatus != "verified":
 				d.StateReason = d.AdapterError
 				if d.StateReason == "" { d.StateReason = "Approved adapter is not present or verified" }
 			case !d.InterfaceExists:
 				d.StateReason = "CAN interface is not present"
 			case !d.InterfaceUp:
 				d.StateReason = "CAN interface is DOWN"
-			case !d.ListenOnly:
+			case d.NetworkType == "physical" && !d.ListenOnly:
 				d.StateReason = "Listen-only configuration is not verified"
 			}
 		case "waiting":
