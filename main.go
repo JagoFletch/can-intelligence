@@ -98,6 +98,7 @@ func main() {
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/odometer", app.handleOdometerDiscovery)
+	mux.HandleFunc("/api/odometer/report", app.handleOdometerReport)
 	mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)
 	mux.HandleFunc("/api/can/ms-bitrate", app.handleMSCANConfiguration)
 	mux.HandleFunc("/api/diagnostics/receivers", app.handleReceiverDiagnostics)
@@ -985,14 +986,21 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="panel" style="margin-top:14px">
       <div class="panel-head"><strong>Odometer discovery test</strong><span id="odometer-test-state" class="metric-note" aria-live="polite">Not run</span></div>
       <div class="panel-body">
-        <p class="metric-note" style="margin:0 0 12px">A manually started, bounded read-only test using UDS 22 DD 01 against the PCM, ABS and cluster. It uses the existing verified HS-CAN bitrate (125 kbit/s on this van), makes one request per test item, and restores passive listening afterwards. A negative response stops the remaining tests. No write or programming commands are sent.</p>
-        <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-pcm-result">Not tested</span></div>
-        <div class="status-row"><span>ABS · 0x760 → 0x768 · DD01</span><span id="odometer-abs-result">Not tested</span></div>
-        <div class="status-row"><span>Cluster · 0x720 → 0x728 · DD01</span><span id="odometer-ipc-dd01-result">Not tested</span></div>
-        <div class="status-row"><span>Cluster · 0x720 → 0x728 · 404C</span><span id="odometer-ipc-404c-result">Not tested</span></div>
+        <p class="metric-note" style="margin:0 0 12px">Tests the documented UDS odometer reads independently on both physical networks using their confirmed rates: HS-CAN can0 at 125 kbit/s and MS-CAN can1 at 500 kbit/s. The same ECU addresses are exploratory on MS-CAN; no response does not prove the ECU is absent. The test briefly disables listen-only on one bus at a time to send read-only service 0x22 requests, then restores passive listening. No writes, security access or programming commands are sent.</p>
+        <strong class="metric-note">HS-CAN · can0 · 125 kbit/s</strong>
+        <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-hs-pcm-result">Not tested</span></div>
+        <div class="status-row"><span>ABS · 0x760 → 0x768 · DD01</span><span id="odometer-hs-abs-result">Not tested</span></div>
+        <div class="status-row"><span>Cluster · 0x720 → 0x728 · DD01</span><span id="odometer-hs-ipc-dd01-result">Not tested</span></div>
+        <div class="status-row"><span>Cluster · 0x720 → 0x728 · 404C</span><span id="odometer-hs-ipc-404c-result">Not tested</span></div>
+        <strong class="metric-note" style="display:block;margin-top:12px">MS-CAN · can1 · 500 kbit/s</strong>
+        <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-ms-pcm-result">Not tested</span></div>
+        <div class="status-row"><span>ABS · 0x760 → 0x768 · DD01</span><span id="odometer-ms-abs-result">Not tested</span></div>
+        <div class="status-row"><span>Cluster · 0x720 → 0x728 · DD01</span><span id="odometer-ms-ipc-dd01-result">Not tested</span></div>
+        <div class="status-row"><span>Cluster · 0x720 → 0x728 · 404C</span><span id="odometer-ms-ipc-404c-result">Not tested</span></div>
         <div style="display:flex;align-items:center;gap:10px;margin-top:14px">
           <button id="odometer-test-button" class="activity-mode-button session-action session-start" type="button" aria-label="Test odometer" title="Run odometer discovery test"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button>
-          <span class="metric-note">Test odometer</span>
+          <span class="metric-note">Test both networks</span>
+          <a href="/api/odometer/report" id="odometer-report-link" target="_blank" rel="noopener">Download test report ↗</a>
         </div>
       </div>
     </div>
@@ -1435,7 +1443,10 @@ async function refreshOdometerTest() {
     const result = await response.json();
     odometerTestRunning = !!result.running;
     setText('odometer-test-state', result.status || 'Not run');
-    const labels = {pcm:'odometer-pcm-result',abs:'odometer-abs-result',ipc_dd01:'odometer-ipc-dd01-result',ipc_404c:'odometer-ipc-404c-result'};
+    const labels = {
+      hs_pcm:'odometer-hs-pcm-result',hs_abs:'odometer-hs-abs-result',hs_ipc_dd01:'odometer-hs-ipc-dd01-result',hs_ipc_404c:'odometer-hs-ipc-404c-result',
+      ms_pcm:'odometer-ms-pcm-result',ms_abs:'odometer-ms-abs-result',ms_ipc_dd01:'odometer-ms-ipc-dd01-result',ms_ipc_404c:'odometer-ms-ipc-404c-result'
+    };
     for (const [key,id] of Object.entries(labels)) setText(id, result.results?.[key]?.display || 'Not tested');
     const button = $('odometer-test-button');
     if (button) {
