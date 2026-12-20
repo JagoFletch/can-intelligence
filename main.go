@@ -1463,6 +1463,10 @@ async function refreshOdometerTest() {
   } catch (error) { setText('odometer-test-state','Unavailable · ' + error.message); }
 }
 
+// Keep the dual-network odometer test and its result rows live while it runs.
+refreshOdometerTest();
+setInterval(refreshOdometerTest, 1500);
+
 function setText(id, value) {
   const element = $(id);
   if (element) element.textContent = value;
