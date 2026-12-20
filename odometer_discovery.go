@@ -238,9 +238,14 @@ func (s *OdometerDiscoveryState) snapshot() map[string]interface{} {
 				break
 			}
 		}
-		if s.status == "Stopped" {
+		switch {
+		case s.status == "Stopped":
 			summary = "ODO · Stopped"
-		} else if !foundReading && s.report.StartedAt != "" {
+		case strings.HasPrefix(s.status, "Test finished with an error:"):
+			summary = "ODO · Error"
+		case strings.Contains(s.status, "Interrupted"):
+			summary = "ODO · Interrupted"
+		case !foundReading && s.report.StartedAt != "":
 			summary = "ODO · Test complete"
 		}
 	}
