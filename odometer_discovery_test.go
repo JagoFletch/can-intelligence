@@ -1,6 +1,9 @@
 package main
 
-import "testing"
+import (
+	"math"
+	"testing"
+)
 
 func TestDecodeTransitOdometerResponseDD01(t *testing.T) {
 	query := odometerQuery{did: 0xDD01, scale: 1}
@@ -16,7 +19,7 @@ func TestDecodeTransitOdometerResponseDD01(t *testing.T) {
 func TestDecodeTransitOdometerResponse404CUsesTenthsOfKilometres(t *testing.T) {
 	query := odometerQuery{did: 0x404C, scale: 0.1}
 	result, stop := decodeTransitOdometerResponse(query, []byte{0x62, 0x40, 0x4C, 0x01, 0xE2, 0x40})
-	if stop || result.Status != "reading" || result.KM == nil || *result.KM != 12345.6 {
+	if stop || result.Status != "reading" || result.KM == nil || math.Abs(*result.KM-12345.6) > 0.0001 {
 		t.Fatalf("unexpected 404C result: %+v stop=%v", result, stop)
 	}
 }
