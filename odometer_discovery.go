@@ -389,10 +389,10 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 }
 
 
-func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) ([]int64, error) {
+func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (captureIDs []int64, retErr error) {
 	status := a.capture.getStatusForInterface(source.interfaceName)
 	captureWasRunning := status.Running
-	captureIDs := make([]int64, 0, 2)
+	captureIDs = make([]int64, 0, 2)
 	if status.CaptureID > 0 { captureIDs = append(captureIDs, status.CaptureID) }
 	if captureWasRunning {
 		if err := a.capture.stopAndWaitInterface(source.interfaceName); err != nil {
@@ -408,6 +408,7 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) ([]i
 		if restoreErr != nil {
 			a.odometerTest.addEvent(OdometerTestEvent{Stage:"restoration_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"CRITICAL: "+restoreErr.Error()})
 			log.Printf("CRITICAL: could not restore %s listen-only mode after odometer test: %v", source.interfaceName, restoreErr)
+			if retErr == nil { retErr = fmt.Errorf("CRITICAL: %s listen-only restoration failed: %w", source.interfaceName, restoreErr) }
 			return
 		}
 		a.odometerTest.addEvent(OdometerTestEvent{Stage:"listen_only_restored", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Verified listen-only mode restored"})
@@ -415,6 +416,7 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) ([]i
 			if restartErr := ensureAutomaticCaptureSource(source); restartErr != nil {
 				log.Printf("CRITICAL: listen-only restored but %s receiver could not be prepared: %v", source.interfaceName, restartErr)
 				a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_restart_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:restartErr.Error()})
+				if retErr == nil { retErr = fmt.Errorf("%s passive receiver/capture restart failed: %w", source.interfaceName, restartErr) }
 				return
 			}
 			if restartErr := a.capture.startSource(source); restartErr != nil {
