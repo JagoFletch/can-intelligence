@@ -134,6 +134,7 @@ func (s *OdometerDiscoveryState) begin() (context.Context, bool) {
 			"DD01 is decoded as a 24-bit big-endian whole-kilometre value. 404C is retained as an exploratory DID and decoded in 0.1 km units only if a valid positive response is received.",
 			"Diagnostic address reachability on MS-CAN is unproven. The same documented ECU addresses are tested independently on both buses; a no-response result is not proof that the ECU or DID does not exist.",
 			"Passive frame 0x430 layouts and 0x3A0 are exploratory candidates only, not confirmed Transit odometer signals.",
+			"Only candidate IDs 0x430 and 0x3A0 are copied into this report; all other received raw frames remain in the CAN database under the capture IDs listed per network.",
 		},
 	}
 	if err := s.persistLocked(); err != nil { log.Printf("Could not persist odometer test report: %v", err) }
@@ -408,7 +409,7 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (cap
 		if restoreErr != nil {
 			a.odometerTest.addEvent(OdometerTestEvent{Stage:"restoration_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"CRITICAL: "+restoreErr.Error()})
 			log.Printf("CRITICAL: could not restore %s listen-only mode after odometer test: %v", source.interfaceName, restoreErr)
-			if retErr == nil { retErr = fmt.Errorf("CRITICAL: %s listen-only restoration failed: %w", source.interfaceName, restoreErr) }
+			retErr = errors.Join(retErr, fmt.Errorf("CRITICAL: %s listen-only restoration failed: %w", source.interfaceName, restoreErr))
 			return
 		}
 		a.odometerTest.addEvent(OdometerTestEvent{Stage:"listen_only_restored", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"Verified listen-only mode restored"})
@@ -416,13 +417,13 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (cap
 			if restartErr := ensureAutomaticCaptureSource(source); restartErr != nil {
 				log.Printf("CRITICAL: listen-only restored but %s receiver could not be prepared: %v", source.interfaceName, restartErr)
 				a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_restart_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:restartErr.Error()})
-				if retErr == nil { retErr = fmt.Errorf("%s passive receiver/capture restart failed: %w", source.interfaceName, restartErr) }
+				retErr = errors.Join(retErr, fmt.Errorf("%s passive receiver restart failed: %w", source.interfaceName, restartErr))
 				return
 			}
 			if restartErr := a.capture.startSource(source); restartErr != nil {
 				log.Printf("CRITICAL: listen-only restored but %s passive capture could not restart: %v", source.interfaceName, restartErr)
 				a.odometerTest.addEvent(OdometerTestEvent{Stage:"capture_restart_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:restartErr.Error()})
-				if retErr == nil { retErr = fmt.Errorf("%s passive capture restart failed: %w", source.interfaceName, restartErr) }
+				retErr = errors.Join(retErr, fmt.Errorf("%s passive capture restart failed: %w", source.interfaceName, restartErr))
 				return
 			}
 			newStatus := a.capture.getStatusForInterface(source.interfaceName)
@@ -598,7 +599,7 @@ func (a *App) readPassiveOdometerCandidates(captureIDs []int64) ([]OdometerPassi
 	args := make([]interface{}, 0, len(captureIDs)+2)
 	for _, id := range captureIDs { args = append(args, id) }
 	args = append(args, 0x430, 0x3A0)
-	query := "SELECT timestamp, can_id, data FROM can_frames WHERE capture_id IN ("+placeholders+") AND can_id IN (?,?) ORDER BY id DESC LIMIT 500"
+	query := "SELECT timestamp, can_id, data FROM can_frames WHERE capture_id IN ("+placeholders+") AND can_id IN (?,?) AND is_extended=0 AND is_remote=0 AND is_error=0 ORDER BY id DESC LIMIT 500"
 	rows, err := a.db.Query(query, args...)
 	if err != nil { return nil, err }
 	defer rows.Close()
