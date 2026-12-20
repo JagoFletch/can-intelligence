@@ -129,6 +129,7 @@ func (s *OdometerDiscoveryState) begin() (context.Context, bool) {
 		Results: emptyOdometerResults(),
 		Events: []OdometerTestEvent{},
 		Notes: []string{
+			"User-confirmed OBD wiring: HS-CAN on pins 6/14 at 125 kbit/s; MS-CAN on pins 3/11 at 500 kbit/s.",
 			"Diagnostic requests are active CAN transmissions and occur only after the user presses Test odometer.",
 			"Only UDS ReadDataByIdentifier service 0x22 is used. No writes, security access, session changes, programming or routine-control commands are sent.",
 			"DD01 is decoded as a 24-bit big-endian whole-kilometre value. 404C is retained as an exploratory DID and decoded in 0.1 km units only if a valid positive response is received.",
