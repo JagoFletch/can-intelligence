@@ -405,6 +405,20 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (cap
 	// Once the capture has been paused, always attempt to restore listen-only
 	// and the receiver, even if setup, a query or cancellation fails.
 	defer func() {
+		mode, modeErr := readMileageMode()
+		if modeErr != nil || mode != "VAN" {
+			// A HOME-mode transition must leave physical interfaces DOWN;
+			// never bring a vehicle bus back UP after the mode selector changes.
+			if verifyCANAdapterIdentity(source.interfaceName) == nil && canInterfacePresentFor(source.interfaceName) {
+				if output, downErr := canCommand("link", "set", source.interfaceName, "down"); downErr != nil {
+					retErr = errors.Join(retErr, fmt.Errorf("mode changed and %s could not be left DOWN: %s (%w)", source.interfaceName, output, downErr))
+				}
+			}
+			message := "Mode changed or became unverifiable; physical interface was not restarted."
+			a.odometerTest.addEvent(OdometerTestEvent{Stage:"mode_changed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:message})
+			retErr = errors.Join(retErr, errOdometerModeChanged)
+			return
+		}
 		restoreErr := setCANListenOnlyFor(source.interfaceName, source.bitrate, true)
 		if restoreErr != nil {
 			a.odometerTest.addEvent(OdometerTestEvent{Stage:"restoration_failed", Network:source.networkName, Interface:source.interfaceName, Bitrate:source.bitrate, Message:"CRITICAL: "+restoreErr.Error()})
