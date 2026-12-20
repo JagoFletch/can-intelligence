@@ -27,6 +27,7 @@ type App struct {
 	db       *sql.DB
 	capture  *CaptureManager
 	odometer *OdometerState
+	odometerTest *OdometerDiscoveryState
 }
 
 type Status struct {
@@ -82,7 +83,7 @@ func main() {
 	}
 
 	captureManager := NewCaptureManager(db)
-	app := &App{db: db, capture: captureManager, odometer: NewOdometerState()}
+	app := &App{db: db, capture: captureManager, odometer: NewOdometerState(), odometerTest: NewOdometerDiscoveryState()}
 
 	receiverContext, receiverCancel := context.WithCancel(context.Background())
 	receiverDone := make(chan struct{})
@@ -96,7 +97,7 @@ func main() {
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
-	mux.HandleFunc("/api/odometer", app.handleOdometer)
+	mux.HandleFunc("/api/odometer", app.handleOdometerDiscovery)
 	mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)
 	mux.HandleFunc("/api/can/ms-bitrate", app.handleMSCANConfiguration)
 	mux.HandleFunc("/api/diagnostics/receivers", app.handleReceiverDiagnostics)
@@ -946,7 +947,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="logo">⌁</div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
-  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><button id="odometer" type="button" style="margin-top:3px;padding:2px 0;border:0;background:transparent;color:var(--accent);font:inherit;text-align:right;white-space:nowrap;cursor:pointer" aria-label="Read odometer">ODO · Waiting for VAN</button><br><span id="clock">Connecting…</span></div>
+  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><span id="odometer-header" style="display:inline-block;margin-top:3px;color:var(--accent)">ODO · Not tested</span><br><span id="clock">Connecting…</span></div>
 </header>
 </div>
 <nav aria-label="Primary navigation">
@@ -967,7 +968,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     </div>
     <div class="section-title">Recording status</div>
     <div class="panel">
-      <div class="panel-head"><strong>System status</strong><span id="refresh-state" class="metric-note">Refreshing automatically</span></div>
+      <div class="panel-head"><strong>System status</strong><span style="display:flex;align-items:center;gap:14px"><a href="/api/diagnostics/receivers" target="_blank" rel="noopener">Receiver diagnostics ↗</a><span id="refresh-state" class="metric-note">Refreshing automatically</span></span></div>
       <div class="panel-body">
         <div class="status-row"><span>USB adapter</span><span id="usb-detail">—</span></div>
         <div class="status-row"><span>Linux interface</span><span id="can-detail">—</span></div>
@@ -978,7 +979,21 @@ td,th { border-bottom-color:var(--line-soft)!important; }
         <div class="status-row"><span>Known CAN IDs</span><span id="messages">—</span></div>
       </div>
     </div>
-    <div class="notice">Passive monitoring only at this stage. No CAN frames are being transmitted and no vehicle settings are being changed.</div>
+    <div class="panel" style="margin-top:14px">
+      <div class="panel-head"><strong>Odometer discovery test</strong><span id="odometer-test-state" class="metric-note" aria-live="polite">Not run</span></div>
+      <div class="panel-body">
+        <p class="metric-note" style="margin:0 0 12px">A manually started, bounded read-only test using UDS 22 DD 01 against the PCM, ABS and cluster. It uses the existing HS-CAN bitrate and restores passive listening afterwards. No write or programming commands are sent.</p>
+        <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-pcm-result">Not tested</span></div>
+        <div class="status-row"><span>ABS · 0x760 → 0x768 · DD01</span><span id="odometer-abs-result">Not tested</span></div>
+        <div class="status-row"><span>Cluster · 0x720 → 0x728 · DD01</span><span id="odometer-ipc-dd01-result">Not tested</span></div>
+        <div class="status-row"><span>Cluster · 0x720 → 0x728 · 404C</span><span id="odometer-ipc-404c-result">Not tested</span></div>
+        <div style="display:flex;align-items:center;gap:10px;margin-top:14px">
+          <button id="odometer-test-button" class="activity-mode-button session-action session-start" type="button" aria-label="Test odometer" title="Run odometer discovery test"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button>
+          <span class="metric-note">Test odometer</span>
+        </div>
+      </div>
+    </div>
+    <div class="notice">Continuous CAN monitoring remains passive. Diagnostic requests are sent only when you explicitly start the odometer test.</div>
     <div class="panel" style="margin-top:14px">
       <div class="panel-head"><strong>MS-CAN bitrate discovery</strong><span class="metric-note" id="ms-bitrate-state">Not yet confirmed</span></div>
       <div class="panel-body">
@@ -1394,22 +1409,45 @@ $("manual-grid-label-toggle").addEventListener("click",()=>{manualGridCompact=!m
 $("manual-grid-hide-regular").addEventListener("click",()=>applyManualGridFilter("hide_regular"));
 $("manual-grid-clear").addEventListener("click",()=>applyManualGridFilter("clear_to_now"));
 $("manual-grid-restore").addEventListener("click",()=>applyManualGridFilter("restore"));
-let odometerRunning = false;
-async function toggleOdometer() {
-  const button = $('odometer');
+let odometerTestRunning = false;
+async function toggleOdometerTest() {
+  const button = $('odometer-test-button');
   if (!button || button.disabled) return;
   button.disabled = true;
   try {
-    const action = odometerRunning ? 'stop' : 'start';
+    const action = odometerTestRunning ? 'stop' : 'start';
     const response = await fetch('/api/odometer', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action}),cache:'no-store'});
     const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Odometer request failed');
-    odometerRunning = action === 'start';
-    setText('odometer', action === 'start' ? 'ODO · Starting…' : 'ODO · Stopping…');
-  } catch (error) { setText('odometer', 'ODO · ' + error.message); }
+    if (!response.ok) throw new Error(data.error || 'Odometer test request failed');
+    await refreshOdometerTest();
+  } catch (error) { setText('odometer-test-state', error.message); }
   finally { button.disabled = false; }
 }
-$('odometer').addEventListener('click', toggleOdometer);
+$('odometer-test-button').addEventListener('click', toggleOdometerTest);
+
+async function refreshOdometerTest() {
+  try {
+    const response = await fetch('/api/odometer', {cache:'no-store'});
+    if (!response.ok) throw new Error('HTTP ' + response.status);
+    const result = await response.json();
+    odometerTestRunning = !!result.running;
+    setText('odometer-test-state', result.status || 'Not run');
+    const labels = {pcm:'odometer-pcm-result',abs:'odometer-abs-result',ipc_dd01:'odometer-ipc-dd01-result',ipc_404c:'odometer-ipc-404c-result'};
+    for (const [key,id] of Object.entries(labels)) setText(id, result.results?.[key]?.display || 'Not tested');
+    const button = $('odometer-test-button');
+    if (button) {
+      button.innerHTML = odometerTestRunning
+        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>'
+        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>';
+      button.classList.toggle('session-start',!odometerTestRunning);
+      button.classList.toggle('session-end',odometerTestRunning);
+      button.setAttribute('aria-label',odometerTestRunning?'Stop odometer test':'Test odometer');
+      button.title=odometerTestRunning?'Stop odometer test':'Run odometer discovery test';
+    }
+    const header = $('odometer-header');
+    if (header) header.textContent = result.running ? 'ODO · Testing…' : (result.summary || 'ODO · Not tested');
+  } catch (error) { setText('odometer-test-state','Unavailable · ' + error.message); }
+}
 
 function setText(id, value) {
   const element = $(id);
@@ -1440,15 +1478,7 @@ async function refresh() {
     if(statusDot)statusDot.className='dot '+(s.receiver_running?'good':'warn');
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
     setText('can-detail', s.capture_interface_exists ? s.capture_interface_state : 'Not present');
-    odometerRunning = !!s.odometer_running;
-    const odometerButton = $('odometer');
-    if (odometerButton) {
-      odometerButton.textContent = s.odometer_ready
-        ? 'ODO · ' + new Intl.NumberFormat('en-GB',{maximumFractionDigits:0}).format(s.odometer_miles) + ' mi'
-        : 'ODO · ' + (s.odometer_status || 'Waiting for VAN') + (s.odometer_running ? ' · tap to stop' : '');
-      odometerButton.setAttribute('aria-label', s.odometer_running ? 'Stop odometer read' : 'Start odometer read');
-      odometerButton.disabled = !!s.odometer_ready && !s.odometer_running;
-    }
+    await refreshOdometerTest();
     setText('clock',new Date(s.server_time).toLocaleTimeString());
     setText('updated', 'Updated ' + new Date(s.server_time).toLocaleTimeString());
     setText('refresh-state', 'Live · refreshes every 3 seconds');
