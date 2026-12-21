@@ -24,6 +24,9 @@ func TestCaptureSourcesForMode(t *testing.T) {
 	if van[0].networkKey == van[1].networkKey {
 		t.Fatal("HS-CAN and MS-CAN must use separate network keys")
 	}
+	if van[0].bitrate != 500000 {
+		t.Fatalf("HS-CAN bitrate = %d, want 500000", van[0].bitrate)
+	}
 	if van[1].bitrate != 0 {
 		t.Fatalf("MS-CAN bitrate = %d; it must remain unknown until measured", van[1].bitrate)
 	}
