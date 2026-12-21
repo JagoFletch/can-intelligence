@@ -58,7 +58,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 - Work only in `JagoFletch/can-intelligence`.
 - Implementation branch: `feature/dual-signal-activity-modes`; pull request #21 is a draft against `feature/unified-capture-controller`.
 - Inspect committed/pushed GitHub source rather than asking the user to paste source code.
-- Do not start physical CAN capture or perform vehicle tests during code changes. Never transmit CAN.
+- Do not start physical CAN capture or perform vehicle tests during code changes. Never transmit CAN unless the user has explicitly authorised the specific test. The user has explicitly authorised bounded, read-only UDS odometer reads, including IPC DID `0x6180`; do not broaden this authorisation to other diagnostic or control requests.
 - Do not deploy to the Raspberry Pi without explicit user approval.
 - All code changes must be committed and pushed before asking the user to deploy.
 - Keep CI passing, including browser JavaScript syntax, Go tests and application build.
@@ -78,6 +78,16 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 - The user can SSH to the Raspberry Pi through its own Wi-Fi hotspot while the Pi is in VAN mode, with the physical CANable adapters connected. Do not assume SSH requires HOME mode or ask the user to switch modes for SSH diagnostics.
 - HOME mode uses `vcan0`; VAN mode uses the physical Transit CAN interfaces. Interpret the reported mode in context and do not mistake a deliberate mode selection for a fault.
 - For physical Transit CAN tests, keep both interfaces listen-only unless the user explicitly authorises a specific transmission.
+
+## Confirmed Transit CAN adapter mapping and odometer testing
+
+For the user's 2014 Ford Transit Mk8/V363, the confirmed physical assignments are:
+- **HS-CAN:** OBD pins 6/14, 500,000 bit/s, logical interface `can0`, adapter serial `207C338C363050112`, USB path `1-1.3`.
+- **MS-CAN:** OBD pins 3/11, 125,000 bit/s, logical interface `can1`, adapter serial `206C37A8484550102`, USB path `1-1.5`.
+
+Keep pin pair, measured bitrate, adapter identity and logical interface distinct. These measured assignments supersede earlier test assumptions and any older notes that reverse the two bitrates. Both interfaces must be listen-only outside a specifically authorised diagnostic test.
+
+The odometer discovery report's current explanatory notes state the correct mapping above. Historical JSON reports are immutable evidence of the test as it ran: an older report may still contain the previously reversed explanatory note and must not be rewritten to make it appear that the old test used the corrected documentation. The 21 December 2026 report returned by `/api/odometer/report` was generated at 16:49, before the dedicated HS-CAN IPC DID `0x6180` discovery was deployed; it therefore cannot contain an `hs_ipc_6180` result. The new test must be explicitly run in VAN mode with both correctly identified adapters connected before drawing conclusions from that DID.
 
 ## SSH session safety
 
