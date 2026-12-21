@@ -76,8 +76,8 @@ func TestPhysicalCaptureSourcesKeepNetworksDistinct(t *testing.T) {
 		hs.adapterSerial != hsCANAdapterSerial || hs.usbDevicePath != "1-1.3" {
 		t.Fatalf("unexpected HS-CAN source mapping: %+v", hs)
 	}
-	if hs.bitrate != 125000 {
-		t.Fatalf("HS-CAN bitrate = %d, want 125000", hs.bitrate)
+	if hs.bitrate != 500000 {
+		t.Fatalf("HS-CAN bitrate = %d, want 500000", hs.bitrate)
 	}
 	if ms.interfaceName != "can1" || ms.networkKey != "physical:ms-can:can1" ||
 		ms.adapterSerial != msCANAdapterSerial || ms.usbDevicePath != "1-1.5" {
