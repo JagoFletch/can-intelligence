@@ -11,7 +11,7 @@ import (
 )
 
 const (
-	automaticHSCanBitrate = 125000
+	automaticHSCanBitrate = 500000
 	receiverRetryInterval = 3 * time.Second
 )
 
