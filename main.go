@@ -986,12 +986,13 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="panel" style="margin-top:14px">
       <div class="panel-head"><strong>Odometer discovery test</strong><span id="odometer-test-state" class="metric-note" aria-live="polite">Not run</span></div>
       <div class="panel-body">
-        <p class="metric-note" style="margin:0 0 12px">Tests the documented UDS odometer reads independently on both physical networks using their confirmed rates: HS-CAN can0 at 125 kbit/s and MS-CAN can1 at 500 kbit/s. The same ECU addresses are exploratory on MS-CAN; no response does not prove the ECU is absent. The test briefly disables listen-only on one bus at a time to send read-only service 0x22 requests, then restores passive listening. Run only while stationary, handbrake applied, ignition on and battery voltage stable (engine running or charger connected). No writes, security access or programming commands are sent.</p>
+        <p class="metric-note" style="margin:0 0 12px">Tests the documented UDS odometer reads independently on both physical networks using their confirmed rates: HS-CAN can0 at 500 kbit/s (OBD pins 6/14) and MS-CAN can1 at 125 kbit/s (OBD pins 3/11). The same ECU addresses are exploratory on MS-CAN; no response does not prove the ECU is absent. The test briefly disables listen-only on one bus at a time to send read-only service 0x22 requests, then restores passive listening. Run only while stationary, handbrake applied, ignition on and battery voltage stable (engine running or charger connected). No writes, security access or programming commands are sent.</p>
         <strong class="metric-note">HS-CAN · can0 · 125 kbit/s</strong>
         <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-hs-pcm-result">Not tested</span></div>
         <div class="status-row"><span>ABS · 0x760 → 0x768 · DD01</span><span id="odometer-hs-abs-result">Not tested</span></div>
         <div class="status-row"><span>Cluster · 0x720 → 0x728 · DD01</span><span id="odometer-hs-ipc-dd01-result">Not tested</span></div>
         <div class="status-row"><span>Cluster · 0x720 → 0x728 · 404C</span><span id="odometer-hs-ipc-404c-result">Not tested</span></div>
+        <div class="status-row"><span>Cluster · 0x720 → 0x728 · 6180 (dedicated odometer DID)</span><span id="odometer-hs-ipc-6180-result">Not tested</span></div>
         <strong class="metric-note" style="display:block;margin-top:12px">MS-CAN · can1 · 500 kbit/s</strong>
         <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-ms-pcm-result">Not tested</span></div>
         <div class="status-row"><span>ABS · 0x760 → 0x768 · DD01</span><span id="odometer-ms-abs-result">Not tested</span></div>
@@ -1446,6 +1447,7 @@ async function refreshOdometerTest() {
     setText('odometer-test-state', result.status || 'Not run');
     const labels = {
       hs_pcm:'odometer-hs-pcm-result',hs_abs:'odometer-hs-abs-result',hs_ipc_dd01:'odometer-hs-ipc-dd01-result',hs_ipc_404c:'odometer-hs-ipc-404c-result',
+       hs_ipc_6180:'odometer-hs-ipc-6180-result',
       ms_pcm:'odometer-ms-pcm-result',ms_abs:'odometer-ms-abs-result',ms_ipc_dd01:'odometer-ms-ipc-dd01-result',ms_ipc_404c:'odometer-ms-ipc-404c-result'
     };
     for (const [key,id] of Object.entries(labels)) setText(id, result.results?.[key]?.display || 'Not tested');
