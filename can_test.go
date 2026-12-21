@@ -14,6 +14,11 @@ func TestCanDetailsAreSafe(t *testing.T) {
 			want:    true,
 		},
 		{
+			name:    "incorrect 125k HS-CAN bitrate",
+			details: "can0: bitrate 125000 listen-only",
+			want:    false,
+		},
+		{
 			name:    "wrong bitrate",
 			details: "can0: bitrate 250000 listen-only",
 			want:    false,
