@@ -46,7 +46,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 
 - Preserve all raw CAN frames and capture history.
 - Preserve historical analysis, training, interpretation and baseline tables/records. Do not drop or rewrite them as part of UI/source retirement.
-- Keep every historical schema migration required to upgrade existing databases. Current application schema version is 22; migration v13 was moved into its own migration file when the old candidate-based hidden-signal implementation was retired.
+- Keep every historical schema migration required to upgrade existing databases. Current application schema version is 26; migration v13 was moved into its own migration file when the old candidate-based hidden-signal implementation was retired.
 - Do not delete data merely because its former UI or analysis code has been retired.
 - Automatic factual CAN-message catalogue maintenance in `discovery.go` is not semantic interpretation and may remain. It is best-effort and runs in a separate transaction after raw-frame commits; catalogue errors must never roll back raw frames or stop the receiver.
 - SocketCAN error frames must retain `is_error=1` and must not be catalogued as ordinary CAN messages.
@@ -111,7 +111,7 @@ The page lists the following Ford connector assignments:
 
 Important interpretation for the 2014 Transit investigation:
 - This is a generic Ford pinout summary, not a model-year-specific wiring diagram or proof of the exact Transit network topology. Do not treat its pin labels or nominal bitrates as definitive for this van.
-- The user's passive observations on this Transit currently appear reversed relative to the page: OBD pins 6/14 have shown activity at 125 kbit/s, while pins 3/11 have shown activity at 500 kbit/s. Keep observed physical pin pair, measured bitrate, adapter identity and logical network name as separate facts. Do not relabel or change confirmed configuration until further passive testing and vehicle-specific documentation reconcile the discrepancy.
+- Simultaneous passive testing on 21 December 2026 established the measured rates on the labelled adapters: HS-CAN/can0 on OBD pins 6/14 receives valid traffic at 500 kbit/s; MS-CAN/can1 on pins 3/11 receives valid traffic at 125 kbit/s. The opposite rates produced no valid frames. This agrees with the generic Ford pinout summary above. Keep the physical pin pair, measured bitrate, adapter identity and logical network name as separate facts. Both interfaces must remain listen-only.
 - The pin 1/8 infotainment CAN pair is a possible additional network worth investigating only after the two existing pairs are understood and safe physical access is established. The webpage does not establish its bitrate or whether it is present/accessible on this Transit.
 - Do not transmit or apply test signals to unknown/vendor-option pins. Pins 12 and 13 are specifically identified as EEPROM/programming-related; do not probe them with CAN transmitters.
 - The page's caution that manufacturer-option pins can carry other networks reinforces the need to distinguish connector pin assignment from network topology. Passive listening and verified wiring documentation should precede any active diagnostic experiment.
