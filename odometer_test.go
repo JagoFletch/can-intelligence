@@ -64,3 +64,20 @@ func TestOdometerStateRetainsSuccessfulReading(t *testing.T) {
 	if !ready||running||miles!=123.4||status!="Reading acquired"{t.Fatalf("unexpected acquired state: ready=%v running=%v miles=%v status=%q",ready,running,miles,status)}
 	if _,ok:=state.begin();ok{t.Fatal("second acquisition should not start after reading")}
 }
+
+func TestDecodeTransitIPC6180Odometer(t *testing.T) {
+	query := odometerQuery{key: "ipc_6180", did: 0x6180, scale: 0.1}
+	result, stopECU := decodeTransitOdometerResponse(query, []byte{0x62, 0x61, 0x80, 0x00, 0x15, 0xE2})
+	if stopECU {
+		t.Fatal("positive odometer response must not block the ECU")
+	}
+	if result.Status != "reading" || result.KM == nil || result.Miles == nil {
+		t.Fatalf("unexpected decoded result: %+v", result)
+	}
+	if math.Abs(*result.KM-560.2) > 0.001 {
+		t.Fatalf("kilometres = %.3f, want 560.2", *result.KM)
+	}
+	if math.Abs(*result.Miles-348.1) > 0.1 {
+		t.Fatalf("miles = %.2f, want approximately 348.1", *result.Miles)
+	}
+}

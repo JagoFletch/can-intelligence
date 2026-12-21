@@ -115,9 +115,9 @@ func configuredCANBitrate(details string) (int, bool) {
 	return 0, false
 }
 
-// canDetailsAreSafe verifies the normal HS-CAN bitrate and listen-only mode.
+// canDetailsAreSafe verifies the HS-CAN bitrate (500 kbit/s) and listen-only mode.
 func canDetailsAreSafe(details string) bool {
-	return canDetailsAreSafeAtBitrate(details, 125000) || canDetailsAreSafeAtBitrate(details, 500000)
+	return canDetailsAreSafeAtBitrate(details, automaticHSCanBitrate)
 }
 
 // canDetailsAreSafeAtBitrate verifies a specified bitrate and listen-only mode.
