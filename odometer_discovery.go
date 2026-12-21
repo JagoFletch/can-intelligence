@@ -109,6 +109,7 @@ func emptyOdometerResults() map[string]OdometerDiscoveryResult {
 			results[network+"_"+item] = OdometerDiscoveryResult{Display: "Not tested", Status: "not_tested"}
 		}
 	}
+	results["hs_ipc_6180"] = OdometerDiscoveryResult{Display: "Not tested", Status: "not_tested"}
 	return results
 }
 
@@ -129,10 +130,10 @@ func (s *OdometerDiscoveryState) begin() (context.Context, bool) {
 		Results: emptyOdometerResults(),
 		Events: []OdometerTestEvent{},
 		Notes: []string{
-			"User-confirmed OBD wiring: HS-CAN on pins 6/14 at 125 kbit/s; MS-CAN on pins 3/11 at 500 kbit/s.",
+			"Verified OBD wiring and rates: HS-CAN on pins 6/14 at 500 kbit/s; MS-CAN on pins 3/11 at 125 kbit/s.",
 			"Diagnostic requests are active CAN transmissions and occur only after the user presses Test odometer.",
 			"Only UDS ReadDataByIdentifier service 0x22 is used. No writes, security access, session changes, programming or routine-control commands are sent.",
-			"DD01 is decoded as a 24-bit big-endian whole-kilometre value. 404C is retained as an exploratory DID and decoded in 0.1 km units only if a valid positive response is received.",
+			"IPC DID 6180 is the dedicated odometer read and is decoded as a 24-bit big-endian value in 0.1 km units. DD01 is decoded as whole kilometres; 404C is exploratory and decoded in 0.1 km units only if a valid positive response is received.",
 			"Diagnostic address reachability on MS-CAN is unproven. The same documented ECU addresses are tested independently on both buses; a no-response result is not proof that the ECU or DID does not exist.",
 			"Passive frame 0x430 layouts and 0x3A0 are exploratory candidates only, not confirmed Transit odometer signals; treat 0 and 0xFFFFFF as invalid candidate values.",
 			"Only candidate IDs 0x430 and 0x3A0 are copied into this report; all other received raw frames remain in the CAN database under the capture IDs listed per network.",
@@ -231,7 +232,7 @@ func (s *OdometerDiscoveryState) snapshot() map[string]interface{} {
 		summary = "ODO · Testing both networks…"
 	} else {
 		foundReading := false
-		for _, key := range []string{"hs_pcm", "ms_pcm", "hs_abs", "ms_abs"} {
+		for _, key := range []string{"hs_ipc_6180", "hs_pcm", "ms_pcm", "hs_abs", "ms_abs"} {
 			if value := s.report.Results[key]; value.KM != nil {
 				summary = fmt.Sprintf("ODO · %.0f km", *value.KM)
 				foundReading = true
@@ -341,6 +342,7 @@ type odometerQuery struct {
 var transitOdometerQueries = []odometerQuery{
 	{key: "pcm", ecu: "PCM", label: "PCM", requestID: 0x7E0, responseID: 0x7E8, did: 0xDD01, scale: 1},
 	{key: "abs", ecu: "ABS", label: "ABS", requestID: 0x760, responseID: 0x768, did: 0xDD01, scale: 1},
+	{key: "ipc_6180", ecu: "IPC", label: "IPC Odometer 6180", requestID: 0x720, responseID: 0x728, did: 0x6180, scale: 0.1},
 	{key: "ipc_dd01", ecu: "IPC", label: "Cluster DD01", requestID: 0x720, responseID: 0x728, did: 0xDD01, scale: 1},
 	{key: "ipc_404c", ecu: "IPC", label: "Cluster 404C", requestID: 0x720, responseID: 0x728, did: 0x404C, scale: 0.1},
 }
@@ -477,6 +479,7 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (cap
 
 	blockedECUs := make(map[string]bool)
 	for _, query := range transitOdometerQueries {
+		if query.key == "ipc_6180" && source.interfaceName != "can0" { continue }
 		if ctx.Err() != nil { return captureIDs, ctx.Err() }
 		if blockedECUs[query.ecu] { continue }
 		if modeErr := verifyOdometerInterfaceDuringTest(source); modeErr != nil { return captureIDs, modeErr }
