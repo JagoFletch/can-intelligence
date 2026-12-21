@@ -70,14 +70,14 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 - Database: `/var/lib/can-intelligence/can-intelligence.db`.
 - Pi: Raspberry Pi 3, Debian 13/Trixie arm64, Go 1.24.4.
 - The Pi has **not** received the current manual-workflow redesign. Do not assume its checkout or schema is current.
-- Before deployment, verify branch, local commit, upstream commit and clean worktree. Back up both the live executable and SQLite database, verify checksums, deploy, restart and verify health/capture/session endpoints.
+- Before deployment, verify branch, local commit, upstream commit and clean worktree. Back up the live executable only; do not back up the large SQLite database during routine updates. Verify the executable backup, deploy, restart and verify health/capture/session endpoints.
 - Preserve the existing automatic HOME/VAN network selection and receive-only HS-CAN setup.
 
 ### SSH testing and CAN mode
 
-- When the user connects to the Raspberry Pi over SSH, they are at home. HOME mode is therefore expected during SSH-based tests, and `vcan0` will be present and shown. Treat `vcan0` in this context as normal expected behaviour, not as evidence of a fault or a failed CANable connection.
-- Do not tell the user to switch to VAN mode, connect the physical CANable, or investigate the absence of the physical CAN interface during an ordinary SSH/home test.
-- Only diagnose physical Transit CAN / VAN-mode operation when the user explicitly says they are carrying out an away-from-home vehicle test or otherwise confirms VAN mode.
+- The user can SSH to the Raspberry Pi through its own Wi-Fi hotspot while the Pi is in VAN mode, with the physical CANable adapters connected. Do not assume SSH requires HOME mode or ask the user to switch modes for SSH diagnostics.
+- HOME mode uses `vcan0`; VAN mode uses the physical Transit CAN interfaces. Interpret the reported mode in context and do not mistake a deliberate mode selection for a fault.
+- For physical Transit CAN tests, keep both interfaces listen-only unless the user explicitly authorises a specific transmission.
 
 ## SSH session safety
 
@@ -90,7 +90,8 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 
 - Use British English.
 - Use one action per section, with clear labels and concise explanations.
-- Prefer inspect-before-change, backups, explicit verification and conservative commands.
+- Prefer inspect-before-change, executable-only backups for routine deployments, explicit verification and conservative commands.
+- Avoid terminal commands that open an interactive pager or leave the user at a `(END)` prompt. Use non-pager options explicitly: `systemctl --no-pager`, `journalctl --no-pager`, and `git --no-pager`; for systemd commands that support it, set `SYSTEMD_PAGER=cat` as an additional safeguard. Do not use `less`, `more`, or pager-based defaults in user-facing command blocks.
 - Never ask the user to test while driving.
 
 
