@@ -13,9 +13,9 @@ import (
 )
 
 const (
-	fordIPCRequestID  = 0x720
-	fordIPCResponseID = 0x728
-	fordOdometerDID   = 0x6180
+	fordPCMRequestID  = 0x7E0
+	fordPCMResponseID = 0x7E8
+	fordOdometerDID   = 0xDD01
 	canProtocolISOTP  = 6
 	canAddressFamily  = 29
 )
@@ -23,7 +23,7 @@ const (
 var errOdometerModeChanged = errors.New("network mode changed while acquiring odometer")
 
 // OdometerState is held in memory for one application boot. A new boot performs
-// one fresh IPC read; a successful reading is never polled again during that boot.
+// one fresh PCM read; a successful reading is never polled again during that boot.
 type OdometerState struct {
 	mu sync.RWMutex
 	ready bool
@@ -47,23 +47,24 @@ func (o *OdometerState) isReady() bool { ready,_,_,_:=o.snapshot();return ready 
 func (o *OdometerState) setStatus(status string) { o.mu.Lock();defer o.mu.Unlock();if !o.ready{o.status=status} }
 func (o *OdometerState) setReading(miles float64) { o.mu.Lock();defer o.mu.Unlock();o.ready=true;o.miles=miles;o.status="Reading acquired" }
 
-// parseFordIPCODOResponse decodes UDS ReadDataByIdentifier response 62 61 80.
-// The Ford Transit IPC returns a 24-bit big-endian value in tenths of a km.
-func parseFordIPCODOResponse(payload []byte) (float64, float64, error) {
-	if len(payload) < 6 {
-		return 0, 0, fmt.Errorf("IPC odometer response is too short: %d bytes", len(payload))
+// parseFordPCMODOResponse decodes UDS ReadDataByIdentifier response 62 DD 01.
+// The Ford Transit PCM returns a 24-bit big-endian value in whole kilometres.
+func parseFordPCMODOResponse(payload []byte) (float64, float64, error) {
+	if len(payload) >= 3 && payload[0] == 0x7f && payload[1] == 0x22 { return 0, 0, fmt.Errorf("PCM rejected ReadDataByIdentifier with NRC 0x%02X", payload[2]) }
+	if len(payload) != 6 {
+		return 0, 0, fmt.Errorf("PCM odometer response is wrong length: %d bytes", len(payload))
 	}
 	if payload[0] != 0x62 || payload[1] != byte(fordOdometerDID>>8) || payload[2] != byte(fordOdometerDID&0xff) {
 		if len(payload) >= 3 && payload[0] == 0x7f && payload[1] == 0x22 {
-			return 0, 0, fmt.Errorf("IPC rejected ReadDataByIdentifier with NRC 0x%02X", payload[2])
+			return 0, 0, fmt.Errorf("PCM rejected ReadDataByIdentifier with NRC 0x%02X", payload[2])
 		}
-		return 0, 0, fmt.Errorf("unexpected IPC UDS response % X", payload[:min(len(payload), 8)])
+		return 0, 0, fmt.Errorf("unexpected PCM UDS response % X", payload[:min(len(payload), 8)])
 	}
 	raw := uint32(payload[3])<<16 | uint32(payload[4])<<8 | uint32(payload[5])
-	if raw == 0 {
-		return 0, 0, fmt.Errorf("IPC returned a zero odometer value")
+	if raw == 0 || raw == 0xFFFFFF {
+		return 0, 0, fmt.Errorf("PCM returned a zero odometer value")
 	}
-	km := float64(raw) / 10.0
+	km := float64(raw)
 	miles := km * 0.621371192237334
 	return km, miles, nil
 }
@@ -77,25 +78,26 @@ type sockaddrCANISOTP struct {
 	TxID    uint32
 }
 
-func openFordIPCSocket() (int, error) {
+func openFordPCMSocket() (int, error) {
 	iface, err := net.InterfaceByName("can0")
 	if err != nil {
-		return -1, fmt.Errorf("find can0 for IPC diagnostics: %w", err)
+		return -1, fmt.Errorf("find can0 for PCM diagnostics: %w", err)
 	}
 	fd, err := syscall.Socket(canAddressFamily, syscall.SOCK_DGRAM, canProtocolISOTP)
 	if err != nil {
 		return -1, fmt.Errorf("open Linux ISO-TP socket: %w", err)
 	}
+	if err := syscall.SetsockoptString(fd, 106, 1, "\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"); err != nil { _ = syscall.Close(fd); return -1, fmt.Errorf("configure ISO-TP TX padding: %w", err) }
 	address := sockaddrCANISOTP{
 		Family:  canAddressFamily,
 		Ifindex: int32(iface.Index),
-		RxID:    fordIPCResponseID,
-		TxID:    fordIPCRequestID,
+		RxID:    fordPCMResponseID,
+		TxID:    fordPCMRequestID,
 	}
 	_, _, errno := syscall.Syscall(syscall.SYS_BIND, uintptr(fd), uintptr(unsafe.Pointer(&address)), unsafe.Sizeof(address))
 	if errno != 0 {
 		_ = syscall.Close(fd)
-		return -1, fmt.Errorf("bind ISO-TP socket to IPC 0x%03X/0x%03X: %w", fordIPCRequestID, fordIPCResponseID, errno)
+		return -1, fmt.Errorf("bind ISO-TP socket to PCM 0x%03X/0x%03X: %w", fordPCMRequestID, fordPCMResponseID, errno)
 	}
 	// A missing response must not prevent shutdown or the retry loop.
 	if err := syscall.SetsockoptTimeval(fd, syscall.SOL_SOCKET, syscall.SO_RCVTIMEO, &syscall.Timeval{Usec: 100000}); err != nil {
@@ -149,7 +151,7 @@ func setCANListenOnly(bitrate int, listenOnly bool) error {
 	return nil
 }
 
-// acquireOdometer sends one bounded, read-only IPC request. The caller holds
+// acquireOdometer sends one bounded, read-only PCM request. The caller holds
 // canControlMutex and pauses passive capture before enabling CAN transmission.
 func (a *App) acquireOdometer(ctx context.Context) error {
 	if a.odometer == nil {
@@ -167,12 +169,12 @@ func (a *App) acquireOdometer(ctx context.Context) error {
 		return errOdometerModeChanged
 	}
 	if !canAdapterPresent() || !canInterfacePresent() || !canInterfaceUp() {
-		return fmt.Errorf("IPC odometer query requires the CANable and can0 interface")
+		return fmt.Errorf("PCM odometer query requires the CANable and can0 interface")
 	}
 	details := canInterfaceDetails()
 	bitrate, supported := configuredCANBitrate(details)
 	if !supported || bitrate != automaticHSCanBitrate || !canDetailsAreSafe(details) {
-		return fmt.Errorf("IPC odometer query requires can0 at %d bit/s in verified listen-only mode", automaticHSCanBitrate)
+		return fmt.Errorf("PCM odometer query requires can0 at %d bit/s in verified listen-only mode", automaticHSCanBitrate)
 	}
 	if err := setCANListenOnly(bitrate, false); err != nil {
 		return err
@@ -191,11 +193,11 @@ func (a *App) acquireOdometer(ctx context.Context) error {
 	defer func() {
 		if !restored {
 			if err := restore(); err != nil {
-				log.Printf("CRITICAL: could not restore can0 listen-only mode after IPC query: %v", err)
+				log.Printf("CRITICAL: could not restore can0 listen-only mode after PCM query: %v", err)
 			}
 		}
 	}()
-	fd, err := openFordIPCSocket()
+	fd, err := openFordPCMSocket()
 	if err != nil {
 		return err
 	}
@@ -213,10 +215,10 @@ func (a *App) acquireOdometer(ctx context.Context) error {
 	request := []byte{0x22, byte(fordOdometerDID >> 8), byte(fordOdometerDID & 0xff)}
 	n, err := syscall.Write(fd, request)
 	if err != nil {
-		return fmt.Errorf("send read-only IPC odometer request: %w", err)
+		return fmt.Errorf("send read-only PCM odometer request: %w", err)
 	}
 	if n != len(request) {
-		return fmt.Errorf("short ISO-TP IPC request write: %d of %d bytes", n, len(request))
+		return fmt.Errorf("short ISO-TP PCM request write: %d of %d bytes", n, len(request))
 	}
 	response := make([]byte, 64)
 	for {
@@ -225,7 +227,7 @@ func (a *App) acquireOdometer(ctx context.Context) error {
 		}
 		n, readErr := syscall.Read(fd, response)
 		if readErr == nil {
-			_, miles, decodeErr := parseFordIPCODOResponse(response[:n])
+			_, miles, decodeErr := parseFordPCMODOResponse(response[:n])
 			if decodeErr != nil {
 				return decodeErr
 			}
@@ -233,12 +235,12 @@ func (a *App) acquireOdometer(ctx context.Context) error {
 				return fmt.Errorf("odometer was read but listen-only restoration failed: %w", err)
 			}
 			a.odometer.setReading(miles)
-			log.Printf("IPC odometer acquired: %.1f miles; can0 listen-only mode restored", miles)
+			log.Printf("PCM odometer acquired: %.1f miles; can0 listen-only mode restored", miles)
 			return nil
 		}
 		if errors.Is(readErr, syscall.EAGAIN) || errors.Is(readErr, syscall.EWOULDBLOCK) || errors.Is(readErr, syscall.EINTR) {
 			continue
 		}
-		return fmt.Errorf("read IPC odometer response: %w", readErr)
+		return fmt.Errorf("read PCM odometer response: %w", readErr)
 	}
 }
