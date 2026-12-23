@@ -123,7 +123,7 @@ func (s *OdometerDiscoveryState) begin() (context.Context, bool) {
 	s.cancel = cancel
 	s.running = true
 	now := time.Now().UTC().Format(time.RFC3339Nano)
-	s.status = "Testing both CAN networks…"
+	s.status = "Reading PCM odometer…"
 	s.report = OdometerDiscoveryReport{
 		StartedAt: now, Status: s.status, Vehicle: "2014 Ford Transit Mk8 / V363, 2.2 TDCi",
 		Networks: make([]OdometerNetworkReport, 0, 2),
@@ -133,8 +133,8 @@ func (s *OdometerDiscoveryState) begin() (context.Context, bool) {
 			"Verified OBD wiring and rates: HS-CAN on pins 6/14 at 500 kbit/s; MS-CAN on pins 3/11 at 125 kbit/s.",
 			"Diagnostic requests are active CAN transmissions and occur only after the user presses Test odometer.",
 			"Only UDS ReadDataByIdentifier service 0x22 is used. No writes, security access, session changes, programming or routine-control commands are sent.",
-			"IPC DID 6180 is the dedicated odometer read and is decoded as a 24-bit big-endian value in 0.1 km units. DD01 is decoded as whole kilometres; 404C is exploratory and decoded in 0.1 km units only if a valid positive response is received.",
-			"Diagnostic address reachability on MS-CAN is unproven. The same documented ECU addresses are tested independently on both buses; a no-response result is not proof that the ECU or DID does not exist.",
+			"PCM DD01 is decoded as a 24-bit big-endian value in whole kilometres. Other historical test results are retained but not queried in this run.",
+			"This run targets only PCM DD01 on HS-CAN. FORScan USB capture returned 62 DD 01 03 7F 79 (229241 km), consistent with the cluster displaying 142443 miles. Zero TX padding is a transport hypothesis, not verified by the USB capture.",
 			"Passive frame 0x430 layouts and 0x3A0 are exploratory candidates only, not confirmed Transit odometer signals; treat 0 and 0xFFFFFF as invalid candidate values.",
 			"Only candidate IDs 0x430 and 0x3A0 are copied into this report; all other received raw frames remain in the CAN database under the capture IDs listed per network.",
 		},
@@ -229,10 +229,10 @@ func (s *OdometerDiscoveryState) snapshot() map[string]interface{} {
 	defer s.mu.RUnlock()
 	summary := "ODO · Not tested"
 	if s.running {
-		summary = "ODO · Testing both networks…"
+		summary = "ODO · Reading PCM…"
 	} else {
 		foundReading := false
-		for _, key := range []string{"hs_ipc_6180", "hs_pcm", "ms_pcm", "hs_abs", "ms_abs"} {
+		for _, key := range []string{"hs_pcm"} {
 			if value := s.report.Results[key]; value.KM != nil {
 				summary = fmt.Sprintf("ODO · %.0f km", *value.KM)
 				foundReading = true
@@ -362,7 +362,9 @@ func (a *App) runOdometerDiscovery(parent context.Context) {
 	}
 
 	sources := physicalCaptureSources()
-	sources, err = confirmedMSCANSource(a.db, sources)
+	sources = sources[:0:0]
+	for _, source := range physicalCaptureSources() { if source.interfaceName == "can0" { sources = append(sources, source) } }
+	if len(sources) != 1 { err = fmt.Errorf("HS-CAN source unavailable") }
 	if err != nil {
 		a.odometerTest.addEvent(OdometerTestEvent{Stage:"preflight", Message:err.Error()})
 		a.odometerTest.finish(err)
@@ -479,7 +481,7 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (cap
 
 	blockedECUs := make(map[string]bool)
 	for _, query := range transitOdometerQueries {
-		if query.key == "ipc_6180" && source.interfaceName != "can0" { continue }
+		if query.key != "pcm" || source.interfaceName != "can0" { continue }
 		if ctx.Err() != nil { return captureIDs, ctx.Err() }
 		if blockedECUs[query.ecu] { continue }
 		if modeErr := verifyOdometerInterfaceDuringTest(source); modeErr != nil { return captureIDs, modeErr }
@@ -494,6 +496,7 @@ func (a *App) runOdometerNetwork(ctx context.Context, source captureSource) (cap
 		})
 		log.Printf("Odometer discovery %s %s request=0x%03X response=0x%03X DID=0x%04X status=%s raw=%s requested_at=%s received_at=%s",
 			source.interfaceName, query.label, query.requestID, query.responseID, query.did, result.Status, result.Raw, result.RequestedAt, result.ReceivedAt)
+		if result.Status == "reading" && result.Miles != nil && a.odometer != nil { a.odometer.setReading(*result.Miles) }
 		if stopECU { blockedECUs[query.ecu] = true }
 	}
 	return captureIDs, nil
@@ -603,6 +606,10 @@ func openTransitUDSSocket(interfaceName string, requestID, responseID uint32) (i
 	if err != nil { return -1, fmt.Errorf("find %s: %w", interfaceName, err) }
 	fd, err := syscall.Socket(29, syscall.SOCK_DGRAM, 6)
 	if err != nil { return -1, fmt.Errorf("open ISO-TP socket: %w", err) }
+	// ISO-TP TX padding: classic eight-byte diagnostic CAN frames, zero fill.
+	// Linux can_isotp_options is 12 bytes: flags=0x004, frame_txtime=0,
+	// ext_address=0, txpad_content=0, rxpad_content=0, rx_ext_address=0.
+	if err := syscall.SetsockoptString(fd, 106, 1, "\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00"); err != nil { _ = syscall.Close(fd); return -1, fmt.Errorf("configure ISO-TP TX padding: %w", err) }
 	address := sockaddrCANISOTP{Family:29, Ifindex:int32(iface.Index), RxID:responseID, TxID:requestID}
 	_, _, errno := syscall.Syscall(syscall.SYS_BIND, uintptr(fd), uintptr(unsafe.Pointer(&address)), unsafe.Sizeof(address))
 	if errno != 0 { _ = syscall.Close(fd); return -1, fmt.Errorf("bind ISO-TP socket 0x%03X/0x%03X on %s: %w", requestID, responseID, interfaceName, errno) }
