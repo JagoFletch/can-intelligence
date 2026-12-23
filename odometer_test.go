@@ -6,34 +6,34 @@ import (
 	"testing"
 )
 
-func TestParseFordIPCODOResponse(t *testing.T) {
-	// 0x0015E2A0 is 5,602 tenths of a kilometre.
-	payload := []byte{0x62, 0x61, 0x80, 0x00, 0x15, 0xE2}
-	km, miles, err := parseFordIPCODOResponse(payload)
+func TestParseFordPCMODOResponse(t *testing.T) {
+	// Captured FORScan PCM response, whole kilometres.
+	payload := []byte{0x62, 0xDD, 0x01, 0x03, 0x7F, 0x79}
+	km, miles, err := parseFordPCMODOResponse(payload)
 	if err != nil {
-		t.Fatalf("parseFordIPCODOResponse returned error: %v", err)
+		t.Fatalf("parseFordPCMODOResponse returned error: %v", err)
 	}
-	if km != 560.2 {
-		t.Fatalf("kilometres = %.1f, want 560.2", km)
+	if km != 229241 {
+		t.Fatalf("kilometres = %.1f, want 229241", km)
 	}
-	if math.Abs(miles-348.1) > 0.1 {
-		t.Fatalf("miles = %.2f, want approximately 348.1", miles)
+	if math.Abs(miles-142443.75) > 0.1 {
+		t.Fatalf("miles = %.2f, want approximately 142443.75", miles)
 	}
 }
 
-func TestParseFordIPCODOResponseRejectsInvalidPayloads(t *testing.T) {
+func TestParseFordPCMODOResponseRejectsInvalidPayloads(t *testing.T) {
 	tests := []struct {
 		name    string
 		payload []byte
 	}{
-		{name: "short", payload: []byte{0x62, 0x61, 0x80}},
-		{name: "wrong DID", payload: []byte{0x62, 0x61, 0x81, 0x00, 0x00, 0x01}},
+		{name: "short", payload: []byte{0x62, 0xDD, 0x01}},
+		{name: "wrong DID", payload: []byte{0x62, 0xDD, 0x02, 0x00, 0x00, 0x01}},
 		{name: "negative response", payload: []byte{0x7F, 0x22, 0x31}},
-		{name: "zero reading", payload: []byte{0x62, 0x61, 0x80, 0x00, 0x00, 0x00}},
+		{name: "zero reading", payload: []byte{0x62, 0xDD, 0x01, 0x00, 0x00, 0x00}},
 	}
 	for _, test := range tests {
 		t.Run(test.name, func(t *testing.T) {
-			if _, _, err := parseFordIPCODOResponse(test.payload); err == nil {
+			if _, _, err := parseFordPCMODOResponse(test.payload); err == nil {
 				t.Fatal("expected invalid payload to be rejected")
 			}
 		})
