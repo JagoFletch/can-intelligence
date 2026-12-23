@@ -986,18 +986,10 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="panel" style="margin-top:14px">
       <div class="panel-head"><strong>Odometer discovery test</strong><span id="odometer-test-state" class="metric-note" aria-live="polite">Not run</span></div>
       <div class="panel-body">
-        <p class="metric-note" style="margin:0 0 12px">Tests the documented UDS odometer reads independently on both physical networks using their confirmed rates: HS-CAN can0 at 500 kbit/s (OBD pins 6/14) and MS-CAN can1 at 125 kbit/s (OBD pins 3/11). The same ECU addresses are exploratory on MS-CAN; no response does not prove the ECU is absent. The test briefly disables listen-only on one bus at a time to send read-only service 0x22 requests, then restores passive listening. Run only while stationary, handbrake applied, ignition on and battery voltage stable (engine running or charger connected). No writes, security access or programming commands are sent.</p>
+        <p class="metric-note" style="margin:0 0 12px">Reads PCM DID DD01 on HS-CAN can0 at 500 kbit/s (OBD pins 6/14). FORScan confirmed the value matches the cluster. Briefly enables diagnostic transmission on HS-CAN, then restores passive listening. Run stationary with ignition on and stable battery voltage. No writes or programming commands are sent.</p>
         <strong class="metric-note">HS-CAN · can0 · 125 kbit/s</strong>
         <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-hs-pcm-result">Not tested</span></div>
-        <div class="status-row"><span>ABS · 0x760 → 0x768 · DD01</span><span id="odometer-hs-abs-result">Not tested</span></div>
-        <div class="status-row"><span>Cluster · 0x720 → 0x728 · DD01</span><span id="odometer-hs-ipc-dd01-result">Not tested</span></div>
-        <div class="status-row"><span>Cluster · 0x720 → 0x728 · 404C</span><span id="odometer-hs-ipc-404c-result">Not tested</span></div>
-        <div class="status-row"><span>Cluster · 0x720 → 0x728 · 6180 (dedicated odometer DID)</span><span id="odometer-hs-ipc-6180-result">Not tested</span></div>
         <strong class="metric-note" style="display:block;margin-top:12px">MS-CAN · can1 · 500 kbit/s</strong>
-        <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-ms-pcm-result">Not tested</span></div>
-        <div class="status-row"><span>ABS · 0x760 → 0x768 · DD01</span><span id="odometer-ms-abs-result">Not tested</span></div>
-        <div class="status-row"><span>Cluster · 0x720 → 0x728 · DD01</span><span id="odometer-ms-ipc-dd01-result">Not tested</span></div>
-        <div class="status-row"><span>Cluster · 0x720 → 0x728 · 404C</span><span id="odometer-ms-ipc-404c-result">Not tested</span></div>
         <div style="display:flex;align-items:center;gap:10px;margin-top:14px">
           <button id="odometer-test-button" class="activity-mode-button session-action session-start" type="button" aria-label="Test odometer" title="Run odometer discovery test"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button>
           <span class="metric-note">Test both networks</span>
