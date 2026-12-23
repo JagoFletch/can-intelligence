@@ -987,26 +987,16 @@ td,th { border-bottom-color:var(--line-soft)!important; }
       <div class="panel-head"><strong>Odometer discovery test</strong><span id="odometer-test-state" class="metric-note" aria-live="polite">Not run</span></div>
       <div class="panel-body">
         <p class="metric-note" style="margin:0 0 12px">Reads PCM DID DD01 on HS-CAN can0 at 500 kbit/s (OBD pins 6/14). FORScan confirmed the value matches the cluster. Briefly enables diagnostic transmission on HS-CAN, then restores passive listening. Run stationary with ignition on and stable battery voltage. No writes or programming commands are sent.</p>
-        <strong class="metric-note">HS-CAN · can0 · 125 kbit/s</strong>
+        <strong class="metric-note">HS-CAN · can0 · 500 kbit/s</strong>
         <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-hs-pcm-result">Not tested</span></div>
-        <strong class="metric-note" style="display:block;margin-top:12px">MS-CAN · can1 · 500 kbit/s</strong>
         <div style="display:flex;align-items:center;gap:10px;margin-top:14px">
           <button id="odometer-test-button" class="activity-mode-button session-action session-start" type="button" aria-label="Test odometer" title="Run odometer discovery test"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button>
-          <span class="metric-note">Test both networks</span>
+          <span class="metric-note">Read PCM odometer</span>
           <a href="/api/odometer/report" id="odometer-report-link" target="_blank" rel="noopener">Download test report ↗</a>
         </div>
       </div>
     </div>
     <div class="notice">Continuous CAN monitoring remains passive. Diagnostic requests are sent only when you explicitly start the odometer test.</div>
-    <div class="panel" style="margin-top:14px">
-      <div class="panel-head"><strong>MS-CAN bitrate discovery</strong><span class="metric-note" id="ms-bitrate-state">Not yet confirmed</span></div>
-      <div class="panel-body">
-        <p class="metric-note">Use only when the second verified CANable is physically connected to the vehicle's MS-CAN bus, the vehicle is stationary and the ignition is on. The test listens at 125,000 and 500,000 bit/s; it does not transmit.</p>
-        <button class="action-button primary" id="ms-bitrate-discover" type="button">Test MS-CAN bitrate</button>
-        <button class="action-button primary" id="ms-bitrate-confirm" type="button" hidden style="margin-top:10px">Confirm detected bitrate</button>
-        <div class="control-message" id="ms-bitrate-result" role="status" aria-live="polite">MS-CAN remains disabled until its bitrate is established and reviewed.</div>
-      </div>
-    </div>
   </section>
 
   <section id="discoveries" hidden>
@@ -2121,61 +2111,7 @@ $('manual-noise-reset').addEventListener('click',async()=>{
   }catch(error){setText('manual-session-status','Could not reset exclusions: '+error.message);}
   finally{button.disabled=false;}
 });
-async function refreshMSCANConfiguration(){
-  try{
-    const config=await manualJSON('/api/can/ms-bitrate');
-    $('ms-bitrate-state').textContent=config.confirmed_bitrate
-      ? 'Confirmed · '+(config.confirmed_bitrate/1000)+' kbit/s'
-      : config.candidate_bitrate?'Candidate awaiting confirmation':'Not yet confirmed';
-    if(config.confirmed_bitrate){
-      $('ms-bitrate-result').textContent='MS-CAN is configured for '+(config.confirmed_bitrate/1000)+' kbit/s. The automatic receiver will run it in listen-only mode when both adapters are verified.';
-    }
-  }catch(error){$('ms-bitrate-state').textContent='Configuration unavailable';}
-}
-$('ms-bitrate-discover').addEventListener('click',async()=>{
-  const button=$('ms-bitrate-discover');
-  if(button.disabled)return;
-  if(!window.confirm('Confirm the vehicle is stationary, the ignition is on, and the second verified CANable is connected to MS-CAN. The test is listen-only and will leave can1 DOWN. Continue?'))return;
-  button.disabled=true;$('ms-bitrate-confirm').hidden=true;
-  $('ms-bitrate-result').textContent='Testing 125,000 and 500,000 bit/s in listen-only mode…';
-  try{
-    const response=await fetch('/api/can/ms-bitrate-discovery',{method:'POST',headers:{'Accept':'application/json'}});
-    const data=await response.json();
-    if(!response.ok)throw new Error(data.error||('HTTP '+response.status));
-    const lines=[];
-    for(const probe of (data.probes||[])){
-      lines.push((probe.bitrate/1000)+' kbit/s · '+probe.valid_frames+' valid frames · '+probe.status);
-      if(probe.error)lines.push('  '+probe.error);
-    }
-    lines.push(data.recommendation||'No recommendation returned.');
-    lines.push('Interface left DOWN: '+(data.interface_left_down?'verified':'NOT verified'));
-    lines.push(data.transmission||'');
-    $('ms-bitrate-result').textContent=lines.filter(Boolean).join('\n');
-    if(data.candidate_saved&&data.detected_bitrate){
-      $('ms-bitrate-confirm').textContent='Confirm '+(data.detected_bitrate/1000)+' kbit/s and enable MS-CAN';
-      $('ms-bitrate-confirm').dataset.bitrate=String(data.detected_bitrate);
-      $('ms-bitrate-confirm').hidden=false;
-      $('ms-bitrate-state').textContent='Candidate · awaiting confirmation';
-    }
-  }catch(error){
-    $('ms-bitrate-result').textContent='Bitrate discovery did not complete: '+error.message+'. Keep MS-CAN disabled.';
-  }finally{button.disabled=false;}
-});
-$('ms-bitrate-confirm').addEventListener('click',async()=>{
-  const button=$('ms-bitrate-confirm'),bitrate=Number(button.dataset.bitrate);
-  if(button.disabled||![125000,500000].includes(bitrate))return;
-  if(!window.confirm('Confirm that passive MS-CAN discovery identified '+(bitrate/1000)+' kbit/s on this vehicle? This saves the setting and allows the automatic listen-only receiver to start.'))return;
-  button.disabled=true;
-  try{
-    const config=await manualJSON('/api/can/ms-bitrate',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({bitrate})});
-    $('ms-bitrate-result').textContent=config.message||'MS-CAN bitrate confirmed.';
-    $('ms-bitrate-state').textContent='Confirmed · '+(bitrate/1000)+' kbit/s';
-    button.hidden=true;
-  }catch(error){
-    $('ms-bitrate-result').textContent='Could not confirm MS-CAN bitrate: '+error.message+'. MS-CAN remains disabled.';
-  }finally{button.disabled=false;}
-});
-refreshMSCANConfiguration();
+
 refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions()).catch(error=>setText('manual-session-status','Could not load sessions: '+error.message));
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
