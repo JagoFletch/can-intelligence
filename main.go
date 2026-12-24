@@ -1124,6 +1124,8 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 .diagnostic-lab>p{max-width:680px;margin:14px 0 22px}
 .diagnostic-group{margin:18px 0}
 .diagnostic-group h3{font-weight:500;font-size:13px;color:var(--muted);margin:18px 0 8px}
+.diagnostic-group .diagnostic-group-heading{display:flex;align-items:center;gap:10px;font-size:14px;margin:26px 0 12px;color:var(--text)}
+.diagnostic-group-heading svg{width:23px;height:23px;flex:0 0 23px;color:var(--accent)}
 .diagnostic-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:13px 0;border-top:1px solid var(--line-soft)}
 .diagnostic-row strong{font-size:14px;font-weight:500;display:block}
 .diagnostic-row .metric-note{overflow-wrap:anywhere}
@@ -1653,7 +1655,30 @@ function renderDiagnosticEntries(){
   root.replaceChildren();overview.replaceChildren();
   const groups=new Map();
   for(const e of diagnosticEntries){
-    if(!groups.has(e.group)){const group=diagnosticNode('div','diagnostic-group');group.append(diagnosticNode('h3','',e.group));root.append(group);groups.set(e.group,group);}
+    if(!groups.has(e.group)){
+      const group=diagnosticNode('div','diagnostic-group');
+      const heading=diagnosticNode('h3','diagnostic-group-heading');
+      const ns='http://www.w3.org/2000/svg';
+      const svg=document.createElementNS(ns,'svg');
+      svg.setAttribute('viewBox','0 0 24 24');
+      svg.setAttribute('fill','none');
+      svg.setAttribute('stroke','currentColor');
+      svg.setAttribute('stroke-width','1.6');
+      svg.setAttribute('stroke-linecap','round');
+      svg.setAttribute('stroke-linejoin','round');
+      svg.setAttribute('aria-hidden','true');
+      const paths={
+        'Engine':['M3 9h3l3-3h7l3 3h2v9h-4l-2-2H9l-3-3H3z','M1 10v5M11 3h5M13.5 3v3','M9 10h6M12 8v4'],
+        'Fuel and air':['M3 21V5a2 2 0 0 1 2-2h7a2 2 0 0 1 2 2v16M1 21h15M6 6h5v5H6z','M14 12h2a2 2 0 0 1 2 2v3a2 2 0 0 0 4 0v-6l-4-4'],
+        'Exhaust':['M3 15h6l3-3h7a2 2 0 0 1 2 2v3a2 2 0 0 1-2 2h-7l-3-2H3','M10 8c-2-2 2-3 0-5M15 8c-2-2 2-3 0-5M20 8c-2-2 2-3 0-5'],
+        'Vehicle and diagnostics':['M4 12l2-6h12l2 6M3 12h18v6H3zM5 18v2M19 18v2','M6 15h2M16 15h2M11 14v2M11 17h.01']
+      };
+      for(const d of (paths[e.group]||['M4 12h4l3-7 4 14 3-7h2'])){
+        const path=document.createElementNS(ns,'path');path.setAttribute('d',d);svg.append(path);
+      }
+      heading.append(svg,document.createTextNode(e.group));
+      group.append(heading);root.append(group);groups.set(e.group,group);
+    }
     const row=diagnosticNode('div','diagnostic-row'),info=diagnosticNode('div'),actions=diagnosticNode('div','diagnostic-actions');
     info.append(diagnosticNode('strong','',e.name),diagnosticNode('div','metric-note','PCM · '+e.did.toString(16).toUpperCase()+' · '+(e.saved?'Confirmed':'Candidate')));
     if(e.reading){info.append(diagnosticNode('div','',diagnosticValue(e)),diagnosticNode('div','metric-note',diagnosticWhen(e)+' · '+e.reading.raw));}
