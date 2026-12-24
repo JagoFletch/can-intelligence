@@ -1025,22 +1025,110 @@ footer{font-size:11px;color:var(--muted);margin-top:48px}
 @media(max-width:680px){header{padding:14px 20px;min-height:58px}.header-status{font-size:11px}.header-status #clock{display:none}.logo{width:26px;flex-basis:26px;font-size:26px}h1{font-size:15px}nav{padding:7px 12px calc(7px + env(safe-area-inset-bottom));background:rgba(20,21,23,.91);border-top:1px solid var(--line-soft);gap:4px;justify-content:stretch}nav button{padding:8px 5px;font-size:12px;border-radius:15px;min-height:48px}nav button.active{background:rgba(255,255,255,.095);color:var(--text);border:0}main{width:calc(100% - 40px);padding:30px 0 calc(100px + env(safe-area-inset-bottom))}h2{font-size:31px}.overview-hero{grid-template-columns:1fr;gap:30px;padding:40px 0 28px}.odo-number{font-size:clamp(42px,11.5vw,72px)}.traffic-card{padding:20px;border-radius:22px}.traffic-plot{height:112px}.overview-status{grid-template-columns:1fr;padding:6px 20px;margin-bottom:32px;border-radius:22px}.overview-status>div{padding:16px 0}.overview-status>div+div{border-left:0;border-top:1px solid var(--line-soft)}.overview-status .metric-value{font-size:21px}.overview-totals{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:24px}.overview-totals>div{padding-bottom:14px}.overview-totals .metric-value{font-size:25px}.panel-body{padding:16px}.panel-head{padding:15px 16px}input,select,textarea{font-size:16px}#signal-activity .dual-can-grid-panel{padding:12px}#signal-activity .activity-grid{gap:6px}.overview-mode{font-size:11px}}
 @media(max-width:360px){main{width:calc(100% - 32px)}header{padding-inline:16px}.odo-number{font-size:41px}.overview-top{flex-wrap:wrap}}
 @media(orientation:landscape) and (max-height:520px) and (max-width:1000px){main{padding-top:24px}.overview-hero{padding:24px 0;gap:24px}.traffic-plot{height:85px}}
+
+/* Studio layout: one atmospheric canvas, floating glass, three responsive compositions. */
+:root{--bg:#111215;--text:#f6f3ef;--muted:#b4b0ac;--line:rgba(255,255,255,.14);--line-soft:rgba(255,255,255,.08);--surface:rgba(255,255,255,.045);--surface-raised:rgba(255,255,255,.085);--surface-inset:rgba(10,11,13,.72);--accent:#ff8b48;--radius:24px}
+html{background:#111215;-webkit-text-size-adjust:100%}
+body{isolation:isolate;background:#111215;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;line-height:1.45}
+body::before{content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 82% 7%,rgba(160,116,96,.27),transparent 45%),radial-gradient(ellipse at 15% 66%,rgba(100,111,127,.21),transparent 48%),radial-gradient(ellipse at 86% 90%,rgba(185,87,37,.13),transparent 42%),linear-gradient(148deg,#24262c 0%,#15161a 34%,#111215 66%,#25221f 100%)}
+body::after{content:"";position:fixed;z-index:-1;pointer-events:none;width:140vw;height:95vh;right:-55vw;top:12vh;transform:rotate(-28deg);border-radius:48%;background:linear-gradient(160deg,rgba(11,12,14,.83),rgba(16,16,18,.22));box-shadow:-12px -3px 40px rgba(242,151,100,.12),inset 1px 2px 2px rgba(255,225,208,.075)}
+.site-top{background:rgba(17,18,21,.52);border:0;backdrop-filter:blur(22px);-webkit-backdrop-filter:blur(22px)}
+header{min-height:62px;padding:12px 32px}.brand{gap:10px}.logo svg{width:30px;height:30px}.header-status{gap:8px;font-size:11px}
+nav{position:sticky;top:62px;z-index:21;width:max-content;max-width:calc(100% - 36px);margin:10px auto 0;padding:5px;gap:3px;border:1px solid rgba(255,255,255,.12);border-radius:999px;background:rgba(32,32,36,.64);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px);box-shadow:0 8px 30px rgba(0,0,0,.17)}
+nav button{display:flex;align-items:center;justify-content:center;gap:8px;min-height:40px;padding:8px 18px;border-radius:999px;font-weight:500}
+nav button svg{width:17px;height:17px;flex:none}
+nav button.active{color:var(--text);background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(255,255,255,.065));box-shadow:inset 0 1px 0 rgba(255,255,255,.12)}
+main{width:min(100% - 80px,1100px);padding:42px 0 40px}
+h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
+#dashboard .overview-top{margin:0 0 24px}
+.overview-hero{grid-template-columns:minmax(0,1.22fr) minmax(0,1fr);padding:0;gap:18px;align-items:stretch;margin-bottom:18px}
+.glass{position:relative;border:1px solid rgba(255,255,255,.15);border-top-color:rgba(255,255,255,.23);background:linear-gradient(145deg,rgba(255,255,255,.105),rgba(255,255,255,.025) 65%);box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 12px 32px rgba(0,0,0,.13);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.odo-block{border-radius:28px;padding:34px 30px;display:flex;flex-direction:column;justify-content:center;min-height:220px;background:radial-gradient(ellipse at 100% 100%,rgba(255,139,72,.11),transparent 65%),linear-gradient(145deg,rgba(255,255,255,.105),rgba(255,255,255,.025))}
+.odo-block .metric-label{font-size:13px;color:#d3ceca}.odo-number{font-size:clamp(39px,5.35vw,75px);font-weight:300;letter-spacing:-.055em;margin:14px 0 8px;line-height:1.1}.odo-block .metric-note{font-size:12px}
+.traffic-card{padding:22px;border-radius:28px;min-height:220px}
+.traffic-head h3{font-weight:500;font-size:14px}.traffic-rate{font-size:24px;font-weight:350}
+.traffic-plot{height:112px;margin:13px 0 6px}
+.overview-status{grid-template-columns:repeat(3,minmax(0,1fr));padding:17px 0;margin:0 0 28px;border-radius:24px}
+.overview-status>div{padding:0 22px}.overview-status .metric-value{font-size:19px;font-weight:450;margin:5px 0 2px}
+.overview-status .metric-note{font-size:11px}.overview-totals{gap:12px;margin:0 0 20px}
+.overview-totals>div{border:0;padding:15px 0}.overview-totals .metric-value{font-size:clamp(21px,3vw,32px);font-weight:350;letter-spacing:-.045em}
+.overview-detail{padding-top:4px}footer{margin-top:24px;font-size:10px;opacity:.8}
+#signal-activity .activity-title{margin:0 0 20px}
+#signal-activity .session-panel>.panel-body>.signal-activity-toolbar{display:flex;gap:9px;align-items:center;flex-wrap:wrap;margin:0 0 8px}
+#signal-activity .activity-mode-switch{padding:4px;background:rgba(0,0,0,.18);border:1px solid var(--line-soft);border-radius:17px;gap:3px}
+#signal-activity .activity-mode-switch .activity-mode-button{border:0;background:transparent;border-radius:12px}
+#signal-activity .activity-mode-switch .activity-mode-button.active{background:var(--accent-soft);color:var(--accent)}
+#signal-activity .activity-mode-button.session-action{border-radius:50%;height:44px;width:44px;min-width:44px;flex:0 0 44px;overflow:hidden;font-size:0}
+#signal-activity .activity-mode-button.session-start{background:rgba(99,207,152,.12);color:#8bdfa9;border:1px solid rgba(99,207,152,.3)}
+#signal-activity .activity-mode-button.session-end{background:rgba(239,111,111,.10);color:#ed9494;border:1px solid rgba(239,111,111,.3)}
+#signal-activity #manual-session-status{flex:1 0 100%;font-size:12px}
+#signal-activity #manual-network-status{flex:1 0 100%;font-size:11px}
+#signal-activity #manual-session-summary{font-size:12px;margin:6px 0!important}
+#signal-activity .dual-can-grid-panel{background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.025));border:1px solid var(--line-soft);padding:16px;border-radius:22px}
+#signal-activity .dual-can-grid-panel .panel-head{align-items:flex-start;flex-wrap:wrap;gap:5px}
+#signal-activity .dual-can-grid-panel .panel-head .metric-note{font-size:11px;overflow-wrap:anywhere}
+#signal-activity #manual-grid-workspace>.signal-activity-toolbar{display:flex;flex-wrap:wrap;gap:7px;margin:16px 0}
+#signal-activity #manual-grid-workspace>.signal-activity-toolbar>button{width:auto;flex:0 1 auto;min-height:40px;padding:8px 12px;font-size:12px;border-radius:999px;background:rgba(255,255,255,.065)}
+#discoveries .discoveries-panel>.panel-head{border:0;padding:6px 0 14px}
+#discoveries .discoveries-panel>.panel-body{padding:0}
+#discoveries .placeholder{background:transparent;border:0;text-align:center;padding:44px 16px;color:var(--muted);font-size:13px}
+#discoveries .placeholder strong{font-size:20px;font-weight:450;margin-bottom:10px}
+#discoveries input{background:rgba(255,255,255,.045);border:1px solid var(--line);border-radius:16px}
+@media(max-width:900px){main{width:calc(100% - 48px);padding-top:28px}.overview-hero{gap:12px}.odo-block{padding:24px}.traffic-card{padding:18px}.odo-number{font-size:clamp(35px,5.8vw,64px)}}
+@media(max-width:680px){
+ header{min-height:54px;padding:10px 20px}.logo svg{width:25px;height:25px}
+ nav{position:fixed;top:auto;bottom:max(10px,env(safe-area-inset-bottom));left:12px;right:12px;width:auto;max-width:none;margin:0;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));padding:5px;background:rgba(30,30,34,.74);border:1px solid var(--line);border-radius:24px}
+ nav button{flex-direction:column;gap:3px;padding:7px 2px;min-height:49px;font-size:10px;border-radius:19px}nav button svg{width:18px;height:18px}
+ main{width:calc(100% - 36px);padding:20px 0 calc(88px + env(safe-area-inset-bottom))}
+ h2{font-size:29px}#dashboard .overview-top{margin-bottom:16px}.eyebrow{font-size:10px}
+ .overview-hero{grid-template-columns:1fr;gap:12px;margin-bottom:12px}
+ .odo-block{padding:23px 22px;min-height:154px;border-radius:25px}
+ .odo-number{font-size:clamp(41px,11vw,58px);margin:9px 0 6px}
+ .traffic-card{padding:16px 20px;min-height:0;border-radius:25px}
+ .traffic-plot{height:75px;margin:8px 0 4px}
+ .overview-status{grid-template-columns:repeat(3,minmax(0,1fr));padding:13px 0;margin:0 0 16px;border-radius:22px}
+ .overview-status>div{padding:0 10px}.overview-status>div+div{border-top:0;border-left:1px solid var(--line-soft)}
+ .overview-status .metric-label{font-size:10px}.overview-status .metric-value{font-size:15px;letter-spacing:-.025em;overflow-wrap:anywhere}.overview-status .metric-note{display:none}
+ .overview-totals{grid-template-columns:minmax(0,1.45fr) minmax(0,.8fr) minmax(0,.75fr);gap:8px;margin:0 0 8px}
+ .overview-totals>div{padding:8px 0}.overview-totals .metric-label{font-size:10px}.overview-totals .metric-value{font-size:clamp(16px,4.6vw,22px);letter-spacing:-.035em;overflow-wrap:anywhere}
+ .overview-detail summary{font-size:12px}footer{margin-top:20px}
+ #signal-activity .activity-title{margin-bottom:16px}
+ #signal-activity #manual-grid-workspace>.signal-activity-toolbar>button{font-size:11px;padding:7px 9px}
+ #discoveries .placeholder{padding:32px 14px}
+}
+@media(orientation:landscape) and (max-height:550px) and (max-width:1100px){
+ .site-top{position:relative}header{min-height:45px;padding:7px 24px}
+ nav{position:sticky;top:0;bottom:auto;left:auto;right:auto;display:flex;width:max-content;margin:0 auto;padding:3px;gap:2px;max-width:calc(100% - 28px);border-radius:999px}
+ nav button{min-height:32px;flex-direction:row;font-size:11px;padding:5px 13px;gap:6px}nav button svg{width:15px;height:15px}
+ main{width:calc(100% - 48px);padding:14px 0 24px}
+ #dashboard .overview-top{margin-bottom:12px}h2{font-size:26px}
+ .overview-hero{grid-template-columns:minmax(0,1.2fr) minmax(0,1fr);gap:12px;margin-bottom:12px}
+ .odo-block,.traffic-card{min-height:132px;padding:15px 20px;border-radius:22px}
+ .odo-number{font-size:clamp(34px,5.7vw,52px);margin:6px 0}
+ .traffic-plot{height:61px;margin:5px 0}
+ .overview-status{grid-template-columns:repeat(3,minmax(0,1fr));padding:12px 0;margin-bottom:10px}
+ .overview-status>div{padding:0 16px}.overview-status>div+div{border-top:0;border-left:1px solid var(--line-soft)}
+ .overview-status .metric-note{display:none}.overview-status .metric-value{font-size:16px}
+ .overview-totals{grid-template-columns:repeat(3,minmax(0,1fr));margin-bottom:8px}.overview-totals>div{padding:6px 0}
+ .overview-totals .metric-value{font-size:21px}
+}
+@media(prefers-reduced-motion:reduce){body::before,body::after{animation:none}}
 </style>
 </head>
 <body>
 <div class="site-top">
 <header>
   <div class="brand">
-    <div class="logo">⌁</div>
+    <div class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M3 18h7l5-10 5 16 4-8h5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
   <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span><span id="odometer-header">Waiting</span><span id="clock">Connecting…</span></div>
 </header>
 </div>
 <nav aria-label="Primary navigation">
-  <button class="active" data-view="dashboard" aria-current="page">Overview</button>
-  <button data-view="signal-activity" aria-current="false">Signal Activity</button>
-  <button data-view="discoveries" aria-current="false">Discoveries</button>
+  <button class="active" data-view="dashboard" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z"/></svg><span>Overview</span></button>
+  <button data-view="signal-activity" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg><span>Signal Activity</span></button>
+  <button data-view="discoveries" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg><span>Discoveries</span></button>
 </nav>
 <main>
   <section id="dashboard">
@@ -1049,12 +1137,12 @@ footer{font-size:11px;color:var(--muted);margin-top:48px}
       <div class="overview-mode"><span class="dot" id="overview-mode-dot"></span><strong id="selected-mode">Checking</strong><span>·</span><span id="refresh-state">Connecting</span></div>
     </div>
     <div class="overview-hero">
-      <div class="odo-block">
+      <div class="odo-block glass">
         <div class="metric-label">Odometer</div>
         <div class="odo-number" id="live-odometer">—</div>
         <div class="metric-note" id="live-odometer-note">Waiting for live HS-CAN 0x342</div>
       </div>
-      <div class="traffic-card">
+      <div class="traffic-card glass">
         <div class="traffic-head"><h3>Recorded traffic</h3><span class="traffic-rate" id="traffic-rate">—</span></div>
         <svg class="traffic-plot" viewBox="0 0 360 126" preserveAspectRatio="none" role="img" aria-label="Recorded frames per second over recent samples">
           <defs><linearGradient id="traffic-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ff9252" stop-opacity=".25"/><stop offset="100%" stop-color="#ff9252" stop-opacity="0"/></linearGradient></defs>
@@ -1065,8 +1153,8 @@ footer{font-size:11px;color:var(--muted);margin-top:48px}
         <div class="traffic-axis"><span id="traffic-window">Collecting samples</span><span>Now · frames/s</span></div>
       </div>
     </div>
-    <div class="overview-status">
-      <div><div class="metric-label">Receiver</div><div class="metric-value" id="receiver-status">Checking</div><div class="metric-note">Continuous passive capture</div></div>
+    <div class="overview-status glass">
+      <div><div class="metric-label">Receiver</div><div class="metric-value" id="receiver-status">Checking</div><div class="metric-note">Passive capture</div></div>
       <div><div class="metric-label">Capture source</div><div class="metric-value" id="selected-capture-source">—</div><div class="metric-note" id="interface-note">Checking interface</div></div>
       <div><div class="metric-label">USB adapter</div><div class="metric-value" id="adapter">Checking</div><div class="metric-note" id="adapter-note">CANable V2</div></div>
     </div>
@@ -1086,9 +1174,9 @@ footer{font-size:11px;color:var(--muted);margin-top:48px}
   </section>
 
   <section id="discoveries" hidden>
-    <div class="eyebrow">USER-REGISTERED FINDINGS</div>
+    
     <h2>Discoveries</h2>
-    <p class="intro">Messages and fields you have personally identified and named from Signal Activity. Nothing is automatically interpreted or categorised.</p>
+    
     <div class="panel discoveries-panel" style="margin:14px 0">
       <div class="panel-head"><strong>Registered findings</strong><span class="metric-note" id="manual-discovery-count">Loading…</span></div>
       <div class="panel-body">
@@ -1101,9 +1189,9 @@ footer{font-size:11px;color:var(--muted);margin-top:48px}
   <section id="signal-activity" hidden>
     <div class="panel session-panel" style="margin-bottom:14px">
       <div class="panel-body">
-        <div class="eyebrow">MANUAL INVESTIGATION</div>
-        <h2 style="margin:4px 0 10px">Raw CAN activity</h2>
-        <p class="metric-note">Sessions mark a section of the continuous capture. They do not start or stop the receiver. Choose one analysis mode before starting; each session uses only that workflow.</p>
+        
+        <h2 class="activity-title">Signal activity</h2>
+        
         <div class="signal-activity-toolbar" aria-label="Activity session controls">
           <div class="activity-mode-switch" role="group" aria-label="Activity view">
             <button id="manual-analysis-mode-control" class="activity-mode-button" type="button" aria-label="List view" title="List view" aria-pressed="true">
@@ -1116,18 +1204,18 @@ footer{font-size:11px;color:var(--muted);margin-top:48px}
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="5" height="5" rx="1"/><rect x="10" y="3" width="5" height="5" rx="1"/><rect x="17" y="3" width="4" height="5" rx="1"/><rect x="3" y="10" width="5" height="5" rx="1"/><rect x="10" y="10" width="5" height="5" rx="1"/><rect x="17" y="10" width="4" height="5" rx="1"/><rect x="3" y="17" width="5" height="4" rx="1"/><rect x="10" y="17" width="5" height="4" rx="1"/><rect x="17" y="17" width="4" height="4" rx="1"/></svg>
             </button>
           </div>
-          <span class="metric-note" style="align-self:center">Live networks</span>
-          <span id="manual-network-status" class="metric-note">Waiting for automatic receivers…</span>
-          <button id="manual-session-start" class="activity-mode-button session-action session-start" type="button" aria-label="Start session" title="Start session">
+          
+          
+          <button id="manual-session-start" class="activity-mode-button session-action session-start" type="button" aria-label="Start monitoring" title="Start monitoring">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z" fill="none"/></svg>
           </button>
-          <button id="manual-session-end" class="activity-mode-button session-action session-end" type="button" aria-label="End session" title="End session" disabled>
+          <button id="manual-session-end" class="activity-mode-button session-action session-end" type="button" aria-label="End monitoring" title="End monitoring" disabled>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
           </button>
           <button id="manual-session-refresh" class="activity-mode-button session-action session-refresh" type="button" aria-label="Refresh activity" title="Refresh activity">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"/><path d="M4.9 9a8 8 0 0 1 13.3-3L20 12M4 17v-5h5"/><path d="M19.1 15a8 8 0 0 1-13.3 3L4 12"/></svg>
           </button>
-          <span id="manual-session-status" class="metric-note">Loading sessions…</span>
+          <span id="manual-session-status" class="metric-note">Loading sessions…</span><span id="manual-network-status" class="metric-note">Checking networks…</span>
         </div>
         <div id="manual-session-summary" class="metric-note" style="margin:10px 0" aria-live="polite">Choose or start a session to inspect raw CAN activity.</div>
         <div id="manual-activity-tools" class="activity-tools"><label>Find a CAN message<input id="manual-message-search" type="search" placeholder="Search CAN ID" autocomplete="off"></label><span class="metric-note">Select a message to inspect its bytes and bits.</span></div>
@@ -1164,7 +1252,7 @@ footer{font-size:11px;color:var(--muted);margin-top:48px}
   </section>
 
   
-  <footer>CAN Intelligence · Local vehicle research system · <span id="updated">Waiting for first update</span></footer>
+  <footer><span id="updated">Waiting for first update</span></footer>
 </main>
 
 <script>
@@ -1224,6 +1312,7 @@ document.querySelectorAll('nav [data-view]').forEach(button => {
       item.classList.toggle('active', item === button);
       item.setAttribute('aria-current', item === button ? 'page' : 'false');
     });
+    window.scrollTo({top:0,behavior:'instant'});
   });
 });
 $('manual-message-search').addEventListener('input',event=>{manualMessageFilter=event.target.value.trim().toLowerCase();renderManualActivity();});
@@ -1534,7 +1623,7 @@ async function refresh() {
     const odoMiles = s.odometer_ready ? Math.floor(s.odometer_miles).toLocaleString('en-GB') + ' mi' : '—';
     setText('live-odometer', odoMiles);
     setText('live-odometer-note', s.odometer_ready ? s.odometer_km.toLocaleString('en-GB') + ' km · HS-CAN 0x342 · provisional' : s.odometer_status);
-    setText('odometer-header', s.odometer_ready ? odoMiles : 'Waiting');
+    setText('odometer-header', s.network_type==='virtual'?'HOME':s.receiver_running?'VAN · receiver on':'Receiver waiting');
     updateTraffic(s);
 
     if($('manual-vcan-panel'))$('manual-vcan-panel').hidden=s.network_type!=='virtual';
@@ -1542,10 +1631,10 @@ async function refresh() {
     if($('manual-mscan-panel'))$('manual-mscan-panel').hidden=s.network_type==='virtual';
     setText('selected-mode',s.network_type==='virtual'?'HOME':s.network_type==='physical'?'VAN':'Unavailable');
     setText('selected-capture-source',s.capture_interface||'Unavailable');
-    setText('adapter', s.adapter_connected ? 'Detected' : 'Missing');
-    setText('adapter-note', s.adapter_connected ? 'CANable V2 · gs_usb' : 'USB adapter not detected');
+    setText('adapter', s.network_type==='virtual'?'Not needed':s.adapter_connected ? 'Detected' : 'Missing');
+    setText('adapter-note', s.network_type==='virtual'?'Home mode':s.adapter_connected ? 'CANable V2' : 'USB adapter not detected');
     setText('interface', s.capture_interface_exists ? (s.capture_interface_up ? 'UP' : (s.capture_interface_state || 'Unknown').toUpperCase()) : 'Missing');
-    setText('interface-note', s.capture_interface ? 'Selected capture interface ' + s.capture_interface : 'Selected capture interface unavailable');
+    setText('interface-note', s.network_type==='virtual'?'Virtual network':s.capture_interface_up?'Interface up':'Interface unavailable');
     setText('frames', s.database_frames.toLocaleString());
     setText('captures', s.database_captures.toLocaleString());
     setText('messages', s.database_messages.toLocaleString());
@@ -1556,7 +1645,7 @@ async function refresh() {
     setText('can-detail', s.capture_interface_exists ? s.capture_interface_state : 'Not present');
     setText('clock',new Date(s.server_time).toLocaleTimeString());
     setText('updated', 'Updated ' + new Date(s.server_time).toLocaleTimeString());
-    setText('refresh-state', s.receiver_running?'Receiving':'Waiting');
+    setText('refresh-state', s.network_type==='virtual'?'Virtual CAN':s.receiver_running?'Receiver on':'Waiting');
     $('overview-mode-dot').className='dot '+(s.receiver_running?'good':'warn');
   } catch (error) {
     setText('refresh-state', 'Connection lost');
@@ -1629,12 +1718,13 @@ function renderManualDiscoveries() {
     }
     list.appendChild(section);
   };
-  makeSection('Message discoveries',manualDiscoveries,false);
-  makeSection('Field discoveries',manualFieldDiscoveries,true);
-  if(!totalManualDiscoveries){
+  if(totalManualDiscoveries){
+    if(manualDiscoveries.length)makeSection('Messages',manualDiscoveries,false);
+    if(manualFieldDiscoveries.length)makeSection('Fields',manualFieldDiscoveries,true);
+  } else {
     const empty=document.createElement('div');empty.className='placeholder';
-    const strong=document.createElement('strong');strong.textContent='No discoveries registered yet';
-    const note=document.createElement('span');note.textContent='Open a message in Signal Activity and name the message or individual fields you have identified.';
+    const strong=document.createElement('strong');strong.textContent='No discoveries yet';
+    const note=document.createElement('span');note.textContent='Identify and name a signal to see it here.';
     empty.append(strong,note);list.appendChild(empty);
   }
 }
@@ -2123,8 +2213,7 @@ async function markManualNoise(message,startBit,bitLength,button) {
     setText('manual-session-status','Selection not registered: '+error.message);
   }
 }
-$('manual-session-start').textContent='Start monitoring';
-$('manual-session-end').textContent='End monitoring';
+// Preserve the accessible SVG play and stop controls.
 $('manual-session-start').addEventListener('click',async()=>{
   const button=$('manual-session-start');if(button.disabled)return;
   button.disabled=true;
