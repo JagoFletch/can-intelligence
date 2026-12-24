@@ -28,6 +28,7 @@ type App struct {
 	capture  *CaptureManager
 	odometer *OdometerState
 	odometerTest *OdometerDiscoveryState
+	diagnostics diagnosticState
 }
 
 type Status struct {
@@ -100,6 +101,7 @@ func main() {
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/odometer", app.handleOdometerDiscovery)
 	mux.HandleFunc("/api/odometer/report", app.handleOdometerReport)
+	mux.HandleFunc("/api/discoveries/diagnostic", app.handleDiagnosticDiscoveries)
 	mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)
 	mux.HandleFunc("/api/can/ms-bitrate", app.handleMSCANConfiguration)
 	mux.HandleFunc("/api/diagnostics/receivers", app.handleReceiverDiagnostics)
@@ -308,6 +310,7 @@ func initialiseDatabase(db *sql.DB) error {
 	if err := applyMigrations(db); err != nil {
 		return err
 	}
+	if err := initDiagnosticDiscoveries(db); err != nil { return err }
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS vehicle_baselines (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1113,6 +1116,26 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
  .overview-totals .metric-value{font-size:21px}
 }
 @media(prefers-reduced-motion:reduce){body::before,body::after{animation:none}}
+
+.diagnostic-lab{margin:24px 0;padding:18px 22px;border-radius:24px}
+.diagnostic-lab>summary{cursor:pointer;font-size:16px;font-weight:500;list-style:none;display:flex;justify-content:space-between;gap:12px;align-items:center}
+.diagnostic-lab>summary::after{content:"+";font-size:22px;color:var(--accent)}
+.diagnostic-lab[open]>summary::after{content:"−"}
+.diagnostic-lab>p{max-width:680px;margin:14px 0 22px}
+.diagnostic-group{margin:18px 0}
+.diagnostic-group h3{font-weight:500;font-size:13px;color:var(--muted);margin:18px 0 8px}
+.diagnostic-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:13px 0;border-top:1px solid var(--line-soft)}
+.diagnostic-row strong{font-size:14px;font-weight:500;display:block}
+.diagnostic-row .metric-note{overflow-wrap:anywhere}
+.diagnostic-actions{display:flex;gap:6px;align-items:center;flex-wrap:wrap;justify-content:flex-end}
+.diagnostic-actions button{min-height:42px;padding:8px 12px;border:1px solid var(--line);border-radius:13px;background:var(--surface-raised);color:var(--text);font-size:12px}
+.diagnostic-actions button:disabled{opacity:.4}
+.diagnostic-visibility{display:flex;align-items:center;gap:5px;font-size:12px;color:var(--muted)}
+.diagnostic-visibility input{width:18px;height:18px;min-height:0;margin:0;accent-color:var(--accent)}
+#diagnostic-overview{margin:8px 0 26px}#diagnostic-overview h3{font-size:15px;font-weight:500}
+.diagnostic-overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:16px 22px;margin:16px 0}
+.diagnostic-overview-value{font-size:26px;letter-spacing:-.045em;font-variant-numeric:tabular-nums;font-weight:350}
+@media(max-width:680px){.diagnostic-lab{padding:16px}.diagnostic-row{grid-template-columns:1fr}.diagnostic-actions{justify-content:flex-start}.diagnostic-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -1163,6 +1186,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
       <div><div class="metric-label">Known CAN IDs</div><div class="metric-value" id="messages">—</div></div>
       <div><div class="metric-label">Discoveries</div><div class="metric-value" id="manual-overview-discoveries">—</div></div>
     </div>
+    <section id="diagnostic-overview" hidden><h3>Confirmed signals</h3><div id="diagnostic-overview-list" class="diagnostic-overview-grid"></div><p class="metric-note">Last confirmed or manually tested readings · not live</p></section>
     <details class="overview-detail">
       <summary>Technical details</summary>
       <div class="status-row"><span>USB adapter</span><span id="usb-detail">—</span></div>
@@ -1176,6 +1200,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   <section id="discoveries" hidden>
     
     <h2>Discoveries</h2>
+    <details class="diagnostic-lab glass" id="diagnostic-lab"><summary>Diagnostic testing <span class="metric-note">FORScan candidates</span></summary><p class="metric-note">Park safely, ignition on. Each test sends one read-only PCM request and briefly pauses HS-CAN capture. Nothing is polled automatically. Confirm only if the result matches the vehicle.</p><div id="diagnostic-candidates">Loading…</div></details>
     
     <div class="panel discoveries-panel" style="margin:14px 0">
       <div class="panel-head"><strong>Registered findings</strong><span class="metric-note" id="manual-discovery-count">Loading…</span></div>
@@ -1613,6 +1638,55 @@ function updateTraffic(s) {
   $('traffic-area').setAttribute('d',points.length>1?line+' L360 112 L'+points[0][0]+' 112 Z':'');
   setText('traffic-window',points.length>1?'Last '+Math.round((now-first)/1000)+' s · auto scale':'Collecting samples');
 }
+let diagnosticEntries=[];
+let diagnosticBusy=false;
+let diagnosticErrors=new Map();
+let diagnosticLoaded=false;
+function diagnosticNode(tag,cls,text){
+  const n=document.createElement(tag);if(cls)n.className=cls;if(text!==undefined)n.textContent=text;return n;
+}
+function diagnosticValue(e){return e.reading?Number(e.reading.value).toLocaleString('en-GB',{maximumFractionDigits:2})+' '+e.unit:'—';}
+function diagnosticWhen(e){return e.reading?new Date(e.reading.at).toLocaleString('en-GB'):'Not tested';}
+function renderDiagnosticEntries(){
+  const root=$('diagnostic-candidates'),overview=$('diagnostic-overview-list');
+  if(!root||!overview)return;
+  root.replaceChildren();overview.replaceChildren();
+  const groups=new Map();
+  for(const e of diagnosticEntries){
+    if(!groups.has(e.group)){const group=diagnosticNode('div','diagnostic-group');group.append(diagnosticNode('h3','',e.group));root.append(group);groups.set(e.group,group);}
+    const row=diagnosticNode('div','diagnostic-row'),info=diagnosticNode('div'),actions=diagnosticNode('div','diagnostic-actions');
+    info.append(diagnosticNode('strong','',e.name),diagnosticNode('div','metric-note','PCM · '+e.did.toString(16).toUpperCase()+' · '+(e.saved?'Confirmed':'Candidate')));
+    if(e.reading){info.append(diagnosticNode('div','',diagnosticValue(e)),diagnosticNode('div','metric-note',diagnosticWhen(e)+' · '+e.reading.raw));}
+    if(diagnosticErrors.has(e.id))info.append(diagnosticNode('div','metric-note',diagnosticErrors.get(e.id)));
+    const test=diagnosticNode('button','','Test');test.type='button';test.disabled=diagnosticBusy;test.onclick=()=>diagnosticAction(e,'test',e.overview);actions.append(test);
+    const label=diagnosticNode('label','diagnostic-visibility'),check=document.createElement('input');check.type='checkbox';check.checked=e.overview;check.disabled=diagnosticBusy;label.append(check,document.createTextNode('Overview'));
+    if(e.saved){check.onchange=()=>diagnosticAction(e,'visibility',check.checked);actions.append(label);}
+    else if(e.reading&&!diagnosticErrors.has(e.id)){const save=diagnosticNode('button','','Confirm & save');save.type='button';save.disabled=diagnosticBusy;save.onclick=()=>diagnosticAction(e,'confirm',check.checked);actions.append(label,save);}
+    row.append(info,actions);groups.get(e.group).append(row);
+    if(e.saved&&e.overview&&e.reading){const cell=diagnosticNode('div');cell.append(diagnosticNode('div','metric-label',e.name),diagnosticNode('div','diagnostic-overview-value',diagnosticValue(e)),diagnosticNode('div','metric-note','Sample · '+diagnosticWhen(e)));overview.append(cell);}
+  }
+  $('diagnostic-overview').hidden=!overview.children.length;
+}
+async function loadDiagnosticEntries(){
+  try{const res=await fetch('/api/discoveries/diagnostic',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);diagnosticEntries=await res.json();diagnosticLoaded=true;renderDiagnosticEntries();}
+  catch(e){if(!diagnosticLoaded)setText('diagnostic-candidates','Unavailable · '+e.message);}
+}
+async function diagnosticAction(entry,action,show){
+  if(diagnosticBusy)return;
+  diagnosticBusy=true;
+  diagnosticErrors.delete(entry.id);
+  if(action==='test')diagnosticErrors.set(entry.id,'Testing…');
+  renderDiagnosticEntries();
+  try{
+    const res=await fetch('/api/discoveries/diagnostic',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({id:entry.id,action,overview:show})});
+    const result=await res.json();if(!res.ok)throw Error(result.error||'Request failed');
+    diagnosticErrors.delete(entry.id);
+  }catch(e){diagnosticErrors.set(entry.id,e.message);}
+  finally{diagnosticBusy=false;await loadDiagnosticEntries();renderDiagnosticEntries();}
+}
+$('diagnostic-lab').addEventListener('toggle',()=>{if($('diagnostic-lab').open&&!diagnosticBusy)loadDiagnosticEntries();});
+loadDiagnosticEntries();
+
 async function refresh() {
   if(overviewRefreshBusy)return;
   overviewRefreshBusy=true;
