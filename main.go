@@ -51,6 +51,7 @@ type Status struct {
 	OdometerReady          bool    `json:"odometer_ready"`
 	OdometerRunning        bool    `json:"odometer_running"`
 	OdometerMiles          float64 `json:"odometer_miles"`
+	OdometerKM uint32 `json:"odometer_km"`
 	OdometerStatus         string  `json:"odometer_status"`
 }
 
@@ -447,8 +448,16 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 	if a.capture != nil {
 		status.ReceiverRunning = a.capture.getStatus().Running
 	}
-	if a.odometer != nil {
-		status.OdometerReady, status.OdometerRunning, status.OdometerMiles, status.OdometerStatus = a.odometer.snapshot()
+	status.OdometerStatus = "Waiting for live HS-CAN 0x342"
+	if status.Mode != "VAN" {
+		status.OdometerStatus = "Waiting for VAN"
+	} else if a.capture != nil {
+		if km, ok := a.capture.passiveOdometer(); ok {
+			status.OdometerReady = true
+			status.OdometerKM = km
+			status.OdometerMiles = float64(km) * 0.621371192237334
+			status.OdometerStatus = "Live · provisional"
+		}
 	}
 	writeJSON(w, http.StatusOK, status)
 }
@@ -950,7 +959,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="logo">⌁</div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
-  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><span id="odometer-header" style="display:inline-block;margin-top:3px;color:var(--accent)">ODO · Not tested</span><br><span id="clock">Connecting…</span></div>
+  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><span id="odometer-header" style="display:inline-block;margin-top:3px;color:var(--accent)">ODO · Waiting</span><br><span id="clock">Connecting…</span></div>
 </header>
 </div>
 <nav aria-label="Primary navigation">
@@ -964,6 +973,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <h2>Vehicle data capture</h2>
     <p class="intro">A live view of the passive CAN receiver, stored vehicle data and discoveries you have personally confirmed.</p>
     <div class="grid">
+      <div class="card"><div class="metric-label">Vehicle odometer</div><div class="metric-value" id="live-odometer">—</div><div class="metric-note" id="live-odometer-note">Waiting for live HS-CAN 0x342</div></div>
       <div class="card"><div class="metric-label">USB adapter</div><div class="metric-value" id="adapter">Checking</div><div class="metric-note" id="adapter-note">CANable V2</div></div>
       <div class="card"><div class="metric-label">CAN interface</div><div class="metric-value" id="interface">Checking</div><div class="metric-note" id="interface-note">can0</div></div>
       <div class="card"><div class="metric-label">Recorded frames</div><div class="metric-value" id="frames">—</div><div class="metric-note">Permanent database</div></div>
@@ -1442,8 +1452,7 @@ async function refreshOdometerTest() {
       button.setAttribute('aria-label',odometerTestRunning?'Stop odometer test':'Test odometer');
       button.title=odometerTestRunning?'Stop odometer test':'Run odometer discovery test';
     }
-    const header = $('odometer-header');
-    if (header) header.textContent = result.running ? 'ODO · Testing…' : (result.summary || 'ODO · Not tested');
+
   } catch (error) { setText('odometer-test-state','Unavailable · ' + error.message); }
 }
 
@@ -1461,7 +1470,10 @@ async function refresh() {
     const response = await fetch('/api/status', {cache:'no-store'});
     if (!response.ok) throw new Error('HTTP ' + response.status);
     const s = await response.json();
-
+    const odoMiles = s.odometer_ready ? Math.floor(s.odometer_miles).toLocaleString('en-GB') + ' mi' : '—';
+    setText('live-odometer', odoMiles);
+    setText('live-odometer-note', s.odometer_ready ? s.odometer_km.toLocaleString('en-GB') + ' km · HS-CAN 0x342 · provisional' : s.odometer_status);
+    setText('odometer-header', s.odometer_ready ? 'ODO · ' + odoMiles : 'ODO · Waiting');
 
     if($('manual-vcan-panel'))$('manual-vcan-panel').hidden=s.network_type!=='virtual';
     if($('manual-hscan-panel'))$('manual-hscan-panel').hidden=s.network_type==='virtual';
@@ -1486,6 +1498,9 @@ async function refresh() {
     setText('refresh-state', 'Live · refreshes every 3 seconds');
   } catch (error) {
     setText('refresh-state', 'Connection lost');
+    setText('live-odometer', '—');
+    setText('live-odometer-note', 'Connection lost');
+    setText('odometer-header', 'ODO · Offline');
     setText('clock', 'Offline');
     const statusDot=$('system-status-dot');
     if(statusDot)statusDot.className='dot bad';
