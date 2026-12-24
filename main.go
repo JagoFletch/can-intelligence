@@ -1117,14 +1117,19 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 }
 @media(prefers-reduced-motion:reduce){body::before,body::after{animation:none}}
 
-.diagnostic-lab{margin:24px 0;padding:18px 22px;border-radius:24px}
+.diagnostic-lab{margin:24px 0;padding:0;border:0;background:transparent}
+.diagnostic-lab>summary{padding:8px 0}
+.diagnostic-lab>summary::-webkit-details-marker{display:none}
+#diagnostic-candidates{display:grid;grid-template-columns:minmax(0,1fr);gap:20px;align-items:start}
+@media(min-width:1100px){#diagnostic-candidates{grid-template-columns:repeat(2,minmax(0,1fr));gap:24px}}
 .diagnostic-lab>summary{cursor:pointer;font-size:16px;font-weight:500;list-style:none;display:flex;justify-content:space-between;gap:12px;align-items:center}
 .diagnostic-lab>summary::after{content:"+";font-size:22px;color:var(--accent)}
 .diagnostic-lab[open]>summary::after{content:"−"}
 .diagnostic-lab>p{max-width:680px;margin:14px 0 22px}
-.diagnostic-group{margin:18px 0}
+.diagnostic-group{min-width:0;margin:0;padding:22px 24px 10px;border:1px solid rgba(255,255,255,.14);border-top-color:rgba(255,255,255,.22);border-radius:24px;background:linear-gradient(145deg,rgba(255,255,255,.095),rgba(255,255,255,.025) 75%);box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 10px 28px rgba(0,0,0,.12);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+.diagnostic-group .diagnostic-row:last-child{padding-bottom:12px}
 .diagnostic-group h3{font-weight:500;font-size:13px;color:var(--muted);margin:18px 0 8px}
-.diagnostic-group .diagnostic-group-heading{display:flex;align-items:center;gap:10px;font-size:14px;margin:26px 0 12px;color:var(--text)}
+.diagnostic-group .diagnostic-group-heading{display:flex;align-items:center;gap:10px;font-size:16px;margin:0 0 18px;color:var(--text)}
 .diagnostic-group-heading svg{width:23px;height:23px;flex:0 0 23px;color:var(--accent)}
 .diagnostic-row{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:10px;align-items:center;padding:13px 0;border-top:1px solid var(--line-soft)}
 .diagnostic-row strong{font-size:14px;font-weight:500;display:block}
@@ -1137,7 +1142,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 #diagnostic-overview{margin:8px 0 26px}#diagnostic-overview h3{font-size:15px;font-weight:500}
 .diagnostic-overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:16px 22px;margin:16px 0}
 .diagnostic-overview-value{font-size:26px;letter-spacing:-.045em;font-variant-numeric:tabular-nums;font-weight:350}
-@media(max-width:680px){.diagnostic-lab{padding:16px}.diagnostic-row{grid-template-columns:1fr}.diagnostic-actions{justify-content:flex-start}.diagnostic-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:680px){.diagnostic-lab{padding:0}#diagnostic-candidates{gap:16px}.diagnostic-group{padding:18px 18px 6px;border-radius:22px}.diagnostic-row{grid-template-columns:1fr}.diagnostic-actions{justify-content:flex-start}.diagnostic-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
 </style>
 </head>
 <body>
@@ -1202,7 +1207,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   <section id="discoveries" hidden>
     
     <h2>Discoveries</h2>
-    <details class="diagnostic-lab glass" id="diagnostic-lab"><summary>Diagnostic testing <span class="metric-note">FORScan candidates</span></summary><p class="metric-note">Park safely, ignition on. Each test sends one read-only PCM request and briefly pauses HS-CAN capture. Nothing is polled automatically. Confirm only if the result matches the vehicle.</p><div id="diagnostic-candidates">Loading…</div></details>
+    <details class="diagnostic-lab" id="diagnostic-lab"><summary>Diagnostic testing <span class="metric-note">FORScan candidates</span></summary><p class="metric-note">Park safely, ignition on. Each test sends one read-only PCM request and briefly pauses HS-CAN capture. Nothing is polled automatically. Confirm only if the result matches the vehicle.</p><div id="diagnostic-candidates">Loading…</div></details>
     
     <div class="panel discoveries-panel" style="margin:14px 0">
       <div class="panel-head"><strong>Registered findings</strong><span class="metric-note" id="manual-discovery-count">Loading…</span></div>
