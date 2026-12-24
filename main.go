@@ -1410,7 +1410,6 @@ async function toggleOdometerTest() {
   button.disabled = true;
   try {
     const action = odometerTestRunning ? 'stop' : 'start';
-    if (action === 'start' && !window.confirm('Before starting, make sure the van is stationary, the handbrake is applied, the ignition is on and battery voltage is stable. This test sends read-only diagnostic requests on HS-CAN and MS-CAN. Continue?')) return;
     const response = await fetch('/api/odometer', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action}),cache:'no-store'});
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || 'Odometer test request failed');
