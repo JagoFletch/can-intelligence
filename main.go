@@ -452,7 +452,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		status.ReceiverRunning = a.capture.getStatus().Running
 	}
 	status.OdometerStatus = "Waiting for live HS-CAN 0x342"
-	if status.Mode != "VAN" {
+	if sourceErr != nil || source.networkType != "physical" || source.interfaceName != "can0" {
 		status.OdometerStatus = "Waiting for VAN"
 	} else if a.capture != nil {
 		if km, ok := a.capture.passiveOdometer(); ok {
