@@ -20,6 +20,9 @@ type CaptureManager struct {
 	mu       sync.Mutex
 	sessions map[string]*captureSession
 	statuses map[string]CaptureStatus
+	passiveOdometerKM uint32
+	passiveOdometerAt time.Time
+	passiveOdometerCaptureID int64
 }
 
 type captureSession struct {
@@ -73,6 +76,27 @@ func NewCaptureManager(db *sql.DB) *CaptureManager {
 		sessions: make(map[string]*captureSession),
 		statuses: make(map[string]CaptureStatus),
 	}
+}
+
+// decodePassiveTransitOdometer is the explicitly authorised provisional
+// HS-CAN 0x342 interpretation. Never infer other signals here.
+func decodePassiveTransitOdometer(frame parsedCANFrame) (uint32, bool) {
+	if frame.iface != "can0" || frame.canID != 0x342 || frame.extended || frame.remote || frame.error || frame.dlc != 8 || len(frame.data) != 8 {
+		return 0, false
+	}
+	km := uint32(frame.data[5])<<16 | uint32(frame.data[6])<<8 | uint32(frame.data[7])
+	return km, km != 0 && km != 0xFFFFFF
+}
+
+// Return only fresh observations from the currently running capture.
+func (m *CaptureManager) passiveOdometer() (uint32, bool) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	status := m.statuses["can0"]
+	if !status.Running || status.CaptureID != m.passiveOdometerCaptureID || m.passiveOdometerAt.IsZero() || time.Since(m.passiveOdometerAt) > 5*time.Second {
+		return 0, false
+	}
+	return m.passiveOdometerKM, true
 }
 
 func (m *CaptureManager) getStatusForInterface(name string) CaptureStatus {
@@ -580,6 +604,11 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			status := m.statuses[session.interfaceName]
 			status.FramesReceived++
 			status.LastFrameAt = frame.timestamp
+			if km, ok := decodePassiveTransitOdometer(frame); ok {
+				m.passiveOdometerKM = km
+				m.passiveOdometerAt = time.Now()
+				m.passiveOdometerCaptureID = session.id
+			}
 			m.statuses[session.interfaceName] = status
 			m.mu.Unlock()
 			if len(batch) >= 100 && !flush() {
