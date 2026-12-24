@@ -20,6 +20,7 @@ import (
 const odometerReportPath = "/var/lib/can-intelligence/odometer-tests/latest.json"
 
 type OdometerDiscoveryResult struct {
+	TesterPresent string `json:"tester_present,omitempty"`
 	Display     string   `json:"display"`
 	Status      string   `json:"status"`
 	Raw         string   `json:"raw,omitempty"`
@@ -132,7 +133,7 @@ func (s *OdometerDiscoveryState) begin() (context.Context, bool) {
 		Notes: []string{
 			"Verified OBD wiring and rates: HS-CAN on pins 6/14 at 500 kbit/s; MS-CAN on pins 3/11 at 125 kbit/s.",
 			"Diagnostic requests are active CAN transmissions and occur only after the user presses Test odometer.",
-			"Only UDS ReadDataByIdentifier service 0x22 is used. No writes, security access, session changes, programming or routine-control commands are sent.",
+			"UDS Tester Present (0x3E 00) precedes the PCM ReadDataByIdentifier (0x22) request. No writes, security access, session changes, programming or routine-control commands are sent.",
 			"PCM DD01 is decoded as a 24-bit big-endian value in whole kilometres. Other historical test results are retained but not queried in this run.",
 			"This run targets only PCM DD01 on HS-CAN. FORScan USB capture returned 62 DD 01 03 7F 79 (229241 km), consistent with the cluster displaying 142443 miles. Zero TX padding is a transport hypothesis, not verified by the USB capture.",
 			"Passive frame 0x430 layouts and 0x3A0 are exploratory candidates only, not confirmed Transit odometer signals; treat 0 and 0xFFFFFF as invalid candidate values.",
@@ -566,7 +567,7 @@ func setCANListenOnlyFor(interfaceName string, bitrate int, listenOnly bool) err
 }
 
 func runTransitOdometerQuery(parent context.Context, interfaceName string, query odometerQuery) (OdometerDiscoveryResult, bool) {
-	ctx, cancel := context.WithTimeout(parent, 1200*time.Millisecond)
+	ctx, cancel := context.WithTimeout(parent, 2200*time.Millisecond)
 	defer cancel()
 	result := OdometerDiscoveryResult{Status:"no_response", Display:"No response", RequestedAt:time.Now().UTC().Format(time.RFC3339Nano)}
 	fd, err := openTransitUDSSocket(interfaceName, query.requestID, query.responseID)
@@ -575,6 +576,30 @@ func runTransitOdometerQuery(parent context.Context, interfaceName string, query
 		return result, false
 	}
 	defer syscall.Close(fd)
+	// Reproduce the observed FORScan PCM keepalive before the read.
+	if interfaceName == "can0" && query.requestID == 0x7E0 && query.did == 0xDD01 {
+		result.TesterPresent = "no_response"
+		n, err := syscall.Write(fd, []byte{0x3E, 0x00})
+		if err != nil || n != 2 {
+			result.Status, result.Display = "error", "Tester Present write failed"
+			result.TesterPresent = fmt.Sprintf("write: %d bytes, %v", n, err)
+			return result, false
+		}
+		deadline := time.Now().Add(400*time.Millisecond)
+		buf := make([]byte, 64)
+		for time.Now().Before(deadline) && ctx.Err() == nil {
+			n, err := syscall.Read(fd, buf)
+			if err == nil {
+				result.TesterPresent = strings.ToUpper(hex.EncodeToString(buf[:n]))
+				break
+			}
+			if !errors.Is(err, syscall.EAGAIN) && !errors.Is(err, syscall.EWOULDBLOCK) && !errors.Is(err, syscall.EINTR) {
+				result.TesterPresent = err.Error()
+				break
+			}
+		}
+	}
+	if ctx.Err() != nil { return result, false }
 	request := []byte{0x22, byte(query.did >> 8), byte(query.did)}
 	n, err := syscall.Write(fd, request)
 	if err != nil || n != len(request) {
@@ -588,10 +613,12 @@ func runTransitOdometerQuery(parent context.Context, interfaceName string, query
 		n, readErr := syscall.Read(fd, response)
 		if readErr == nil {
 			payload := response[:n]
+			if len(payload) >= 2 && (payload[0] == 0x7E || (len(payload) >= 3 && payload[0] == 0x7F && payload[1] == 0x3E)) { continue }
 			result.ReceivedAt = time.Now().UTC().Format(time.RFC3339Nano)
 			result.Raw = strings.ToUpper(hex.EncodeToString(payload))
 			decoded, stopECU := decodeTransitOdometerResponse(query, payload)
 			decoded.RequestedAt, decoded.ReceivedAt = result.RequestedAt, result.ReceivedAt
+			decoded.TesterPresent = result.TesterPresent
 			return decoded, stopECU
 		}
 		if errors.Is(readErr, syscall.EAGAIN) || errors.Is(readErr, syscall.EWOULDBLOCK) || errors.Is(readErr, syscall.EINTR) { continue }
