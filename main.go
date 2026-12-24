@@ -950,6 +950,81 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 @media(prefers-reduced-motion:reduce) {
   *,*::before,*::after { scroll-behavior:auto!important; transition:none!important; animation:none!important; }
 }
+
+/* Ambient: responsive, restrained glass surfaces. No external assets. */
+:root{--bg:#121315;--surface:rgba(255,255,255,.045);--surface-raised:rgba(255,255,255,.075);--surface-inset:#191a1d;--line:rgba(255,255,255,.12);--line-soft:rgba(255,255,255,.075);--text:#f1f0ed;--muted:#a8a7a5;--accent:#ff9252;--accent-strong:#ed783b;--accent-soft:rgba(255,146,82,.12);--blue:#83bff6;--orange:#ff9252;--red:#ef8282;--radius:22px;--radius-sm:12px}
+html{background:#121315}
+body{background:radial-gradient(ellipse at 88% 0%,rgba(160,108,78,.13),transparent 42%),radial-gradient(ellipse at 0% 40%,rgba(115,125,139,.08),transparent 55%),#121315;background-attachment:fixed;font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",system-ui,sans-serif;font-size:14px;letter-spacing:0}
+.site-top{background:rgba(18,19,21,.82);border:0;backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+header{max-width:1280px;padding:18px 32px;min-height:72px}
+.logo{background:none;color:var(--accent);font-size:32px;font-weight:400;width:32px;flex-basis:32px}
+h1{font-size:16px;font-weight:600;letter-spacing:-.035em}
+.subtitle{display:none}
+.header-status{font-size:12px;display:flex;align-items:center;gap:10px}
+.header-status .dot{margin:0}
+.header-status #clock{color:var(--muted)}
+.dot.good{background:#8bd3a1}
+nav{justify-content:center;border:0;background:transparent;gap:8px;padding:8px 24px 0}
+nav button{border:0;border-radius:999px;font-size:13px;font-weight:500;padding:10px 22px;min-height:44px}
+nav button.active{background:rgba(255,255,255,.09);color:var(--text);border:0}
+main{width:min(100% - 72px,1200px);padding:48px 0 72px}
+h2{font-size:clamp(27px,3vw,40px);font-weight:450;letter-spacing:-.055em}
+.eyebrow{font-size:11px;font-weight:550;letter-spacing:.14em;color:var(--muted)}
+.intro{font-size:14px;margin:12px 0 28px}
+.panel,.card,.message-browser,.message-inspector,.discovery-details,.discovery-group,.dual-can-grid-panel{border-color:var(--line-soft);background:var(--surface);border-radius:var(--radius)}
+.panel-head{border-bottom-color:var(--line-soft);padding:18px 22px}
+.panel-head strong{font-size:14px;font-weight:550}
+.panel-body{padding:22px}
+.section-title{font-size:12px;font-weight:500;letter-spacing:.04em;text-transform:none}
+.metric-label{text-transform:none;letter-spacing:0;font-size:13px;font-weight:450}
+.metric-value{font-weight:500;letter-spacing:-.045em}
+.metric-note{font-size:12px;color:var(--muted)}
+.action-button,.signal-activity-filter-button,.activity-mode-button{border-color:var(--line-soft);background:var(--surface-raised);border-radius:13px;font-weight:500}
+.action-button.primary,.activity-mode-button.active{background:var(--accent-soft);color:var(--accent);border-color:rgba(255,146,82,.35)}
+.signal-activity-filter-button:hover,.action-button:hover{background:rgba(255,255,255,.12);border-color:var(--line)}
+.message-list-item[aria-pressed="true"]{background:var(--accent-soft);border-color:rgba(255,146,82,.3)}
+#dashboard .overview-top{display:flex;justify-content:space-between;align-items:center;gap:16px}
+#dashboard .overview-top h2{margin:5px 0 0}
+.overview-mode{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:12px;white-space:nowrap}
+.overview-mode strong{font-weight:550;color:var(--text)}
+.overview-hero{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:clamp(32px,6vw,84px);align-items:center;padding:64px 0 48px}
+.odo-block{min-width:0}
+.odo-block .metric-label{font-size:15px}
+.odo-number{font-size:clamp(44px,6.2vw,86px);line-height:1.12;font-weight:350;letter-spacing:-.065em;font-variant-numeric:tabular-nums;margin:13px 0 12px;white-space:nowrap}
+.odo-block .metric-note{font-size:14px}
+.traffic-card{min-width:0;background:linear-gradient(145deg,rgba(255,255,255,.075),rgba(255,255,255,.018));border:1px solid var(--line-soft);border-radius:26px;padding:24px 26px}
+.traffic-head{display:flex;justify-content:space-between;align-items:baseline;gap:10px}
+.traffic-head h3{font-size:15px;font-weight:500}
+.traffic-rate{font-size:23px;font-weight:450;font-variant-numeric:tabular-nums;letter-spacing:-.045em}
+.traffic-plot{display:block;width:100%;height:126px;margin:18px 0 8px;overflow:visible}
+.traffic-axis{display:flex;justify-content:space-between;color:var(--muted);font-size:11px}
+.overview-status{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));border:1px solid var(--line-soft);border-radius:24px;background:var(--surface);padding:22px 0;margin:0 0 44px}
+.overview-status>div{padding:0 24px;min-width:0}
+.overview-status>div+div{border-left:1px solid var(--line-soft)}
+.overview-status .metric-value{font-size:20px;margin:7px 0 4px}
+.overview-totals{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:24px;margin:0 0 40px}
+.overview-totals>div{padding:0 0 20px;border-bottom:1px solid var(--line-soft);min-width:0}
+.overview-totals .metric-value{font-size:clamp(22px,3vw,32px)}
+.overview-detail{border-top:1px solid var(--line-soft);padding-top:12px}
+.overview-detail summary{cursor:pointer;color:var(--muted);padding:13px 0;font-size:13px}
+.overview-detail .status-row{max-width:740px}
+.overview-detail a{display:inline-block;padding:10px 0}
+#signal-activity .session-panel{border:0;background:transparent;overflow:visible}
+#signal-activity .session-panel>.panel-body{padding:0}
+#signal-activity .dual-can-grid-panel{padding:18px;margin:20px 0}
+#signal-activity .dual-can-grid-panel .panel-head{padding:0 0 14px}
+#signal-activity .activity-grid{gap:8px}
+#signal-activity .activity-grid.compact{gap:5px}
+#discoveries .discoveries-panel{background:transparent;border:0}
+#discoveries .discoveries-panel>.panel-head{padding-inline:0}
+#discoveries .discoveries-panel>.panel-body{padding-inline:0}
+.discovery-row{padding:18px 0}
+input,select,textarea{border-color:var(--line);border-radius:13px}
+footer{font-size:11px;color:var(--muted);margin-top:48px}
+@media(max-width:900px){main{width:calc(100% - 48px);padding-top:36px}.overview-hero{gap:28px;padding:48px 0 36px}.odo-number{font-size:clamp(36px,6vw,68px)}.traffic-card{padding:20px}.overview-status>div{padding:0 18px}}
+@media(max-width:680px){header{padding:14px 20px;min-height:58px}.header-status{font-size:11px}.header-status #clock{display:none}.logo{width:26px;flex-basis:26px;font-size:26px}h1{font-size:15px}nav{padding:7px 12px calc(7px + env(safe-area-inset-bottom));background:rgba(20,21,23,.91);border-top:1px solid var(--line-soft);gap:4px;justify-content:stretch}nav button{padding:8px 5px;font-size:12px;border-radius:15px;min-height:48px}nav button.active{background:rgba(255,255,255,.095);color:var(--text);border:0}main{width:calc(100% - 40px);padding:30px 0 calc(100px + env(safe-area-inset-bottom))}h2{font-size:31px}.overview-hero{grid-template-columns:1fr;gap:30px;padding:40px 0 28px}.odo-number{font-size:clamp(42px,11.5vw,72px)}.traffic-card{padding:20px;border-radius:22px}.traffic-plot{height:112px}.overview-status{grid-template-columns:1fr;padding:6px 20px;margin-bottom:32px;border-radius:22px}.overview-status>div{padding:16px 0}.overview-status>div+div{border-left:0;border-top:1px solid var(--line-soft)}.overview-status .metric-value{font-size:21px}.overview-totals{grid-template-columns:repeat(2,minmax(0,1fr));gap:20px;margin-bottom:24px}.overview-totals>div{padding-bottom:14px}.overview-totals .metric-value{font-size:25px}.panel-body{padding:16px}.panel-head{padding:15px 16px}input,select,textarea{font-size:16px}#signal-activity .dual-can-grid-panel{padding:12px}#signal-activity .activity-grid{gap:6px}.overview-mode{font-size:11px}}
+@media(max-width:360px){main{width:calc(100% - 32px)}header{padding-inline:16px}.odo-number{font-size:41px}.overview-top{flex-wrap:wrap}}
+@media(orientation:landscape) and (max-height:520px) and (max-width:1000px){main{padding-top:24px}.overview-hero{padding:24px 0;gap:24px}.traffic-plot{height:85px}}
 </style>
 </head>
 <body>
@@ -959,7 +1034,7 @@ td,th { border-bottom-color:var(--line-soft)!important; }
     <div class="logo">⌁</div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
-  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span>LOCAL SYSTEM<br><span id="odometer-header" style="display:inline-block;margin-top:3px;color:var(--accent)">ODO · Waiting</span><br><span id="clock">Connecting…</span></div>
+  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span><span id="odometer-header">Waiting</span><span id="clock">Connecting…</span></div>
 </header>
 </div>
 <nav aria-label="Primary navigation">
@@ -969,44 +1044,45 @@ td,th { border-bottom-color:var(--line-soft)!important; }
 </nav>
 <main>
   <section id="dashboard">
-    <div class="eyebrow">SYSTEM OVERVIEW</div>
-    <h2>Vehicle data capture</h2>
-    <p class="intro">A live view of the passive CAN receiver, stored vehicle data and discoveries you have personally confirmed.</p>
-    <div class="grid">
-      <div class="card"><div class="metric-label">Vehicle odometer</div><div class="metric-value" id="live-odometer">—</div><div class="metric-note" id="live-odometer-note">Waiting for live HS-CAN 0x342</div></div>
-      <div class="card"><div class="metric-label">USB adapter</div><div class="metric-value" id="adapter">Checking</div><div class="metric-note" id="adapter-note">CANable V2</div></div>
-      <div class="card"><div class="metric-label">CAN interface</div><div class="metric-value" id="interface">Checking</div><div class="metric-note" id="interface-note">can0</div></div>
-      <div class="card"><div class="metric-label">Recorded frames</div><div class="metric-value" id="frames">—</div><div class="metric-note">Permanent database</div></div>
-      <div class="card"><div class="metric-label">Manual discoveries</div><div class="metric-value" id="manual-overview-discoveries">0</div><div class="metric-note">Named and categorised by you</div></div>
+    <div class="overview-top">
+      <div><div class="eyebrow">Ford Transit · 2014</div><h2>Overview</h2></div>
+      <div class="overview-mode"><span class="dot" id="overview-mode-dot"></span><strong id="selected-mode">Checking</strong><span>·</span><span id="refresh-state">Connecting</span></div>
     </div>
-    <div class="section-title">Recording status</div>
-    <div class="panel">
-      <div class="panel-head"><strong>System status</strong><span id="refresh-state" class="metric-note">Refreshing automatically</span></div>
-      <div class="panel-body">
-        <div class="status-row"><span>USB adapter</span><span id="usb-detail">—</span></div>
-        <div class="status-row"><span>Linux interface</span><span id="can-detail">—</span></div>
-        <div class="status-row"><span>Selected mode</span><span id="selected-mode">Checking</span></div>
-        <div class="status-row"><span>Capture source</span><span id="selected-capture-source">Checking</span></div>
-        <div class="status-row"><span>Continuous receiver</span><span id="receiver-status">Checking</span></div>
-        <div class="status-row"><span>Database captures</span><span id="captures">—</span></div>
-        <div class="status-row"><span>Known CAN IDs</span><span id="messages">—</span></div>
-        <div class="status-row"><span>Receiver diagnostics</span><a href="/api/diagnostics/receivers" target="_blank" rel="noopener">Open diagnostics ↗</a></div>
+    <div class="overview-hero">
+      <div class="odo-block">
+        <div class="metric-label">Odometer</div>
+        <div class="odo-number" id="live-odometer">—</div>
+        <div class="metric-note" id="live-odometer-note">Waiting for live HS-CAN 0x342</div>
+      </div>
+      <div class="traffic-card">
+        <div class="traffic-head"><h3>Recorded traffic</h3><span class="traffic-rate" id="traffic-rate">—</span></div>
+        <svg class="traffic-plot" viewBox="0 0 360 126" preserveAspectRatio="none" role="img" aria-label="Recorded frames per second over recent samples">
+          <defs><linearGradient id="traffic-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ff9252" stop-opacity=".25"/><stop offset="100%" stop-color="#ff9252" stop-opacity="0"/></linearGradient></defs>
+          <path d="M0 30H360M0 70H360M0 110H360" stroke="rgba(255,255,255,.07)" fill="none"/>
+          <path id="traffic-area" fill="url(#traffic-fill)"/>
+          <path id="traffic-line" stroke="#ff9252" stroke-width="2" fill="none" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <div class="traffic-axis"><span id="traffic-window">Collecting samples</span><span>Now · frames/s</span></div>
       </div>
     </div>
-    <div class="panel" style="margin-top:14px">
-      <div class="panel-head"><strong>Odometer discovery test</strong><span id="odometer-test-state" class="metric-note" aria-live="polite">Not run</span></div>
-      <div class="panel-body">
-        <p class="metric-note" style="margin:0 0 12px">Reads PCM DID DD01 on HS-CAN can0 at 500 kbit/s (OBD pins 6/14). FORScan confirmed the value matches the cluster. Briefly enables diagnostic transmission on HS-CAN, then restores passive listening. Run stationary with ignition on and stable battery voltage. No writes or programming commands are sent.</p>
-        <strong class="metric-note">HS-CAN · can0 · 500 kbit/s</strong>
-        <div class="status-row"><span>PCM · 0x7E0 → 0x7E8 · DD01</span><span id="odometer-hs-pcm-result">Not tested</span></div>
-        <div style="display:flex;align-items:center;gap:10px;margin-top:14px">
-          <button id="odometer-test-button" class="activity-mode-button session-action session-start" type="button" aria-label="Test odometer" title="Run odometer discovery test"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg></button>
-          <span class="metric-note">Read PCM odometer</span>
-          <a href="/api/odometer/report" id="odometer-report-link" target="_blank" rel="noopener">Download test report ↗</a>
-        </div>
-      </div>
+    <div class="overview-status">
+      <div><div class="metric-label">Receiver</div><div class="metric-value" id="receiver-status">Checking</div><div class="metric-note">Continuous passive capture</div></div>
+      <div><div class="metric-label">Capture source</div><div class="metric-value" id="selected-capture-source">—</div><div class="metric-note" id="interface-note">Checking interface</div></div>
+      <div><div class="metric-label">USB adapter</div><div class="metric-value" id="adapter">Checking</div><div class="metric-note" id="adapter-note">CANable V2</div></div>
     </div>
-    <div class="notice">Continuous CAN monitoring remains passive. Diagnostic requests are sent only when you explicitly start the odometer test.</div>
+    <div class="overview-totals">
+      <div><div class="metric-label">Recorded frames</div><div class="metric-value" id="frames">—</div></div>
+      <div><div class="metric-label">Known CAN IDs</div><div class="metric-value" id="messages">—</div></div>
+      <div><div class="metric-label">Discoveries</div><div class="metric-value" id="manual-overview-discoveries">—</div></div>
+    </div>
+    <details class="overview-detail">
+      <summary>Technical details</summary>
+      <div class="status-row"><span>USB adapter</span><span id="usb-detail">—</span></div>
+      <div class="status-row"><span>Linux interface</span><span id="interface">—</span></div>
+      <div class="status-row"><span>Interface state</span><span id="can-detail">—</span></div>
+      <div class="status-row"><span>Database captures</span><span id="captures">—</span></div>
+      <a href="/api/diagnostics/receivers" target="_blank" rel="noopener">Receiver diagnostics ↗</a>
+    </details>
   </section>
 
   <section id="discoveries" hidden>
@@ -1413,59 +1489,44 @@ $("manual-grid-label-toggle").addEventListener("click",()=>{manualGridCompact=!m
 $("manual-grid-hide-regular").addEventListener("click",()=>applyManualGridFilter("hide_regular"));
 $("manual-grid-clear").addEventListener("click",()=>applyManualGridFilter("clear_to_now"));
 $("manual-grid-restore").addEventListener("click",()=>applyManualGridFilter("restore"));
-let odometerTestRunning = false;
-async function toggleOdometerTest() {
-  const button = $('odometer-test-button');
-  if (!button || button.disabled) return;
-  button.disabled = true;
-  try {
-    const action = odometerTestRunning ? 'stop' : 'start';
-    const response = await fetch('/api/odometer', {method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action}),cache:'no-store'});
-    const data = await response.json();
-    if (!response.ok) throw new Error(data.error || 'Odometer test request failed');
-    await refreshOdometerTest();
-  } catch (error) { setText('odometer-test-state', error.message); }
-  finally { button.disabled = false; }
-}
-$('odometer-test-button').addEventListener('click', toggleOdometerTest);
-
-async function refreshOdometerTest() {
-  try {
-    const response = await fetch('/api/odometer', {cache:'no-store'});
-    if (!response.ok) throw new Error('HTTP ' + response.status);
-    const result = await response.json();
-    odometerTestRunning = !!result.running;
-    setText('odometer-test-state', result.status || 'Not run');
-    const labels = {
-      hs_pcm:'odometer-hs-pcm-result',hs_abs:'odometer-hs-abs-result',hs_ipc_dd01:'odometer-hs-ipc-dd01-result',hs_ipc_404c:'odometer-hs-ipc-404c-result',
-       hs_ipc_6180:'odometer-hs-ipc-6180-result',
-      ms_pcm:'odometer-ms-pcm-result',ms_abs:'odometer-ms-abs-result',ms_ipc_dd01:'odometer-ms-ipc-dd01-result',ms_ipc_404c:'odometer-ms-ipc-404c-result'
-    };
-    for (const [key,id] of Object.entries(labels)) setText(id, result.results?.[key]?.display || 'Not tested');
-    const button = $('odometer-test-button');
-    if (button) {
-      button.innerHTML = odometerTestRunning
-        ? '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>'
-        : '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M7 4.5v15l12-7.5z"/></svg>';
-      button.classList.toggle('session-start',!odometerTestRunning);
-      button.classList.toggle('session-end',odometerTestRunning);
-      button.setAttribute('aria-label',odometerTestRunning?'Stop odometer test':'Test odometer');
-      button.title=odometerTestRunning?'Stop odometer test':'Run odometer discovery test';
-    }
-
-  } catch (error) { setText('odometer-test-state','Unavailable · ' + error.message); }
-}
-
-// Keep the dual-network odometer test and its result rows live while it runs.
-refreshOdometerTest();
-setInterval(refreshOdometerTest, 1500);
-
 function setText(id, value) {
   const element = $(id);
   if (element) element.textContent = value;
 }
 
+let trafficPrevious = null;
+let trafficSamples = [];
+let overviewRefreshBusy = false;
+function resetTraffic() {
+  trafficPrevious = null; trafficSamples = [];
+  setText('traffic-rate','—'); setText('traffic-window','Collecting samples');
+  $('traffic-line').setAttribute('d',''); $('traffic-area').setAttribute('d','');
+}
+function updateTraffic(s) {
+  const now = performance.now();
+  const total = Number(s.database_frames);
+  if (!Number.isFinite(total) || !s.receiver_running) {resetTraffic();return;}
+  if (trafficPrevious && (trafficPrevious.mode !== s.mode || total < trafficPrevious.total || now-trafficPrevious.time > 12000)) resetTraffic();
+  if (trafficPrevious) {
+    const elapsed = (now-trafficPrevious.time)/1000;
+    if(elapsed > 0) trafficSamples.push({time:now,rate:(total-trafficPrevious.total)/elapsed});
+  }
+  trafficPrevious = {time:now,total,mode:s.mode};
+  trafficSamples = trafficSamples.filter(p=>now-p.time<=60000);
+  if(!trafficSamples.length)return;
+  const latest=trafficSamples[trafficSamples.length-1];
+  setText('traffic-rate',Math.round(latest.rate).toLocaleString('en-GB'));
+  const max=Math.max(1,...trafficSamples.map(p=>p.rate));
+  const first=trafficSamples[0].time;
+  const points=trafficSamples.map(p=>[(360-(now-p.time)*360/60000).toFixed(2),(112-p.rate/max*98).toFixed(2)]);
+  const line=points.map((p,i)=>(i?'L':'M')+p.join(' ')).join(' ');
+  $('traffic-line').setAttribute('d',line);
+  $('traffic-area').setAttribute('d',points.length>1?line+' L360 112 L'+points[0][0]+' 112 Z':'');
+  setText('traffic-window',points.length>1?'Last '+Math.round((now-first)/1000)+' s · auto scale':'Collecting samples');
+}
 async function refresh() {
+  if(overviewRefreshBusy)return;
+  overviewRefreshBusy=true;
   try {
     const response = await fetch('/api/status', {cache:'no-store'});
     if (!response.ok) throw new Error('HTTP ' + response.status);
@@ -1473,7 +1534,8 @@ async function refresh() {
     const odoMiles = s.odometer_ready ? Math.floor(s.odometer_miles).toLocaleString('en-GB') + ' mi' : '—';
     setText('live-odometer', odoMiles);
     setText('live-odometer-note', s.odometer_ready ? s.odometer_km.toLocaleString('en-GB') + ' km · HS-CAN 0x342 · provisional' : s.odometer_status);
-    setText('odometer-header', s.odometer_ready ? 'ODO · ' + odoMiles : 'ODO · Waiting');
+    setText('odometer-header', s.odometer_ready ? odoMiles : 'Waiting');
+    updateTraffic(s);
 
     if($('manual-vcan-panel'))$('manual-vcan-panel').hidden=s.network_type!=='virtual';
     if($('manual-hscan-panel'))$('manual-hscan-panel').hidden=s.network_type==='virtual';
@@ -1492,19 +1554,21 @@ async function refresh() {
     if(statusDot)statusDot.className='dot '+(s.receiver_running?'good':'warn');
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
     setText('can-detail', s.capture_interface_exists ? s.capture_interface_state : 'Not present');
-    await refreshOdometerTest();
     setText('clock',new Date(s.server_time).toLocaleTimeString());
     setText('updated', 'Updated ' + new Date(s.server_time).toLocaleTimeString());
-    setText('refresh-state', 'Live · refreshes every 3 seconds');
+    setText('refresh-state', s.receiver_running?'Receiving':'Waiting');
+    $('overview-mode-dot').className='dot '+(s.receiver_running?'good':'warn');
   } catch (error) {
     setText('refresh-state', 'Connection lost');
     setText('live-odometer', '—');
     setText('live-odometer-note', 'Connection lost');
-    setText('odometer-header', 'ODO · Offline');
+    setText('odometer-header', 'Offline');
+    resetTraffic();
+    $('overview-mode-dot').className='dot bad';
     setText('clock', 'Offline');
     const statusDot=$('system-status-dot');
     if(statusDot)statusDot.className='dot bad';
-  }
+  } finally { overviewRefreshBusy=false; }
 }
 
 function manualMessageIdentity(message) {
