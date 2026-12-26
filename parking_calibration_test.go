@@ -15,7 +15,7 @@ func TestParkingCalibrationFit(t *testing.T) {
 }
 
 func TestParkingCalibrationPersistence(t *testing.T) {
- db,err:=sql.Open("sqlite",":memory:")
+ db,err:=sql.Open("sqlite3",":memory:")
  if err!=nil{t.Fatal(err)}
  defer db.Close()
  db.SetMaxOpenConns(1)
