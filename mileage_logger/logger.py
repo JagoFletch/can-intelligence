@@ -93,14 +93,16 @@ class Logger:
             elif phase=="hour":
                 self.persist(kind+"_minute",record)
             elif kind=="start":
-                record["shift_start_time"]=selected.isoformat()
+                record["shift_start_time"]=selected.strftime("%H:%M")
+                record["shift_start_at"]=selected.isoformat(timespec="minutes")
                 record["selection"]=(selected+dt.timedelta(hours=3,minutes=30)).isoformat(timespec="minutes")
                 self.persist("end_select",record)
             else:
                 start=dt.datetime.fromisoformat(record.get("shift_start_at",record["shift_start_time"]))
                 if selected<=start:
                     raise ValueError("End must follow start")
-                record["shift_end_time"]=selected.isoformat()
+                record["shift_end_time"]=selected.strftime("%H:%M")
+                record["shift_end_at"]=selected.isoformat(timespec="minutes")
                 record.pop("selection",None)
                 self.persist("event_0",record)
             return
