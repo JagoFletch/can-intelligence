@@ -99,6 +99,7 @@ func main() {
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
+	mux.HandleFunc("/api/parking", app.handleParkingReading)
 	mux.HandleFunc("/api/odometer", app.handleOdometerDiscovery)
 	mux.HandleFunc("/api/odometer/report", app.handleOdometerReport)
 	mux.HandleFunc("/api/discoveries/diagnostic", app.handleDiagnosticDiscoveries)
@@ -463,6 +464,16 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	writeJSON(w, http.StatusOK, status)
+}
+
+func (a *App) handleParkingReading(w http.ResponseWriter, r *http.Request) {
+ if r.Method != http.MethodGet { w.WriteHeader(http.StatusMethodNotAllowed); return }
+ source, err := selectedCaptureSource()
+ if err != nil || source.networkType != "physical" || source.interfaceName != "can0" || a.capture == nil {
+  writeJSON(w, http.StatusOK, map[string]interface{}{"ready":false}); return
+ }
+ reading, ready := a.capture.freshParkingReading()
+ writeJSON(w, http.StatusOK, map[string]interface{}{"ready":ready,"reading":reading})
 }
 
 func commandOutput(ctx context.Context, name string, args ...string) string {
@@ -1143,6 +1154,16 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 .diagnostic-overview-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(150px,100%),1fr));gap:16px 22px;margin:16px 0}
 .diagnostic-overview-value{font-size:26px;letter-spacing:-.045em;font-variant-numeric:tabular-nums;font-weight:350}
 @media(max-width:680px){.diagnostic-lab{padding:0}#diagnostic-candidates{gap:16px}.diagnostic-group{padding:18px 18px 6px;border-radius:22px}.diagnostic-row{grid-template-columns:1fr}.diagnostic-actions{justify-content:flex-start}.diagnostic-overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+.parking-panel{margin:20px 0;padding:20px 24px;border-radius:24px}
+.parking-head{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}
+.parking-head h3{font-size:16px;font-weight:500;margin:0}
+.parking-body{max-width:390px;margin:12px auto 0}
+.parking-body svg{display:block;width:100%;height:auto;max-height:340px}
+.parking-values{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:6px;text-align:center}
+.parking-values strong{display:block;font-size:19px;font-weight:500;font-variant-numeric:tabular-nums}
+.parking-values small{font-size:11px;color:var(--muted)}
+.parking-panel .parking-note{margin:14px 0 0;font-size:11px;line-height:1.5}
+@media(max-width:680px){.parking-panel{padding:16px}.parking-values strong{font-size:16px}}
 </style>
 </head>
 <body>
@@ -1192,6 +1213,28 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
       <div><div class="metric-label">Recorded frames</div><div class="metric-value" id="frames">—</div></div>
       <div><div class="metric-label">Known CAN IDs</div><div class="metric-value" id="messages">—</div></div>
       <div><div class="metric-label">Discoveries</div><div class="metric-value" id="manual-overview-discoveries">—</div></div>
+    </div>
+    <div class="parking-panel glass" id="parking-panel">
+      <div class="parking-head"><h3>Rear parking aid</h3><span class="metric-note" id="parking-state">Waiting for data</span></div>
+      <div class="parking-body">
+        <svg viewBox="0 0 365 320" role="img" aria-label="Top-down Transit with four rear proximity indicators">
+          <defs><linearGradient id="parking-body-fill" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#bfc5cb"/><stop offset="1" stop-color="#737c87"/></linearGradient></defs>
+          <rect x="74" y="38" width="217" height="199" rx="22" fill="#090b0e" opacity=".45"/>
+          <path d="M92 13 Q182 0 273 13 Q290 20 290 46 L290 218 Q290 234 275 235 H90 Q75 234 75 218 V46 Q75 20 92 13Z" fill="url(#parking-body-fill)" stroke="#d3d8dc" stroke-width=".8" transform="translate(74 0) scale(.6 1)"/>
+          <rect x="111" y="42" width="143" height="184" rx="15" fill="url(#parking-body-fill)" stroke="#cbd0d5"/>
+          <path d="M125 43 Q182 28 240 43 L246 65 Q182 55 119 65Z" fill="#293641"/>
+          <path d="M118 71L130 80V101L118 94Z M247 71L235 80V101L247 94Z" fill="#303b46"/>
+          <rect x="99" y="74" width="16" height="8" rx="3" fill="#929ba7"/><rect x="250" y="74" width="16" height="8" rx="3" fill="#929ba7"/>
+          <rect x="126" y="84" width="113" height="127" rx="9" fill="#b5bbc2" stroke="#c7cdd3"/>
+          <path d="M143 94V200M162 94V200M182 94V200M202 94V200M221 94V200" stroke="#828a95" opacity=".5"/>
+          <path d="M182 211V229M118 217H247" stroke="#656e79"/>
+          <rect x="113" y="207" width="8" height="17" rx="2" fill="#c66d60"/><rect x="244" y="207" width="8" height="17" rx="2" fill="#c66d60"/>
+          <rect x="110" y="229" width="145" height="6" rx="3" fill="#424850"/>
+          <path id="park-bar-0-0" d="M65 246 Q85 255 105 246" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-0-1" d="M63.6 259 Q85 268 106.4 259" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-0-2" d="M62.2 272 Q85 281 107.8 272" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-0-3" d="M60.8 285 Q85 294 109.2 285" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-0-4" d="M59.4 298 Q85 307 110.6 298" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-1-0" d="M130 246 Q150 255 170 246" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-1-1" d="M128.6 259 Q150 268 171.4 259" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-1-2" d="M127.2 272 Q150 281 172.8 272" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-1-3" d="M125.8 285 Q150 294 174.2 285" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-1-4" d="M124.4 298 Q150 307 175.6 298" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-2-0" d="M195 246 Q215 255 235 246" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-2-1" d="M193.6 259 Q215 268 236.4 259" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-2-2" d="M192.2 272 Q215 281 237.8 272" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-2-3" d="M190.8 285 Q215 294 239.2 285" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-2-4" d="M189.4 298 Q215 307 240.6 298" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-3-0" d="M260 246 Q280 255 300 246" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-3-1" d="M258.6 259 Q280 268 301.4 259" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-3-2" d="M257.2 272 Q280 281 302.8 272" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-3-3" d="M255.8 285 Q280 294 304.2 285" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/><path id="park-bar-3-4" d="M254.4 298 Q280 307 305.6 298" fill="none" stroke="#8692a0" stroke-opacity=".15" stroke-width="5" stroke-linecap="round"/>
+        </svg>
+        <div class="parking-values"><div><small>Outer L</small><strong id="park-distance-0">—</strong><small id="park-raw-0">—</small></div><div><small>Inner L</small><strong id="park-distance-1">—</strong><small id="park-raw-1">—</small></div><div><small>Inner R</small><strong id="park-distance-2">—</strong><small id="park-raw-2">—</small></div><div><small>Outer R</small><strong id="park-distance-3">—</strong><small id="park-raw-3">—</small></div></div>
+      </div>
+      <p class="metric-note parking-note">Experimental · estimated distances, not calibrated. Use factory warnings and direct observation. Zero does not establish clearance.</p>
     </div>
     <section id="diagnostic-overview" hidden><h3>Confirmed signals</h3><div id="diagnostic-overview-list" class="diagnostic-overview-grid"></div><p class="metric-note">Last confirmed or manually tested readings · not live</p></section>
     <details class="overview-detail">
@@ -2387,6 +2430,45 @@ refresh().then(()=>loadActivityPreferences()).then(()=>refreshManualSessions()).
 refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load exclusions: '+error.message));
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
 setInterval(refresh,3000);
+let parkingBusy=false, parkingLast=0;
+function renderParking(data){
+ const reading=data&&data.ready&&data.reading;
+ const active=reading&&reading.active;
+ setText('parking-state',!reading?'Data unavailable':active?'Reverse signature · provisional':'Inactive / unverified');
+ for(let i=0;i<4;i++){
+  const v=active?reading.raw[i]:null;
+  // Temporary linear estimate: code 1 = 180 cm, code 31 = 25 cm.
+  // Do not present zero as a measured distance or saturation as exact.
+  const cm=v>0?Math.round((180-(v-1)*155/30)/5)*5:null;
+  setText('park-distance-'+i,v===31?'≤~25 cm':cm!==null?'~'+cm+' cm':'—');
+  setText('park-raw-'+i,v===null?'Unavailable':v===0?'No reading':'Raw '+v+'/31');
+  const count=v>0?Math.ceil(v/31*5):0;
+  const colour=v>=25?'#ff795b':v>=15?'#ffc16b':'#63c7e5';
+  for(let k=0;k<5;k++){
+   const el=$('park-bar-'+i+'-'+k);
+   el.setAttribute('stroke',k<count?colour:'#8692a0');
+   el.setAttribute('stroke-opacity',k<count?'1':'.15');
+  }
+ }
+}
+async function refreshParking(){
+ if(parkingBusy||document.hidden||!$('dashboard').classList.contains('active')&&$('dashboard').hidden)return;
+ parkingBusy=true;
+ const started=performance.now();
+ const controller=new AbortController();
+ const timeout=setTimeout(()=>controller.abort(),700);
+ try{
+  const response=await fetch('/api/parking',{cache:'no-store',signal:controller.signal});
+  if(!response.ok)throw Error('HTTP '+response.status);
+  const data=await response.json();
+  if(performance.now()-started>700)throw Error('stale');
+  parkingLast=performance.now();renderParking(data);
+ }catch(e){parkingLast=0;renderParking(null);}
+ finally{clearTimeout(timeout);parkingBusy=false;}
+}
+setInterval(()=>{if(performance.now()-parkingLast>1000)renderParking(null);refreshParking();},250);
+document.addEventListener('visibilitychange',()=>{parkingLast=0;renderParking(null);});
+refreshParking();
 setInterval(()=>{
   if(manualSelectedSessionID>0&&manualSelectedSessionStatus==='active'&&manualCurrentSessionMode==='control')
     loadManualActivity();
