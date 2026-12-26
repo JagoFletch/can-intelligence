@@ -1,0 +1,102 @@
+"""Independent mileage logger; no CAN transmission or capture changes."""
+import datetime as dt
+import json
+import sqlite3
+import urllib.request
+from zoneinfo import ZoneInfo
+
+UK = ZoneInfo("Europe/London")
+EVENTS = ("cage_start_time", "leave_depot_time", "first_delivery_time", "last_delivery_time")
+LABELS = ("Cage scan", "Leave depot", "First delivery", "Last delivery")
+
+def now():
+    return dt.datetime.now(UK)
+
+def odometer():
+    with urllib.request.urlopen("http://127.0.0.1:8090/api/status", timeout=2) as response:
+        data = json.load(response)
+    if not data.get("odometer_ready") or data.get("network_type") != "physical":
+        raise ValueError("Odometer unavailable")
+    miles = int(data["odometer_miles"])
+    if miles <= 0:
+        raise ValueError("Invalid odometer")
+    return miles
+
+class Logger:
+    def __init__(self, path, clock=now, mileage=odometer):
+        self.clock, self.mileage = clock, mileage
+        self.db = sqlite3.connect(path)
+        self.db.execute("CREATE TABLE IF NOT EXISTS shifts (id INTEGER PRIMARY KEY, state TEXT NOT NULL, record TEXT NOT NULL)")
+        self.db.commit()
+        row = self.db.execute("SELECT id,state,record FROM shifts ORDER BY id DESC LIMIT 1").fetchone()
+        self.id, self.state, self.record = (row[0],row[1],json.loads(row[2])) if row else (None,"idle",{})
+
+    def persist(self, state, record, new=False):
+        with self.db:
+            if new:
+                cursor = self.db.execute("INSERT INTO shifts(state,record) VALUES(?,?)",(state,json.dumps(record)))
+                ident = cursor.lastrowid
+            else:
+                ident = self.id
+                self.db.execute("UPDATE shifts SET state=?,record=? WHERE id=?",(state,json.dumps(record),ident))
+        self.id,self.state,self.record = ident,state,record
+
+    def press(self, button):
+        state, record = self.state, dict(self.record)
+        if button not in (1,2,3):
+            return
+        if state in ("idle","complete"):
+            if button != 1:
+                return
+            stamp = self.clock()
+            miles = self.mileage()
+            # Round to nearest quarter hour, including midnight rollover.
+            rounded = (stamp + dt.timedelta(minutes=7,seconds=30)).replace(second=0,microsecond=0)
+            rounded = rounded.replace(minute=rounded.minute//15*15)
+            self.persist("start_select",{"shift_date":stamp.date().isoformat(),"mileage_start":miles,
+                "session_started_at":stamp.isoformat(),"selection":rounded.isoformat()},new=True)
+            return "started"
+        if state.startswith(("start_","end_")):
+            kind, phase = state.split("_")
+            selected = dt.datetime.fromisoformat(record["selection"])
+            if button in (2,3):
+                if phase not in ("hour","minute"):
+                    return
+                delta = (60 if phase=="hour" else 15) * (1 if button==3 else -1)
+                # Minute editing wraps within the selected hour; hour editing can cross midnight.
+                if phase=="minute":
+                    selected=selected.replace(minute=(selected.minute+delta)%60)
+                else:
+                    selected += dt.timedelta(minutes=delta)
+                record["selection"]=selected.isoformat()
+                self.persist(state,record)
+                return
+            if phase=="select":
+                self.persist(kind+"_hour",record)
+            elif phase=="hour":
+                self.persist(kind+"_minute",record)
+            elif kind=="start":
+                record["shift_start_time"]=selected.isoformat()
+                record["selection"]=(selected+dt.timedelta(hours=3,minutes=30)).isoformat()
+                self.persist("end_select",record)
+            else:
+                start=dt.datetime.fromisoformat(record["shift_start_time"])
+                if selected<=start:
+                    raise ValueError("End must follow start")
+                record["shift_end_time"]=selected.isoformat()
+                record.pop("selection",None)
+                self.persist("event_0",record)
+            return
+        if state.startswith("event_") and button==1:
+            index=int(state.split("_")[1])
+            stamp=self.clock()
+            if index==3:
+                miles=self.mileage()
+                if miles<record["mileage_start"]:
+                    raise ValueError("Mileage below start")
+                record["end_mileage"]=miles
+            record[EVENTS[index]]=stamp.isoformat()
+            self.persist("complete" if index==3 else "event_"+str(index+1),record)
+
+    def close(self):
+        self.db.close()
