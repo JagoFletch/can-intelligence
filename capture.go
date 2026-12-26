@@ -23,6 +23,9 @@ type CaptureManager struct {
 	passiveOdometerKM uint32
 	passiveOdometerAt time.Time
 	passiveOdometerCaptureID int64
+	parkingSample parkingReading
+	parkingCaptureID int64
+	parkingAt time.Time
 }
 
 type captureSession struct {
@@ -609,6 +612,11 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				m.passiveOdometerAt = time.Now()
 				m.passiveOdometerCaptureID = session.id
 			}
+			if reading, ok := decodeParkingReading(frame); ok {
+				m.parkingSample = reading
+				m.parkingCaptureID = session.id
+				m.parkingAt = time.Now()
+			}
 			m.statuses[session.interfaceName] = status
 			m.mu.Unlock()
 			if len(batch) >= 100 && !flush() {
@@ -888,4 +896,31 @@ func (m *CaptureManager) hasActiveSession() bool {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	return len(m.sessions) > 0
+}
+
+ 
+// parkingReading preserves the observed raw proximity codes. Distance calibration
+// and the meaning of the reverse-associated activation signature are provisional.
+type parkingReading struct {
+ Active bool `json:"active"`
+ Raw [4]uint8 `json:"raw"`
+}
+
+func decodeParkingReading(f parsedCANFrame) (parkingReading, bool) {
+ if f.iface != "can0" || f.canID != 0x22A || f.extended || f.remote || f.error || f.dlc != 8 || len(f.data) != 8 {
+  return parkingReading{}, false
+ }
+ // B4 0x40 in neutral, 0xC4 during all five reverse captures.
+ // Require the observed active signature rather than assuming every frame is active.
+ if f.data[3] != 0xC4 { return parkingReading{}, true }
+ n := uint32(f.data[5])<<16 | uint32(f.data[6])<<8 | uint32(f.data[7])
+ return parkingReading{Active:true, Raw:[4]uint8{uint8(n&31),uint8(n>>5&31),uint8(n>>10&31),uint8(n>>15&31)}}, true
+}
+
+func (m *CaptureManager) freshParkingReading() (parkingReading, bool) {
+ m.mu.Lock()
+ defer m.mu.Unlock()
+ status := m.statuses["can0"]
+ if !status.Running || status.CaptureID != m.parkingCaptureID || m.parkingAt.IsZero() || time.Since(m.parkingAt) > 750*time.Millisecond { return parkingReading{}, false }
+ return m.parkingSample, true
 }
