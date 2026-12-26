@@ -12,6 +12,23 @@ LABELS = ("Cage scan", "Leave depot", "First delivery", "Last delivery")
 def now():
     return dt.datetime.now(UK)
 
+def short_date(value):
+    try:
+        date = dt.datetime.strptime(value, "%d/%m/%Y")
+    except ValueError:
+        date = dt.datetime.fromisoformat(value)
+    day = date.day
+    suffix = "th" if 11 <= day <= 13 else {1:"st",2:"nd",3:"rd"}.get(day%10,"th")
+    return date.strftime("%a ") + str(day) + suffix
+
+def remaining_time(record, stamp):
+    end = record.get("shift_end_at")
+    if not end:
+        return "--:--"
+    seconds = dt.datetime.fromisoformat(end).timestamp() - stamp.timestamp()
+    minutes = max(0, int((seconds + 59.999999)//60))
+    return f"{minutes//60:02d}:{minutes%60:02d}"
+
 def odometer():
     with urllib.request.urlopen("http://127.0.0.1:8090/api/status", timeout=2) as response:
         data = json.load(response)
@@ -53,8 +70,8 @@ class Logger:
             # Round to nearest quarter hour, including midnight rollover.
             rounded = (stamp + dt.timedelta(minutes=7,seconds=30)).replace(second=0,microsecond=0)
             rounded = rounded.replace(minute=rounded.minute//15*15)
-            self.persist("start_select",{"shift_date":stamp.date().isoformat(),"mileage_start":miles,
-                "session_started_at":stamp.isoformat(),"selection":rounded.isoformat()},new=True)
+            self.persist("start_select",{"shift_date":stamp.strftime("%d/%m/%Y"),"mileage_start":miles,
+                "session_started_at":stamp.isoformat(timespec="minutes"),"selection":rounded.isoformat(timespec="minutes")},new=True)
             return "started"
         if state.startswith(("start_","end_")):
             kind, phase = state.split("_")
@@ -68,7 +85,7 @@ class Logger:
                     selected=selected.replace(minute=(selected.minute+delta)%60)
                 else:
                     selected += dt.timedelta(minutes=delta)
-                record["selection"]=selected.isoformat()
+                record["selection"]=selected.isoformat(timespec="minutes")
                 self.persist(state,record)
                 return
             if phase=="select":
@@ -77,10 +94,10 @@ class Logger:
                 self.persist(kind+"_minute",record)
             elif kind=="start":
                 record["shift_start_time"]=selected.isoformat()
-                record["selection"]=(selected+dt.timedelta(hours=3,minutes=30)).isoformat()
+                record["selection"]=(selected+dt.timedelta(hours=3,minutes=30)).isoformat(timespec="minutes")
                 self.persist("end_select",record)
             else:
-                start=dt.datetime.fromisoformat(record["shift_start_time"])
+                start=dt.datetime.fromisoformat(record.get("shift_start_at",record["shift_start_time"]))
                 if selected<=start:
                     raise ValueError("End must follow start")
                 record["shift_end_time"]=selected.isoformat()
@@ -95,7 +112,8 @@ class Logger:
                 if miles<record["mileage_start"]:
                     raise ValueError("Mileage below start")
                 record["end_mileage"]=miles
-            record[EVENTS[index]]=stamp.isoformat()
+            record[EVENTS[index]]=stamp.strftime("%H:%M")
+            record[EVENTS[index]+"_at"]=stamp.isoformat(timespec="minutes")
             self.persist("complete" if index==3 else "event_"+str(index+1),record)
 
     def close(self):
