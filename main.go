@@ -100,6 +100,7 @@ func main() {
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/parking", app.handleParkingReading)
+	mux.HandleFunc("/api/parking/calibration", app.handleParkingCalibration)
 	mux.HandleFunc("/api/odometer", app.handleOdometerDiscovery)
 	mux.HandleFunc("/api/odometer/report", app.handleOdometerReport)
 	mux.HandleFunc("/api/discoveries/diagnostic", app.handleDiagnosticDiscoveries)
@@ -312,6 +313,7 @@ func initialiseDatabase(db *sql.DB) error {
 		return err
 	}
 	if err := initDiagnosticDiscoveries(db); err != nil { return err }
+	if err := initParkingCalibration(db); err != nil { return err }
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS vehicle_baselines (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1164,6 +1166,18 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 .parking-values small{font-size:11px;color:var(--muted)}
 .parking-panel .parking-note{margin:14px 0 0;font-size:11px;line-height:1.5}
 @media(max-width:680px){.parking-panel{padding:16px}.parking-values strong{font-size:16px}}
+@media(max-width:680px){nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
+.calibration-panel{padding:20px;margin:16px 0;border-radius:24px}
+.calibration-panel h3{font-weight:500;font-size:16px;margin:0 0 12px}
+.cal-large{font-size:42px;letter-spacing:-.04em;margin:16px 0;font-variant-numeric:tabular-nums}
+.cal-track{height:18px;background:rgba(255,255,255,.08);border-radius:12px;overflow:hidden}
+#cal-fill{height:100%;width:0;background:#63c7e5;border-radius:12px;transition:width .12s}
+.cal-scale{display:flex;justify-content:space-between;font-size:11px;color:var(--muted);margin-top:6px}
+.cal-sample{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line-soft)}
+.cal-sample input{width:100px;min-width:0}.cal-sample span{flex:1;min-width:70px}
+.calibration-panel button{min-height:44px}.calibration-panel button:disabled{opacity:.45}
+#cal-plot{display:block;width:100%;max-width:420px;margin:auto}
+#cal-feedback{position:sticky;bottom:85px;background:var(--surface);padding:8px;border-radius:10px}
 </style>
 </head>
 <body>
@@ -1180,6 +1194,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   <button class="active" data-view="dashboard" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z"/></svg><span>Overview</span></button>
   <button data-view="signal-activity" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg><span>Signal Activity</span></button>
   <button data-view="discoveries" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg><span>Discoveries</span></button>
+  <button data-view="parking-calibration" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16v14H4zM8 5v5m4-5v3m4-3v5"/></svg><span>Parking</span></button>
 </nav>
 <main>
   <section id="dashboard">
@@ -1234,7 +1249,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
         </svg>
         <div class="parking-values"><div><small>Outer L</small><strong id="park-distance-0">—</strong><small id="park-raw-0">—</small></div><div><small>Inner L</small><strong id="park-distance-1">—</strong><small id="park-raw-1">—</small></div><div><small>Inner R</small><strong id="park-distance-2">—</strong><small id="park-raw-2">—</small></div><div><small>Outer R</small><strong id="park-distance-3">—</strong><small id="park-raw-3">—</small></div></div>
       </div>
-      <p class="metric-note parking-note">Experimental · estimated distances, not calibrated. Use factory warnings and direct observation. Zero does not establish clearance.</p>
+      <p class="metric-note parking-note"><span id="parking-distance-method">Uncalibrated estimate</span> · Experimental. Use factory warnings and direct observation. Zero does not establish clearance.</p>
     </div>
     <section id="diagnostic-overview" hidden><h3>Confirmed signals</h3><div id="diagnostic-overview-list" class="diagnostic-overview-grid"></div><p class="metric-note">Last confirmed or manually tested readings · not live</p></section>
     <details class="overview-detail">
@@ -1328,6 +1343,20 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 
   
   <footer><span id="updated">Waiting for first update</span></footer>
+<section id="parking-calibration" hidden>
+ <div class="overview-top"><div><div class="eyebrow">Rear outer right · HS-CAN 0x22A</div><h2>Parking calibration</h2></div></div>
+ <div class="glass calibration-panel">
+  <div class="parking-head"><h3>Live proximity</h3><span class="metric-note" id="cal-live-state">Waiting for data</span></div>
+  <div id="cal-live-value" class="cal-large">—</div>
+  <div class="cal-track" role="meter" aria-label="Raw proximity" aria-valuemin="0" aria-valuemax="31" id="cal-meter"><div id="cal-fill"></div></div>
+  <div class="cal-scale"><span>Far</span><span>Near</span></div>
+  <p class="metric-note">Park securely, engine off, ignition on and reverse selected. Place an object in front of the outer-right sensor, hold it still, then snapshot the reading.</p>
+  <button type="button" id="cal-snapshot" disabled>Snapshot reading</button>
+ </div>
+ <div class="glass calibration-panel"><h3>Measurements</h3><p class="metric-note">Snapshots are saved immediately. Enter the measured distance in centimetres now or after reconnecting. Repeat at several distances.</p><div id="cal-samples"></div></div>
+ <div class="glass calibration-panel"><h3>Calibration curve</h3><p class="metric-note" id="cal-saved">No saved calibration</p><svg id="cal-plot" viewBox="0 0 320 180" role="img" aria-label="Saved distance calibration curve"><path d="M35 8V150H310" stroke="currentColor" opacity=".4" fill="none"/><text x="35" y="170" font-size="10" fill="currentColor">1</text><text x="298" y="170" font-size="10" fill="currentColor">30</text><text x="145" y="177" font-size="10" fill="currentColor">Raw code</text><text x="3" y="12" font-size="10" fill="currentColor">cm</text><g id="cal-plot-data"></g></svg><p class="metric-note">Requires at least three distinct non-saturated readings. The saved curve interpolates between measured codes only. Code 31 may be saturated. Other sensors use this curve provisionally; their individual accuracy is unverified.</p><button type="button" id="cal-save">Calculate &amp; save calibration</button></div>
+ <p id="cal-feedback" class="metric-note" role="status" aria-live="polite"></p>
+</section>
 </main>
 
 <script>
@@ -2431,16 +2460,74 @@ refreshManualNoise().catch(error=>setText('manual-noise-list','Could not load ex
 refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavailable: '+error.message));
 setInterval(refresh,3000);
 let parkingBusy=false, parkingLast=0;
+let calData={samples:[],knots:[],saved_at:''},calBusy=false,calLive=null;
+function parkingDistance(v){
+ if(!v)return '—';
+ const knots=calData.knots;
+ if(!knots.length){const cm=Math.round((180-(v-1)*155/30)/5)*5;return v===31?'≤~25 cm':'~'+cm+' cm';}
+ if(v<knots[0].raw||v>knots[knots.length-1].raw)return 'Out of range';
+ for(let i=0;i<knots.length;i++){
+  const b=knots[i];if(v===b.raw)return '~'+Math.round(b.cm)+' cm';
+  if(v<b.raw&&i>0){const a=knots[i-1];return '~'+Math.round(a.cm+(b.cm-a.cm)*(v-a.raw)/(b.raw-a.raw))+' cm';}
+ }
+ return '—';
+}
+function renderCalLive(v){
+ calLive=v;
+ setText('cal-live-state',v===null?'Unavailable':v===0?'No detection':'Raw '+v+'/31');
+ setText('cal-live-value',parkingDistance(v));
+ $('cal-fill').style.width=(v===null?0:v/31*100)+'%';
+ $('cal-fill').style.background=v>=25?'#ff795b':v>=15?'#ffc16b':'#63c7e5';
+ if(v===null)$('cal-meter').removeAttribute('aria-valuenow');else $('cal-meter').setAttribute('aria-valuenow',v);
+ $('cal-snapshot').disabled=calBusy||!(v>0);
+}
+function renderCalData(){
+ const root=$('cal-samples');root.replaceChildren();
+ for(const p of calData.samples){
+  const row=diagnosticNode('div','cal-sample');
+  const info=diagnosticNode('span','','Raw '+p.raw+(p.raw===31?' · saturated?':'')+(p.cm===null?' · pending':''));
+  const input=document.createElement('input');input.type='number';input.inputMode='decimal';input.min='0.1';input.max='300';input.step='any';input.placeholder='cm';input.value=p.cm===null?'':p.cm;input.setAttribute('aria-label','Measured centimetres for snapshot '+p.id);
+  const save=diagnosticNode('button','','Record');save.type='button';save.onclick=()=>{if(!input.checkValidity()||!input.value){input.reportValidity();return;}calAction({action:'measure',id:p.id,cm:Number(input.value)});};
+  const del=diagnosticNode('button','','Remove');del.type='button';del.onclick=()=>calAction({action:'delete',id:p.id});
+  row.append(info,input,save,del);root.append(row);
+ }
+ if(!calData.samples.length)root.textContent='No snapshots yet';
+ setText('cal-saved',calData.saved_at?'Saved '+new Date(calData.saved_at).toLocaleString('en-GB')+' · '+calData.knots.length+' measured codes':'No saved calibration');
+ const g=$('cal-plot-data');g.replaceChildren();
+ const pts=calData.knots;const max=Math.max(180,...pts.map(p=>p.cm),...calData.samples.filter(p=>p.cm!==null).map(p=>p.cm));
+ const x=v=>35+(v-1)*275/30,y=v=>150-v/max*135;
+ function shape(tag,attrs){const el=document.createElementNS('http://www.w3.org/2000/svg',tag);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,v);g.append(el);}
+ if(pts.length)shape('polyline',{points:pts.map(p=>x(p.raw)+','+y(p.cm)).join(' '),fill:'none',stroke:'#63c7e5','stroke-width':2});
+ for(const p of calData.samples)if(p.cm!==null)shape('circle',{cx:x(p.raw),cy:y(p.cm),r:3,fill:'#ffc16b'});
+ const label=document.createElementNS('http://www.w3.org/2000/svg','text');label.setAttribute('x','3');label.setAttribute('y','25');label.setAttribute('font-size','10');label.setAttribute('fill','currentColor');label.textContent=Math.round(max);g.append(label);
+ setText('parking-distance-method',calData.knots.length?'Saved outer-right calibration · other sensors provisional':'Uncalibrated estimate');
+ renderCalLive(calLive);
+}
+async function calAction(body){
+ if(calBusy)return;
+ calBusy=true;renderCalLive(calLive);
+ try{
+  const response=await fetch('/api/parking/calibration',{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+  const data=await response.json();if(!response.ok)throw Error(data.error||'Request failed');
+  calData=data;renderCalData();setText('cal-feedback',body?({snapshot:'Snapshot saved. Enter measured distance.',measure:'Measurement recorded.',delete:'Sample removed. Saved curve unchanged until recalculated.',save:'Calibration permanently saved.'}[body.action]||''):'');
+ }catch(e){setText('cal-feedback',e.message+' · reload saved samples if connection was interrupted.');}
+ finally{calBusy=false;renderCalLive(calLive);}
+}
+$('cal-snapshot').onclick=()=>calAction({action:'snapshot'});
+$('cal-save').onclick=()=>calAction({action:'save'});
+document.querySelector('nav [data-view="parking-calibration"]').addEventListener('click',()=>calAction(null));
+calAction(null);
 function renderParking(data){
  const reading=data&&data.ready&&data.reading;
  const active=reading&&reading.active;
+ renderCalLive(active?reading.raw[3]:null);
  setText('parking-state',!reading?'Data unavailable':active?'Reverse signature · provisional':'Inactive / unverified');
  for(let i=0;i<4;i++){
   const v=active?reading.raw[i]:null;
   // Temporary linear estimate: code 1 = 180 cm, code 31 = 25 cm.
   // Do not present zero as a measured distance or saturation as exact.
   const cm=v>0?Math.round((180-(v-1)*155/30)/5)*5:null;
-  setText('park-distance-'+i,v===31?'≤~25 cm':cm!==null?'~'+cm+' cm':'—');
+  setText('park-distance-'+i,parkingDistance(v));
   setText('park-raw-'+i,v===null?'Unavailable':v===0?'No reading':'Raw '+v+'/31');
   const count=v>0?Math.ceil(v/31*5):0;
   const colour=v>=25?'#ff795b':v>=15?'#ffc16b':'#63c7e5';
@@ -2452,7 +2539,7 @@ function renderParking(data){
  }
 }
 async function refreshParking(){
- if(parkingBusy||document.hidden||!$('dashboard').classList.contains('active')&&$('dashboard').hidden)return;
+ if(parkingBusy||document.hidden||($('dashboard').hidden&&$('parking-calibration').hidden))return;
  parkingBusy=true;
  const started=performance.now();
  const controller=new AbortController();
