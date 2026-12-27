@@ -26,6 +26,9 @@ type CaptureManager struct {
 	parkingSample parkingReading
 	parkingCaptureID int64
 	parkingAt time.Time
+	sessionOnly bool
+	recording map[string]bool
+	activityMu sync.Mutex
 }
 
 type captureSession struct {
@@ -43,6 +46,7 @@ type CaptureStatus struct {
 	Interface      string `json:"interface"`
 	StartedAt      string `json:"started_at"`
 	FramesReceived int64  `json:"frames_received"`
+	FramesQueued int64 `json:"frames_queued"`
 	FramesSaved    int64  `json:"frames_saved"`
 	LastFrameAt    string `json:"last_frame_at"`
 	Error          string `json:"error"`
@@ -77,6 +81,7 @@ func NewCaptureManager(db *sql.DB) *CaptureManager {
 	return &CaptureManager{
 		db:       db,
 		sessions: make(map[string]*captureSession),
+		recording: make(map[string]bool),
 		statuses: make(map[string]CaptureStatus),
 	}
 }
@@ -602,10 +607,13 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				m.setCaptureError(session.interfaceName, err)
 				continue
 			}
-			batch = append(batch, frame)
 			m.mu.Lock()
 			status := m.statuses[session.interfaceName]
 			status.FramesReceived++
+			if !m.sessionOnly || m.recording[session.interfaceName] {
+				batch = append(batch, frame)
+				status.FramesQueued++
+			}
 			status.LastFrameAt = frame.timestamp
 			if km, ok := decodePassiveTransitOdometer(frame); ok {
 				m.passiveOdometerKM = km
@@ -756,12 +764,12 @@ func (m *CaptureManager) waitForSavedFramesOnInterface(name string, timeout time
 	var running bool
 	if name == "" {
 		for _, status := range m.statuses {
-			target += status.FramesReceived
+			if m.sessionOnly { target += status.FramesQueued } else { target += status.FramesReceived }
 			running = running || status.Running
 		}
 	} else {
 		status := m.statuses[name]
-		target = status.FramesReceived
+		if m.sessionOnly { target = status.FramesQueued } else { target = status.FramesReceived }
 		running = status.Running
 	}
 	m.mu.Unlock()
@@ -923,4 +931,23 @@ func (m *CaptureManager) freshParkingReading() (parkingReading, bool) {
  status := m.statuses["can0"]
  if !status.Running || status.CaptureID != m.parkingCaptureID || m.parkingAt.IsZero() || time.Since(m.parkingAt) > 750*time.Millisecond { return parkingReading{}, false }
  return m.parkingSample, true
+}
+
+ // Recording gates are independent of receiver lifetime. Disabling a gate
+ // leaves already queued frames available to drain before closing a window.
+func (m *CaptureManager) setRecording(name string, enabled bool) {
+ m.mu.Lock()
+ defer m.mu.Unlock()
+ if m.recording == nil { m.recording = make(map[string]bool) }
+ m.recording[name] = enabled
+}
+func (m *CaptureManager) receiveTotals() (int64, bool) {
+ m.mu.Lock()
+ defer m.mu.Unlock()
+ var received int64
+ var recording bool
+ for name,status := range m.statuses {
+  if status.Running { received += status.FramesReceived; recording = recording || m.recording[name] }
+ }
+ return received,recording
 }
