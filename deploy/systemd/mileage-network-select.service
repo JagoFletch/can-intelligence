@@ -1,0 +1,13 @@
+[Unit]
+Description=Select mileage logger HOME or VAN network mode
+Wants=NetworkManager.service
+After=NetworkManager.service
+Before=multi-user.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mileage-network-select
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
