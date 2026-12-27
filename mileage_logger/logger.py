@@ -67,11 +67,21 @@ class Logger:
                 self.db.execute("UPDATE shifts SET state=?,record=? WHERE id=?",(state,json.dumps(record),ident))
         self.id,self.state,self.record = ident,state,record
 
+    def cancel(self):
+        """Cancel only the current unfinished session, retaining its audit record."""
+        if self.state in ("idle","complete","cancelled"):
+            return False
+        record=dict(self.record)
+        record["cancelled_at"]=self.clock().isoformat(timespec="minutes")
+        record["cancelled_from_state"]=self.state
+        self.persist("cancelled",record)
+        return True
+
     def press(self, button):
         state, record = self.state, dict(self.record)
         if button not in (1,2,3):
             return
-        if state in ("idle","complete"):
+        if state in ("idle","complete","cancelled"):
             if button != 1:
                 return
             stamp = self.clock()
