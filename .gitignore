@@ -24,3 +24,13 @@
 .can-export.*/
 transit-can-export-*/
 *.csv.gz
+
+# Python-generated caches
+__pycache__/
+*.py[cod]
+
+# Local provisioning secrets and private deployment exports
+/deploy/local/
+/deploy/private/
+*.nmconnection
+*.key
