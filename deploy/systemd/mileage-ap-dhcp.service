@@ -1,0 +1,10 @@
+[Unit]
+Description=Mileage logger hotspot DHCP service
+After=mileage-hostapd.service
+Requires=mileage-hostapd.service
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/dnsmasq --keep-in-foreground --conf-file=/etc/mileage-dnsmasq.conf --pid-file=/run/mileage-dnsmasq.pid
+Restart=on-failure
+RestartSec=3
