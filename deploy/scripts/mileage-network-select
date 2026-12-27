@@ -1,0 +1,142 @@
+#!/bin/bash
+set -u
+
+LOG_TAG="mileage-network-select"
+GPIO_CHIP="gpiochip0"
+GPIO_LINE="26"
+HOME_PROFILE="Mileage-HOME"
+
+log() {
+    logger -t "$LOG_TAG" "$1"
+    echo "$1"
+}
+
+stop_van_services() {
+    systemctl stop mileage-ap-dhcp.service 2>/dev/null || true
+    systemctl stop mileage-hostapd.service 2>/dev/null || true
+}
+
+activate_home() {
+    log "Stopping VAN hotspot services"
+    stop_van_services
+
+    log "Returning wlan0 to NetworkManager"
+    ip link set wlan0 down 2>/dev/null || true
+    ip -4 address flush dev wlan0 2>/dev/null || true
+
+    if ! nmcli device set wlan0 managed yes; then
+        log "ERROR: Could not return wlan0 to NetworkManager"
+        return 1
+    fi
+
+    log "Enabling automatic connection for saved HOME networks"
+    nmcli connection modify Chilly connection.autoconnect yes connection.autoconnect-priority 10 || return 1
+    nmcli connection modify "$HOME_PROFILE" connection.autoconnect yes connection.autoconnect-priority 0 || return 1
+
+    log "Requesting a Wi-Fi scan"
+    nmcli device wifi rescan ifname wlan0 2>/dev/null || true
+
+    log "Allowing NetworkManager to select an available HOME Wi-Fi network"
+
+    for attempt in $(seq 1 45); do
+        ACTIVE_PROFILE=$(nmcli -g GENERAL.CONNECTION device show wlan0 2>/dev/null)
+
+        if nmcli -g GENERAL.STATE device show wlan0 2>/dev/null | grep -q "^100" \
+           && { [ "$ACTIVE_PROFILE" = "Mileage-HOME" ] || [ "$ACTIVE_PROFILE" = "Chilly" ]; } \
+           && ip -4 -o addr show dev wlan0 scope global | grep -q .; then
+            log "HOME Wi-Fi activated and verified: $ACTIVE_PROFILE"
+            return 0
+        fi
+        sleep 1
+    done
+
+    log "ERROR: Neither saved HOME Wi-Fi network connected within 45 seconds"
+    return 1
+}
+
+activate_van() {
+    log "Stopping any previous hotspot services"
+    stop_van_services
+
+    log "Giving wlan0 exclusively to hostapd"
+    nmcli device set wlan0 managed no || return 1
+
+    ip link set wlan0 down || return 1
+    ip -4 address flush dev wlan0 || return 1
+    ip address add 192.168.50.1/24 dev wlan0 || return 1
+    ip link set wlan0 up || return 1
+
+    log "Starting secure WPA2 hotspot"
+    if ! systemctl start mileage-hostapd.service; then
+        log "ERROR: hostapd failed to start"
+        return 1
+    fi
+
+    if ! systemctl is-active --quiet mileage-hostapd.service; then
+        log "ERROR: hostapd is not active"
+        return 1
+    fi
+
+    log "Starting DHCP service"
+    if ! systemctl start mileage-ap-dhcp.service; then
+        log "ERROR: DHCP service failed to start"
+        return 1
+    fi
+
+    if ! systemctl is-active --quiet mileage-ap-dhcp.service; then
+        log "ERROR: DHCP service is not active"
+        return 1
+    fi
+
+    log "VAN hotspot and DHCP are active"
+    return 0
+}
+
+log "Starting network mode selection"
+
+if GPIO_VALUE=$(/usr/bin/gpioget \
+    --chip "$GPIO_CHIP" \
+    --bias pull-up \
+    --numeric "$GPIO_LINE" 2>/dev/null); then
+    :
+else
+    GPIO_VALUE="1"
+    log "WARNING: GPIO read failed; defaulting to HOME"
+fi
+
+NM_READY=0
+for attempt in $(seq 1 30); do
+    if nmcli -t -f RUNNING general 2>/dev/null | grep -qx running; then
+        NM_READY=1
+        break
+    fi
+    sleep 1
+done
+
+if [ "$NM_READY" -ne 1 ]; then
+    log "ERROR: NetworkManager did not become ready"
+    exit 1
+fi
+
+case "$GPIO_VALUE" in
+    0)
+        log "Switch indicates VAN mode"
+        if activate_van; then
+            log "VAN mode selection finished"
+        else
+            log "ERROR: VAN startup failed; attempting HOME fallback"
+            stop_van_services
+            activate_home || exit 1
+        fi
+        ;;
+    1)
+        log "Switch indicates HOME mode"
+        activate_home || exit 1
+        ;;
+    *)
+        log "WARNING: Unexpected GPIO value; defaulting to HOME"
+        activate_home || exit 1
+        ;;
+esac
+
+log "Network mode selection finished"
