@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 from gpiozero import Button
 from luma.core.interface.serial import i2c
 from luma.oled.device import ssd1306
-from logger import Logger, EVENTS, LABELS, short_date, remaining_time, countdown_phase
+from logger import Logger, EVENTS, LABELS, short_date, remaining_time
 
 def display_time(value):
     if not value:
@@ -31,7 +31,6 @@ def main():
     large=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",25)
     bold=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",15)
     prompt_font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",11)
-    clock_font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",19)
     events=queue.Queue()
     buttons=[]
     for i,pin in enumerate(args.buttons,1):
@@ -82,9 +81,9 @@ def main():
             else:
                 line(12,display_time(r.get("shift_start_time"))+"-"+display_time(r.get("shift_end_time")))
                 stamp=logger.clock()
-                centre(23,countdown_phase(r,stamp))
-                # Compact countdown so the status and next action remain visible.
-                centre(33,remaining_time(r,stamp),clock_font)
+                # Unlabelled countdown: pre-start and in-shift timing still
+                # switch automatically in remaining_time().
+                centre(23,remaining_time(r,stamp),large)
                 index=int(state.split("_")[1])
                 prompt(50,"Log "+LABELS[index] if index!=3 else "Log last delivery")
         screen.display(img)
