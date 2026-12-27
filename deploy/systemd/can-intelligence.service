@@ -1,0 +1,17 @@
+[Unit]
+Description=CAN Intelligence
+Requires=mileage-can-interface-setup.service
+After=network.target mileage-can-interface-setup.service
+
+[Service]
+Type=simple
+User=root
+Group=root
+WorkingDirectory=/opt/can-intelligence
+ExecStart=/opt/can-intelligence/can-intelligence
+Restart=on-failure
+RestartSec=5
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
