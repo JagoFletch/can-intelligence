@@ -49,6 +49,33 @@ class LoggerTests(unittest.TestCase):
             stamp=dt.datetime(2026,12,27,h,m,tzinfo=UK)
             self.assertEqual(countdown_phase(r,stamp),label)
             self.assertEqual(remaining_time(r,stamp),remaining)
+    def test_cancel(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"shifts.db"
+            l=Logger(path,mileage=lambda:142443)
+            self.assertFalse(l.cancel())
+            l.press(1);l.press(1)
+            for _ in range(10):l.press(1)
+            self.assertEqual(l.state,"complete")
+            first=l.id
+            l.press(1);l.press(1)
+            for _ in range(8):l.press(1)
+            self.assertEqual(l.state,"event_2")
+            cancelled=l.id
+            self.assertTrue(l.cancel())
+            self.assertEqual(l.record["cancelled_from_state"],"event_2")
+            self.assertIsNone(l.poll_mileage())
+            l.close()
+            l=Logger(path,mileage=lambda:142443)
+            self.assertEqual(l.state,"cancelled")
+            self.assertFalse(l.cancel())
+            l.press(1)
+            self.assertEqual(l.state,"await_logging")
+            self.assertNotEqual(l.id,cancelled)
+            self.assertEqual(l.db.execute("SELECT state FROM shifts WHERE id=?",(first,)).fetchone()[0],"complete")
+            self.assertEqual(l.db.execute("SELECT state FROM shifts WHERE id=?",(cancelled,)).fetchone()[0],"cancelled")
+            l.close()
+
     def test_unavailable(self):
         with tempfile.TemporaryDirectory() as tmp:
             def unavailable():raise ValueError("Unavailable")
