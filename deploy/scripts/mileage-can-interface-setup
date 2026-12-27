@@ -1,0 +1,39 @@
+#!/bin/bash
+set -eu
+
+MODE_FILE="/run/mileage-mode"
+
+if [ ! -r "$MODE_FILE" ]; then
+    echo "ERROR: Verified network mode is unavailable"
+    exit 1
+fi
+
+MODE="$(cat "$MODE_FILE")"
+
+case "$MODE" in
+    HOME)
+        echo "HOME mode: preparing virtual CAN"
+
+        modprobe vcan
+
+        if [ ! -d /sys/class/net/vcan0 ]; then
+            ip link add dev vcan0 type vcan
+        fi
+
+        ip link set dev vcan0 up
+
+        if ! ip -o link show dev vcan0 | grep -q '<[^>]*UP'; then
+            echo "ERROR: vcan0 could not be verified as UP"
+            exit 1
+        fi
+
+        echo "Virtual CAN interface vcan0 is ready"
+        ;;
+    VAN)
+        echo "VAN mode: leaving CAN interfaces untouched"
+        ;;
+    *)
+        echo "ERROR: Invalid network mode: $MODE"
+        exit 1
+        ;;
+esac
