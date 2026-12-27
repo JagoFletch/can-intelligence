@@ -1,0 +1,17 @@
+[Unit]
+Description=Mileage Logger - OLED and GPIO Controls
+Wants=can-intelligence.service
+After=can-intelligence.service
+
+[Service]
+Type=simple
+User=mileage
+Group=mileage
+SupplementaryGroups=i2c gpio
+WorkingDirectory=/opt/can-intelligence/mileage_logger
+ExecStart=/usr/bin/python3 -u /opt/can-intelligence/mileage_logger/display.py --db /home/mileage/mileage-logger.db --buttons 17 27 22 --address 0x3C
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
