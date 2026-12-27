@@ -40,6 +40,8 @@ type Status struct {
 	DatabaseFrames         int64  `json:"database_frames"`
 	DatabaseCaptures       int64  `json:"database_captures"`
 	DatabaseMessages       int64  `json:"database_messages"`
+	LiveFramesReceived int64 `json:"live_frames_received"`
+	RecordingActive bool `json:"recording_active"`
 	ReceiverRunning        bool   `json:"receiver_running"`
 	ServerTime             string `json:"server_time"`
 	Mode                   string `json:"mode"`
@@ -85,6 +87,7 @@ func main() {
 	}
 
 	captureManager := NewCaptureManager(db)
+	captureManager.sessionOnly = true
 	app := &App{db: db, capture: captureManager, odometer: NewOdometerState(), odometerTest: NewOdometerDiscoveryState()}
 
 	receiverContext, receiverCancel := context.WithCancel(context.Background())
@@ -453,6 +456,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 
 	if a.capture != nil {
 		status.ReceiverRunning = a.capture.getStatus().Running
+		status.LiveFramesReceived, status.RecordingActive = a.capture.receiveTotals()
 	}
 	status.OdometerStatus = "Waiting for live HS-CAN 0x342"
 	if sourceErr != nil || source.networkType != "physical" || source.interfaceName != "can0" {
@@ -1209,8 +1213,8 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
         <div class="metric-note" id="live-odometer-note">Waiting for live HS-CAN 0x342</div>
       </div>
       <div class="traffic-card glass">
-        <div class="traffic-head"><h3>Recorded traffic</h3><span class="traffic-rate" id="traffic-rate">—</span></div>
-        <svg class="traffic-plot" viewBox="0 0 360 126" preserveAspectRatio="none" role="img" aria-label="Recorded frames per second over recent samples">
+        <div class="traffic-head"><h3>Live received traffic</h3><span class="traffic-rate" id="traffic-rate">—</span></div>
+        <svg class="traffic-plot" viewBox="0 0 360 126" preserveAspectRatio="none" role="img" aria-label="Received frames per second over recent samples">
           <defs><linearGradient id="traffic-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ff9252" stop-opacity=".25"/><stop offset="100%" stop-color="#ff9252" stop-opacity="0"/></linearGradient></defs>
           <path d="M0 30H360M0 70H360M0 110H360" stroke="rgba(255,255,255,.07)" fill="none"/>
           <path id="traffic-area" fill="url(#traffic-fill)"/>
@@ -1220,7 +1224,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
       </div>
     </div>
     <div class="overview-status glass">
-      <div><div class="metric-label">Receiver</div><div class="metric-value" id="receiver-status">Checking</div><div class="metric-note">Passive capture</div></div>
+      <div><div class="metric-label">Receiver</div><div class="metric-value" id="receiver-status">Checking</div><div class="metric-note" id="recording-state">Recording paused</div></div>
       <div><div class="metric-label">Capture source</div><div class="metric-value" id="selected-capture-source">—</div><div class="metric-note" id="interface-note">Checking interface</div></div>
       <div><div class="metric-label">USB adapter</div><div class="metric-value" id="adapter">Checking</div><div class="metric-note" id="adapter-note">CANable V2</div></div>
     </div>
@@ -1697,7 +1701,7 @@ function resetTraffic() {
 }
 function updateTraffic(s) {
   const now = performance.now();
-  const total = Number(s.database_frames);
+  const total = Number(s.live_frames_received);
   if (!Number.isFinite(total) || !s.receiver_running) {resetTraffic();return;}
   if (trafficPrevious && (trafficPrevious.mode !== s.mode || total < trafficPrevious.total || now-trafficPrevious.time > 12000)) resetTraffic();
   if (trafficPrevious) {
@@ -1815,6 +1819,7 @@ async function refresh() {
     setText('captures', s.database_captures.toLocaleString());
     setText('messages', s.database_messages.toLocaleString());
     setText('receiver-status',s.receiver_running?'Running':'Waiting');
+    setText('recording-state',s.recording_active?'Discovery recording active':'Recording paused · live listening');
     const statusDot=$('system-status-dot');
     if(statusDot)statusDot.className='dot '+(s.receiver_running?'good':'warn');
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
@@ -2082,7 +2087,7 @@ async function refreshManualSessions(preferredSessionID=0) {
       if(state.timer){clearInterval(state.timer);state.timer=null;}
       state.sessionID=0;state.status="";state.cursor=0;state.messages=new Map();
       renderManualGrid(new Set(),network);
-      setText("manual-grid-status-"+network,"No activity session · receiver remains automatic");
+      setText("manual-grid-status-"+network,"No activity session · recording paused");
     }
   }
   const selected=manualGridStates[manualGridInspectorNetwork];
@@ -2101,7 +2106,7 @@ async function refreshManualSessions(preferredSessionID=0) {
   renderActivityMode();updateManualSessionControls();
   setText("manual-session-status",activeCount
     ?activeCount+" independent CAN activity session(s) recording. Both physical networks are monitored concurrently when available."
-    :"No active activity sessions. The automatic CAN receiver remains running.");
+    :"No active activity sessions. Raw recording paused; live receivers remain running.");
 }
 
 function renderManualActivity() {
