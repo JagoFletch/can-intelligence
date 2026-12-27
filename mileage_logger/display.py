@@ -8,7 +8,7 @@ from PIL import Image, ImageDraw, ImageFont
 from gpiozero import Button
 from luma.core.interface.serial import i2c
 from luma.oled.device import ssd1306
-from logger import Logger, EVENTS, LABELS, short_date, remaining_time
+from logger import Logger, EVENTS, LABELS, short_date, remaining_time, countdown_phase
 
 def display_time(value):
     if not value:
@@ -29,6 +29,9 @@ def main():
     screen=ssd1306(i2c(port=args.bus,address=args.address),width=128,height=64)
     font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",10)
     large=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",25)
+    bold=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",15)
+    prompt_font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",11)
+    clock_font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",19)
     events=queue.Queue()
     buttons=[]
     for i,pin in enumerate(args.buttons,1):
@@ -38,6 +41,8 @@ def main():
 
     live_miles = None
     next_poll = 0.0
+    next_draw = 0.0
+    prompt_since = time.monotonic()
 
     def draw(message=None):
         img=Image.new("1",(128,64))
@@ -45,39 +50,43 @@ def main():
         def line(y,s): d.text((0,y),s,font=font,fill=1,anchor="lt")
         def right(y,s): d.text((127,y),s,font=font,fill=1,anchor="rt")
         def centre(y,s,f=font): d.text((64,y),s,font=f,fill=1,anchor="mt")
+        def prompt(y,s):
+            inverted=int((time.monotonic()-prompt_since)*2)%2==0
+            if inverted:
+                d.rectangle((0,y,127,min(y+13,63)),fill=1)
+            d.text((64,y+1),s,font=prompt_font,fill=0 if inverted else 1,anchor="mt")
         r=logger.record
         state=logger.state
         if message:
             for i,s in enumerate(message):
                 centre(12+i*12,s)
-        elif state=="idle":
-            centre(16,"Mileage logger")
-            centre(36,"Ready")
+        elif state in ("idle","complete"):
+            centre(14,"Press to begin",bold)
+            centre(34,"a session",bold)
         else:
             line(0,short_date(r["shift_date"]))
-            right(0,str(r["mileage_start"]))
-            current=r.get("end_mileage") if state=="complete" else live_miles
-            delta=current-r["mileage_start"] if current is not None and current>=r["mileage_start"] else None
+            start_miles=r.get("mileage_start")
+            right(0,str(start_miles) if start_miles is not None else "------")
+            current=live_miles
+            delta=current-start_miles if start_miles is not None and current is not None and current>=start_miles else None
             right(12,"+"+str(delta) if delta is not None else "+--")
-            if state.startswith(("start_","end_")):
+            if state=="await_logging":
+                prompt(50,"Start logging")
+            elif state.startswith(("start_","end_")):
                 kind,phase=state.split("_")
-                centre(25,"Select "+kind+" time")
-                centre(37,display_time(r["selection"]),large)
-                if phase=="hour": d.line((26,62,55,62),fill=1,width=2)
-                elif phase=="minute": d.line((73,62,102,62),fill=1,width=2)
+                # Leave a dedicated bottom row for the instruction.
+                centre(23,display_time(r["selection"]),large)
+                if phase=="hour": d.line((26,47,55,47),fill=1,width=2)
+                elif phase=="minute": d.line((73,47,102,47),fill=1,width=2)
+                prompt(50,"Select "+kind+" time")
             else:
                 line(12,display_time(r.get("shift_start_time"))+"-"+display_time(r.get("shift_end_time")))
-                if state=="complete":
-                    centre(26,"Shift saved")
-                    line(40,"Last "+display_time(r[EVENTS[3]]))
-                    line(52,"End "+str(r["end_mileage"]))
-                else:
-                    centre(26,remaining_time(r,logger.clock()),large)
-                    index=int(state.split("_")[1])
-                    if index:
-                        line(52,LABELS[index-1]+" "+display_time(r[EVENTS[index-1]]))
-                    else:
-                        centre(52,"Cage scan")
+                stamp=logger.clock()
+                centre(23,countdown_phase(r,stamp))
+                # Compact countdown so the status and next action remain visible.
+                centre(33,remaining_time(r,stamp),clock_font)
+                index=int(state.split("_")[1])
+                prompt(50,"Log "+LABELS[index] if index!=3 else "Log last delivery")
         screen.display(img)
 
     try:
@@ -89,10 +98,17 @@ def main():
                 n=None
             if n is not None:
                 try:
+                    old_state=logger.state
                     result=logger.press(n)
+                    if logger.state!=old_state:
+                        prompt_since=time.monotonic()
                     if result=="started":
                         live_miles=logger.record["mileage_start"]
                         draw(["Logging session","started"])
+                        time.sleep(1.5)
+                        while not events.empty(): events.get_nowait()
+                    if logger.state=="complete" and old_state!="complete":
+                        draw(["Shift saved","End "+str(logger.record["end_mileage"])])
                         time.sleep(1.5)
                         while not events.empty(): events.get_nowait()
                     draw()
@@ -102,11 +118,13 @@ def main():
                     while not events.empty(): events.get_nowait()
                     draw()
             if time.monotonic()>=next_poll:
-                if logger.state not in ("idle","complete"):
+                if logger.state not in ("idle","complete","await_logging"):
                     try: live_miles=logger.mileage()
                     except Exception: live_miles=None
                 next_poll=time.monotonic()+2
+            if time.monotonic()>=next_draw:
                 draw()
+                next_draw=time.monotonic()+.2
     finally:
         for b in buttons:b.close()
         logger.close()
