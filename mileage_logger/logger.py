@@ -81,11 +81,10 @@ class Logger:
             if button != 1:
                 return
             stamp = self.clock()
-            miles = self.mileage()
             # Round to nearest quarter hour, including midnight rollover.
             rounded = (stamp + dt.timedelta(minutes=7,seconds=30)).replace(second=0,microsecond=0)
             rounded = rounded.replace(minute=rounded.minute//15*15)
-            self.persist("start_select",{"shift_date":stamp.strftime("%d/%m/%Y"),"mileage_start":miles,
+            self.persist("start_select",{"shift_date":stamp.strftime("%d/%m/%Y"),
                 "session_started_at":stamp.isoformat(timespec="minutes"),"selection":rounded.isoformat(timespec="minutes")})
             return "started"
         if state.startswith(("start_","end_")):
@@ -124,14 +123,46 @@ class Logger:
         if state.startswith("event_") and button==1:
             index=int(state.split("_")[1])
             stamp=self.clock()
-            if index==3:
-                miles=self.mileage()
-                if miles<record["mileage_start"]:
-                    raise ValueError("Mileage below start")
-                record["end_mileage"]=miles
             record[EVENTS[index]]=stamp.strftime("%H:%M")
             record[EVENTS[index]+"_at"]=stamp.isoformat(timespec="minutes")
-            self.persist("complete" if index==3 else "event_"+str(index+1),record)
+            if index==1:
+                # Replace any pre-departure mileage from older unfinished sessions.
+                record.pop("mileage_start",None)
+                record.pop("mileage_start_at",None)
+                record["mileage_start_pending"]=True
+            if index==3:
+                record["end_mileage_pending"]=True
+            self.persist("finishing" if index==3 else "event_"+str(index+1),record)
+            if index in (1,3):
+                self.poll_mileage()
+
+    def poll_mileage(self):
+        """Resolve durable pending readings; never overwrite a captured start."""
+        if self.state not in ("event_2","event_3","finishing"):
+            return None
+        try:
+            miles=self.mileage()
+        except Exception:
+            return None
+        record=dict(self.record)
+        stamp=self.clock().isoformat(timespec="minutes")
+        changed=False
+        if record.get("mileage_start_pending"):
+            record["mileage_start"]=miles
+            record["mileage_start_at"]=stamp
+            record["mileage_start_pending"]=False
+            changed=True
+        if self.state=="finishing" and record.get("end_mileage_pending"):
+            if changed or record.get("mileage_start") is None or miles<record["mileage_start"]:
+                if changed:self.persist(self.state,record)
+                return None
+            record["end_mileage"]=miles
+            record["end_mileage_at"]=stamp
+            record["end_mileage_pending"]=False
+            self.persist("complete",record)
+        elif changed:
+            self.persist(self.state,record)
+        return miles
 
     def close(self):
         self.db.close()
