@@ -21,8 +21,17 @@ def short_date(value):
     suffix = "th" if 11 <= day <= 13 else {1:"st",2:"nd",3:"rd"}.get(day%10,"th")
     return date.strftime("%a ") + str(day) + suffix
 
-def remaining_time(record, stamp):
+def countdown_phase(record, stamp):
+    start = record.get("shift_start_at")
+    if start and stamp.timestamp() < dt.datetime.fromisoformat(start).timestamp():
+        return "Until start"
     end = record.get("shift_end_at")
+    if end and stamp.timestamp() >= dt.datetime.fromisoformat(end).timestamp():
+        return "Shift time ended"
+    return "Until end"
+
+def remaining_time(record, stamp):
+    end = record.get("shift_start_at") if countdown_phase(record, stamp) == "Until start" else record.get("shift_end_at")
     if not end:
         return "--:--"
     seconds = dt.datetime.fromisoformat(end).timestamp() - stamp.timestamp()
@@ -66,12 +75,18 @@ class Logger:
             if button != 1:
                 return
             stamp = self.clock()
+            self.persist("await_logging",{"shift_date":stamp.strftime("%d/%m/%Y")},new=True)
+            return
+        if state == "await_logging":
+            if button != 1:
+                return
+            stamp = self.clock()
             miles = self.mileage()
             # Round to nearest quarter hour, including midnight rollover.
             rounded = (stamp + dt.timedelta(minutes=7,seconds=30)).replace(second=0,microsecond=0)
             rounded = rounded.replace(minute=rounded.minute//15*15)
             self.persist("start_select",{"shift_date":stamp.strftime("%d/%m/%Y"),"mileage_start":miles,
-                "session_started_at":stamp.isoformat(timespec="minutes"),"selection":rounded.isoformat(timespec="minutes")},new=True)
+                "session_started_at":stamp.isoformat(timespec="minutes"),"selection":rounded.isoformat(timespec="minutes")})
             return "started"
         if state.startswith(("start_","end_")):
             kind, phase = state.split("_")
