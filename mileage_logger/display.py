@@ -33,17 +33,13 @@ def main():
     prompt_font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",11)
     events=queue.Queue()
     buttons=[]
-    # B1 is classified on release, so a long press cannot also log an event.
+    # Keep GPIO callbacks free of database and display work.
     b1_started = None
+    b1_can_cancel = False
     def b1_down():
-        nonlocal b1_started
-        b1_started = time.monotonic()
+        events.put_nowait(("down",time.monotonic()))
     def b1_up():
-        nonlocal b1_started
-        if b1_started is not None:
-            elapsed = time.monotonic()-b1_started
-            b1_started = None
-            events.put_nowait("cancel" if elapsed>=3 else 1)
+        events.put_nowait(("up",time.monotonic()))
     for i,pin in enumerate(args.buttons,1):
         b=Button(pin,pull_up=True,bounce_time=.08)
         if i==1:
@@ -74,6 +70,14 @@ def main():
         if message:
             for i,s in enumerate(message):
                 centre(12+i*12,s)
+        elif b1_started is not None and b1_can_cancel:
+            elapsed=max(0,min(3,time.monotonic()-b1_started))
+            centre(8,"Hold to cancel",prompt_font)
+            d.rectangle((8,30,119,43),outline=1)
+            filled=int(108*elapsed/3)
+            if filled:
+                d.rectangle((10,32,9+filled,41),fill=1)
+            centre(51,"Release to abort")
         elif state in ("idle","complete","cancelled"):
             centre(14,"Press to begin",bold)
             centre(34,"a session",bold)
@@ -111,9 +115,32 @@ def main():
         draw()
         while True:
             try:
-                n=events.get(timeout=.25)
+                n=events.get(timeout=.05)
             except queue.Empty:
                 n=None
+            if isinstance(n,tuple):
+                edge,stamp=n
+                n=None
+                if edge=="down":
+                    b1_started=stamp
+                    b1_can_cancel=logger.state not in ("idle","complete","cancelled")
+                elif b1_started is not None:
+                    elapsed=stamp-b1_started
+                    if b1_can_cancel and elapsed>=3:
+                        n="cancel"
+                    elif elapsed<.5:
+                        n=1
+                    b1_started=None
+                    b1_can_cancel=False
+                    draw()
+            # Trigger at the deadline while held, not on release.
+            if b1_started is not None:
+                if b1_can_cancel and time.monotonic()-b1_started>=3:
+                    b1_started=None
+                    b1_can_cancel=False
+                    n="cancel"
+                else:
+                    n=None
             if n is not None:
                 try:
                     old_state=logger.state
@@ -143,7 +170,7 @@ def main():
                     time.sleep(1.5)
                     while not events.empty(): events.get_nowait()
                     draw()
-            if time.monotonic()>=next_poll:
+            if b1_started is None and time.monotonic()>=next_poll:
                 if logger.state in ("event_2","event_3","finishing"):
                     old_state=logger.state
                     try: live_miles=logger.poll_mileage()
@@ -156,7 +183,7 @@ def main():
                 next_poll=time.monotonic()+2
             if time.monotonic()>=next_draw:
                 draw()
-                next_draw=time.monotonic()+.2
+                next_draw=time.monotonic()+(.1 if b1_started is not None and b1_can_cancel else .2)
     finally:
         for b in buttons:b.close()
         logger.close()
