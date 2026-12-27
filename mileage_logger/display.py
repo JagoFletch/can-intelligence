@@ -78,6 +78,10 @@ def main():
                 if phase=="hour": d.line((26,47,55,47),fill=1,width=2)
                 elif phase=="minute": d.line((73,47,102,47),fill=1,width=2)
                 prompt(50,"Select "+kind+" time")
+            elif state=="finishing":
+                line(12,display_time(r.get("shift_start_time"))+"-"+display_time(r.get("shift_end_time")))
+                centre(28,"Saving mileage",prompt_font)
+                prompt(50,"Waiting for mileage")
             else:
                 line(12,display_time(r.get("shift_start_time"))+"-"+display_time(r.get("shift_end_time")))
                 stamp=logger.clock()
@@ -102,13 +106,13 @@ def main():
                     if logger.state!=old_state:
                         prompt_since=time.monotonic()
                     if result=="started":
-                        live_miles=logger.record["mileage_start"]
+                        live_miles=None
                         draw(["Logging session","started"])
                         time.sleep(1.5)
                         while not events.empty(): events.get_nowait()
                     if logger.state=="complete" and old_state!="complete":
-                        draw(["Shift saved","End "+str(logger.record["end_mileage"])])
-                        time.sleep(1.5)
+                        draw(["Session ended","and logged"])
+                        time.sleep(3)
                         while not events.empty(): events.get_nowait()
                     draw()
                 except Exception as e:
@@ -117,9 +121,15 @@ def main():
                     while not events.empty(): events.get_nowait()
                     draw()
             if time.monotonic()>=next_poll:
-                if logger.state not in ("idle","complete","await_logging"):
-                    try: live_miles=logger.mileage()
+                if logger.state in ("event_2","event_3","finishing"):
+                    old_state=logger.state
+                    try: live_miles=logger.poll_mileage()
                     except Exception: live_miles=None
+                    if old_state!="complete" and logger.state=="complete":
+                        draw(["Session ended","and logged"])
+                        time.sleep(3)
+                        while not events.empty(): events.get_nowait()
+                        draw()
                 next_poll=time.monotonic()+2
             if time.monotonic()>=next_draw:
                 draw()
