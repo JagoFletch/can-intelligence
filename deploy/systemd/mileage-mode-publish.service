@@ -1,0 +1,13 @@
+[Unit]
+Description=Publish verified mileage HOME or VAN mode
+Requires=mileage-network-select.service
+After=mileage-network-select.service
+Before=can-intelligence.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mileage-mode-publish
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
