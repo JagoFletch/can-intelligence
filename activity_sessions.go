@@ -97,6 +97,8 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusServiceUnavailable, map[string]string{"error": "Continuous CAN receiver is not available"})
 		return
 	}
+	a.capture.activityMu.Lock()
+	defer a.capture.activityMu.Unlock()
 	var request struct {
 		AnalysisMode string `json:"analysis_mode"`
 		Interface    string `json:"interface"`
@@ -187,6 +189,7 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot commit activity session: " + err.Error()})
 		return
 	}
+	a.capture.setRecording(interfaceName, true)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "session": activitySession{
 			ID: id, NetworkID: networkID, Interface: captureStatus.Interface,
@@ -210,6 +213,7 @@ func (a *App) handleActivitySessionEnd(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "A valid session_id is required; no session was ended"})
 		return
 	}
+	if a.capture != nil { a.capture.activityMu.Lock(); defer a.capture.activityMu.Unlock() }
 	// Resolve the selected session's network before draining that receiver.
 	var interfaceName string
 	if err := a.db.QueryRow(`SELECT interface FROM activity_sessions WHERE id = ? AND status = 'active'`, request.SessionID).Scan(&interfaceName); err != nil {
@@ -219,6 +223,12 @@ func (a *App) handleActivitySessionEnd(w http.ResponseWriter, r *http.Request) {
 		}
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot determine the selected session network: " + err.Error()})
 		return
+	}
+	// Close the recording gate before draining. Restore it if ending fails.
+	ended := false
+	if a.capture != nil && a.capture.sessionOnly {
+		a.capture.setRecording(interfaceName, false)
+		defer func(){ if !ended { a.capture.setRecording(interfaceName, true) } }()
 	}
 	// Drain only the selected network; the other CAN receiver continues normally.
 	if a.capture != nil {
@@ -264,6 +274,8 @@ func (a *App) handleActivitySessionEnd(w http.ResponseWriter, r *http.Request) {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "Cannot commit activity session end: " + err.Error()})
 		return
 	}
+	ended = true
+	if a.capture != nil { a.capture.setRecording(interfaceName, false) }
 	writeJSON(w, http.StatusOK, map[string]any{
 		"ok": true, "session_id": id, "started_at_frame_id": startFrameID,
 		"ended_at_frame_id": endFrameID, "ended_at": now,
