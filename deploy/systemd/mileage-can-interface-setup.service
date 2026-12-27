@@ -1,0 +1,13 @@
+[Unit]
+Description=Prepare the selected CAN capture interface
+Requires=mileage-mode-publish.service
+After=mileage-mode-publish.service
+Before=can-intelligence.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mileage-can-interface-setup
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target
