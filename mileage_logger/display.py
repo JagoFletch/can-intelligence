@@ -33,9 +33,24 @@ def main():
     prompt_font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",11)
     events=queue.Queue()
     buttons=[]
+    # B1 is classified on release, so a long press cannot also log an event.
+    b1_started = None
+    def b1_down():
+        nonlocal b1_started
+        b1_started = time.monotonic()
+    def b1_up():
+        nonlocal b1_started
+        if b1_started is not None:
+            elapsed = time.monotonic()-b1_started
+            b1_started = None
+            events.put_nowait("cancel" if elapsed>=3 else 1)
     for i,pin in enumerate(args.buttons,1):
         b=Button(pin,pull_up=True,bounce_time=.08)
-        b.when_pressed=lambda n=i:events.put_nowait(n)
+        if i==1:
+            b.when_pressed=b1_down
+            b.when_released=b1_up
+        else:
+            b.when_pressed=lambda n=i:events.put_nowait(n)
         buttons.append(b)
 
     live_miles = None
@@ -59,7 +74,7 @@ def main():
         if message:
             for i,s in enumerate(message):
                 centre(12+i*12,s)
-        elif state in ("idle","complete"):
+        elif state in ("idle","complete","cancelled"):
             centre(14,"Press to begin",bold)
             centre(34,"a session",bold)
         else:
@@ -102,7 +117,15 @@ def main():
             if n is not None:
                 try:
                     old_state=logger.state
-                    result=logger.press(n)
+                    if n=="cancel":
+                        if logger.cancel():
+                            live_miles=None
+                            draw(["Session cancelled"])
+                            time.sleep(2)
+                            while not events.empty(): events.get_nowait()
+                        result=None
+                    else:
+                        result=logger.press(n)
                     if logger.state!=old_state:
                         prompt_since=time.monotonic()
                     if result=="started":
