@@ -2,7 +2,6 @@
 import datetime as dt
 import json
 import sqlite3
-import urllib.request
 from zoneinfo import ZoneInfo
 
 UK = ZoneInfo("Europe/London")
@@ -39,6 +38,7 @@ def remaining_time(record, stamp):
     return f"{minutes//60:02d}:{minutes%60:02d}"
 
 def odometer():
+    import urllib.request
     with urllib.request.urlopen("http://127.0.0.1:8090/api/status", timeout=2) as response:
         data = json.load(response)
     if not data.get("odometer_ready") or data.get("network_type") != "physical":

@@ -5,7 +5,7 @@ import time
 from pathlib import Path
 from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont
-from gpiozero import Button
+import lgpio
 from luma.core.interface.serial import i2c
 from luma.oled.device import ssd1306
 from logger import Logger, EVENTS, LABELS, short_date, remaining_time
@@ -32,7 +32,8 @@ def main():
     bold=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",15)
     prompt_font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",11)
     events=queue.Queue()
-    buttons=[]
+    callbacks=[]
+    gpio_handle=lgpio.gpiochip_open(0)
     # Keep GPIO callbacks free of database and display work.
     b1_started = None
     b1_can_cancel = False
@@ -40,21 +41,47 @@ def main():
         events.put_nowait(("down",time.monotonic()))
     def b1_up():
         events.put_nowait(("up",time.monotonic()))
-    for i,pin in enumerate(args.buttons,1):
-        b=Button(pin,pull_up=True,bounce_time=.08)
-        if i==1:
-            b.when_pressed=b1_down
-            b.when_released=b1_up
-        else:
-            b.when_pressed=lambda n=i:events.put_nowait(n)
-        buttons.append(b)
+    def button_edge(chip, gpio, level, timestamp):
+        if level not in (0, 1):
+            return
+        number = args.buttons.index(gpio) + 1
+        if number == 1:
+            if level == 0:
+                b1_down()
+            else:
+                b1_up()
+        elif level == 0:
+            events.put_nowait(number)
+
+    try:
+        for i, pin in enumerate(args.buttons, 1):
+            edges = lgpio.BOTH_EDGES if i == 1 else lgpio.FALLING_EDGE
+            lgpio.gpio_claim_alert(
+                gpio_handle, pin, edges, lgpio.SET_PULL_UP
+            )
+            lgpio.gpio_set_debounce_micros(
+                gpio_handle, pin, 80000
+            )
+            callbacks.append(
+                lgpio.callback(gpio_handle, pin, edges, button_edge)
+            )
+    except BaseException:
+        for cb in callbacks:
+            cb.cancel()
+        lgpio.gpiochip_close(gpio_handle)
+        logger.close()
+        raise
+
 
     live_miles = None
     next_poll = 0.0
     next_draw = 0.0
     prompt_since = time.monotonic()
 
+    last_frame = None
+
     def draw(message=None):
+        nonlocal last_frame
         img=Image.new("1",(128,64))
         d=ImageDraw.Draw(img)
         def line(y,s): d.text((0,y),s,font=font,fill=1,anchor="lt")
@@ -109,7 +136,12 @@ def main():
                 centre(23,remaining_time(r,stamp),large)
                 index=int(state.split("_")[1])
                 prompt(50,"Log "+LABELS[index] if index!=3 else "Log last delivery")
-        screen.display(img)
+        frame = img.tobytes()
+        if frame != last_frame:
+            screen.display(img)
+            if last_frame is None:
+                print("OLED first frame transmitted", flush=True)
+            last_frame = frame
 
     try:
         draw()
@@ -185,7 +217,9 @@ def main():
                 draw()
                 next_draw=time.monotonic()+(.1 if b1_started is not None and b1_can_cancel else .2)
     finally:
-        for b in buttons:b.close()
+        for cb in callbacks:
+            cb.cancel()
+        lgpio.gpiochip_close(gpio_handle)
         logger.close()
 
 if __name__=="__main__":
