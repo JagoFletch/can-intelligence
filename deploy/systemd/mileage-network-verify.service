@@ -1,0 +1,12 @@
+[Unit]
+Description=Verify actual HOME or VAN network connectivity
+Requires=mileage-network-select.service
+After=mileage-network-select.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/mileage-network-verify
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

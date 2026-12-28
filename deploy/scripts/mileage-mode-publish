@@ -4,65 +4,20 @@ set -eu
 MODE_FILE="/run/mileage-mode"
 TEMP_FILE="${MODE_FILE}.tmp.$$"
 
-# Never leave a stale mode marker if verification fails.
 rm -f "$MODE_FILE"
 
-MODE=""
+GPIO_VALUE=$(/usr/bin/gpioget \
+    --chip gpiochip0 \
+    --bias pull-up \
+    --numeric 26 2>/dev/null) || GPIO_VALUE="1"
 
-# HOME is valid only when NetworkManager confirms the intended
-# connection and wlan0 has an IPv4 address.
-if nmcli -g GENERAL.CONNECTION device show wlan0 2>/dev/null \
-    | grep -Eq '^Mileage-HOME(-[0-9]+)?$|^Chilly \
-    && ip -4 -o addr show dev wlan0 scope global | grep -q .; then
-    MODE="HOME"
-fi
-
-# VAN is valid only when both hotspot services are active and
-# wlan0 has the expected hotspot address.
-if [ -z "$MODE" ] \
-    && systemctl is-active --quiet mileage-hostapd.service \
-    && systemctl is-active --quiet mileage-ap-dhcp.service \
-    && ip -4 -o addr show dev wlan0 | grep -Fq "192.168.50.1/24"; then
-    MODE="VAN"
-fi
-
-if [ -z "$MODE" ]; then
-    logger -t mileage-mode-publish \
-        "ERROR: Could not verify HOME or VAN network mode"
-    rm -f "$TEMP_FILE"
-    exit 1
-fi
+case "$GPIO_VALUE" in
+    0) MODE="VAN" ;;
+    *) MODE="HOME" ;;
+esac
 
 printf '%s\n' "$MODE" > "$TEMP_FILE"
 chmod 0644 "$TEMP_FILE"
 mv -f "$TEMP_FILE" "$MODE_FILE"
 
-logger -t mileage-mode-publish "Verified network mode: $MODE"
-printf 'Verified network mode: %s\n' "$MODE"
- \
-    && ip -4 -o addr show dev wlan0 scope global | grep -q .; then
-    MODE="HOME"
-fi
-
-# VAN is valid only when both hotspot services are active and
-# wlan0 has the expected hotspot address.
-if [ -z "$MODE" ] \
-    && systemctl is-active --quiet mileage-hostapd.service \
-    && systemctl is-active --quiet mileage-ap-dhcp.service \
-    && ip -4 -o addr show dev wlan0 | grep -Fq "192.168.50.1/24"; then
-    MODE="VAN"
-fi
-
-if [ -z "$MODE" ]; then
-    logger -t mileage-mode-publish \
-        "ERROR: Could not verify HOME or VAN network mode"
-    rm -f "$TEMP_FILE"
-    exit 1
-fi
-
-printf '%s\n' "$MODE" > "$TEMP_FILE"
-chmod 0644 "$TEMP_FILE"
-mv -f "$TEMP_FILE" "$MODE_FILE"
-
-logger -t mileage-mode-publish "Verified network mode: $MODE"
-printf 'Verified network mode: %s\n' "$MODE"
+echo "Physical operating mode: $MODE"

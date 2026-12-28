@@ -1,7 +1,6 @@
 [Unit]
 Description=Mileage Logger - OLED and GPIO Controls
 Wants=can-intelligence.service
-After=can-intelligence.service
 
 [Service]
 Type=simple

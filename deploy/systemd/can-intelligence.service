@@ -1,7 +1,7 @@
 [Unit]
 Description=CAN Intelligence
 Requires=mileage-can-interface-setup.service
-After=network.target mileage-can-interface-setup.service
+After=mileage-can-interface-setup.service
 
 [Service]
 Type=simple

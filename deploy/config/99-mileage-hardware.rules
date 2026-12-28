@@ -1,0 +1,3 @@
+SUBSYSTEM=="gpio", KERNEL=="gpiochip0", TAG+="systemd"
+SUBSYSTEM=="i2c-dev", KERNEL=="i2c-1", TAG+="systemd"
+SUBSYSTEM=="rtc", KERNEL=="rtc0", TAG+="systemd"

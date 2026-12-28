@@ -8,11 +8,15 @@ die(){ echo "ERROR: $*" >&2; exit 1; }
 [[ -t 0 && -t 1 ]] || die "Use an interactive terminal"
 cd "$(dirname "$(realpath "$0")")"
 source_dir="$PWD"
+branch=$(git -c safe.directory="$source_dir" symbolic-ref --short HEAD)
+origin=$(git -c safe.directory="$source_dir" remote get-url origin)
+git -c safe.directory="$source_dir" diff --quiet HEAD -- ||
+ die "Commit tracked source changes before installing"
 [[ "$(uname -m)" == aarch64 ]] || die "64-bit ARM required"
 . /etc/os-release
 [[ "${VERSION_CODENAME:-}" == trixie ]] || die "Debian 13 Trixie required"
 [[ -f /boot/firmware/config.txt ]] || die "Raspberry Pi firmware configuration missing"
-grep -aq 'Raspberry Pi' /proc/device-tree/model || die "Raspberry Pi required"
+grep -aq 'Raspberry Pi 3 Model B Rev 1.2' /proc/device-tree/model || die "Installer currently validated for Raspberry Pi 3 Model B Rev 1.2 only"
 for path in /opt/can-intelligence /var/lib/can-intelligence /home/mileage/mileage-logger.db /etc/systemd/system/can-intelligence.service /etc/systemd/system/mileage-logger.service; do
  [[ ! -e "$path" ]] || die "Existing installation or data found at $path; installer will not overwrite it"
 done
@@ -38,22 +42,32 @@ usermod -aG i2c,gpio mileage
 python3 deploy/provision.py
 read -r -p "Optional verified backup directory (blank for empty databases): " backup
 install -d -m 0755 /opt/can-intelligence
-# Install tracked source only; no .git, caches or personal files.
-git archive HEAD | tar -xf - -C /opt/can-intelligence
+# Preserve Git history and future update capability.
+git -c safe.directory="$source_dir" clone --no-hardlinks \
+ --single-branch --branch "$branch" "$source_dir" /opt/can-intelligence
+git -C /opt/can-intelligence remote set-url origin "$origin"
 install -m 0755 "$build/can-intelligence" /opt/can-intelligence/can-intelligence
 install -d -m 0750 /var/lib/can-intelligence
 install -m 0755 deploy/scripts/mileage-* /usr/local/sbin/
 install -m 0644 deploy/systemd/*.service /etc/systemd/system/
+for dir in deploy/systemd/*.service.d; do
+ install -d -m 0755 "/etc/systemd/system/${dir##*/}"
+ install -m 0644 "$dir"/*.conf "/etc/systemd/system/${dir##*/}/"
+done
 install -m 0644 deploy/config/mileage-dnsmasq.conf /etc/mileage-dnsmasq.conf
 install -m 0644 deploy/config/modules.conf /etc/modules-load.d/mileage.conf
-# Append missing directives in an [all] section; preserve vendor configuration.
-boot=/boot/firmware/config.txt
-cp -p "$boot" "$boot.pre-can-intelligence"
-printf '\n[all]\n' >> "$boot"
-while IFS= read -r line; do
- [[ "$line" == \#* || -z "$line" ]] && continue
- grep -Fxq "$line" "$boot" || printf '%s\n' "$line" >> "$boot"
-done < deploy/config/pi-hardware.conf
+# Apply vehicle computer hardware settings.
+install -d /etc/rpi/swap.conf.d
+install -m 0644 deploy/config/99-mileage-zram.conf /etc/rpi/swap.conf.d/
+install -m 0644 deploy/config/mileage-hardware.conf /etc/modules-load.d/
+install -m 0644 deploy/config/mileage-headless.conf /etc/modprobe.d/
+install -m 0644 deploy/config/99-mileage-hardware.rules /etc/udev/rules.d/
+python3 deploy/configure-boot.py
+
+if [[ -d /etc/cloud ]]; then
+ touch /etc/cloud/cloud-init.disabled
+fi
+
 timedatectl set-timezone Europe/London
 if [[ -n "$backup" ]]; then
  bash deploy/restore.sh "$backup"
@@ -63,8 +77,12 @@ systemctl disable --now hostapd.service 2>/dev/null || true
 systemctl mask hostapd.service
 systemctl daemon-reload
 systemd-analyze verify /etc/systemd/system/mileage-*.service /etc/systemd/system/can-intelligence.service
-systemctl enable NetworkManager.service ssh.service avahi-daemon.service
-systemctl enable mileage-network-select.service mileage-mode-publish.service mileage-can-interface-setup.service can-intelligence.service mileage-logger.service
+# HOME mode starts NetworkManager on demand.
+systemctl disable NetworkManager.service NetworkManager-wait-online.service wpa_supplicant.service
+systemctl disable bluetooth.service sshswitch.service rpi-eeprom-update.service 2>/dev/null || true
+systemctl mask keyboard-setup.service systemd-binfmt.service
+systemctl enable ssh.service avahi-daemon.service
+systemctl enable mileage-network-verify.service mileage-network-select.service mileage-mode-publish.service mileage-can-interface-setup.service can-intelligence.service mileage-logger.service
 # Do not switch the network underneath the interactive installer.
 echo "Installation staged successfully. Reboot with the physical mode switch in HOME."
 echo "Use the administrator account you configured. Web interface: http://$(hostname):8090"

@@ -68,7 +68,7 @@ def main():
     subprocess.run(["hostnamectl","set-hostname",hostname],check=True)
     # Keep the Debian local hostname entry consistent.
     hosts=Path("/etc/hosts")
-    lines=[line for line in hosts.read_text().splitlines() if not re.match(r"^127\\.0\\.1\\.1\\s",line)]
+    lines=[line for line in hosts.read_text().splitlines() if not re.match(r"^127\.0\.1\.1\s",line)]
     hosts.write_text("\n".join(lines+[f"127.0.1.1\t{hostname}"])+"\n")
     if subprocess.run(["id","-u",admin],stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL).returncode:
         subprocess.run(["adduser","--disabled-password","--gecos","",admin],check=True)

@@ -35,11 +35,11 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 	report := map[string]interface{}{
 		"generated_at": time.Now().UTC().Format(time.RFC3339),
 		"application": map[string]interface{}{
-			"health": "ok",
+			"health":  "ok",
 			"capture": a.capture.getStatus(),
 			"capture_networks": map[string]CaptureStatus{
-				"HS-CAN": a.capture.getStatusForInterface("can0"),
-				"MS-CAN": a.capture.getStatusForInterface("can1"),
+				"HS-CAN":      a.capture.getStatusForInterface("can0"),
+				"MS-CAN":      a.capture.getStatusForInterface("can1"),
 				"Virtual CAN": a.capture.getStatusForInterface("vcan0"),
 			},
 		},
@@ -56,26 +56,27 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 		report["mode_error"] = modeErr.Error()
 	} else {
 		report["mode"] = map[string]interface{}{
-			"selected": mode.mode,
-			"interface": mode.interfaceName,
-			"network_type": mode.networkType,
-			"network_name": mode.networkName,
+			"selected":           mode.mode,
+			"interface":          mode.interfaceName,
+			"network_type":       mode.networkType,
+			"network_name":       mode.networkName,
 			"configured_bitrate": mode.bitrate,
 		}
 	}
 
 	commands := map[string][]string{
-		"usb_devices": {"lsusb"},
-		"hs_can_interface": {"ip", "-details", "link", "show", "can0"},
-		"ms_can_interface": {"ip", "-details", "link", "show", "can1"},
-		"virtual_interface": {"ip", "-details", "link", "show", "vcan0"},
-		"hs_can_counters": {"ip", "-s", "link", "show", "can0"},
-		"ms_can_counters": {"ip", "-s", "link", "show", "can1"},
-		"hs_can_driver": {"ethtool", "-i", "can0"},
-		"ms_can_driver": {"ethtool", "-i", "can1"},
-		"service": {"systemctl", "show", "can-intelligence", "--no-pager", "--property=ActiveState,SubState,MainPID,ExecMainStatus"},
+		"usb_devices":            {"lsusb"},
+		"hs_can_interface":       {"ip", "-details", "link", "show", "can0"},
+		"ms_can_interface":       {"ip", "-details", "link", "show", "can1"},
+		"virtual_interface":      {"ip", "-details", "link", "show", "vcan0"},
+		"hs_can_counters":        {"ip", "-s", "link", "show", "can0"},
+		"ms_can_counters":        {"ip", "-s", "link", "show", "can1"},
+		"hs_can_driver":          {"ethtool", "-i", "can0"},
+		"ms_can_driver":          {"ethtool", "-i", "can1"},
+		"service":                {"systemctl", "show", "can-intelligence", "--no-pager", "--property=ActiveState,SubState,MainPID,ExecMainStatus"},
 		"recent_application_log": {"journalctl", "-u", "can-intelligence", "-n", "35", "--no-pager", "--output=short-iso"},
-		"network_mode": {"cat", "/run/mileage-mode"},
+		"operating_mode":         {"cat", "/run/mileage-mode"},
+		"network_mode":           {"cat", "/run/mileage-network-mode"},
 	}
 	commandResults := make(map[string]diagnosticCommandResult, len(commands))
 	for key, command := range commands {
@@ -88,16 +89,16 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 	report["commands"] = commandResults
 
 	counts := map[string]string{
-		"raw_frames": "SELECT COUNT(*) FROM can_frames",
-		"captures": "SELECT COUNT(*) FROM captures",
-		"open_captures": "SELECT COUNT(*) FROM captures WHERE ended_at IS NULL",
-		"messages": "SELECT COUNT(*) FROM can_messages",
-		"activity_sessions": "SELECT COUNT(*) FROM activity_sessions",
-		"active_activity_sessions": "SELECT COUNT(*) FROM activity_sessions WHERE status='active'",
+		"raw_frames":                  "SELECT COUNT(*) FROM can_frames",
+		"captures":                    "SELECT COUNT(*) FROM captures",
+		"open_captures":               "SELECT COUNT(*) FROM captures WHERE ended_at IS NULL",
+		"messages":                    "SELECT COUNT(*) FROM can_messages",
+		"activity_sessions":           "SELECT COUNT(*) FROM activity_sessions",
+		"active_activity_sessions":    "SELECT COUNT(*) FROM activity_sessions WHERE status='active'",
 		"background_noise_exclusions": "SELECT COUNT(*) FROM activity_background_noise",
-		"manual_message_discoveries": "SELECT COUNT(*) FROM manual_message_discoveries",
-		"manual_field_discoveries": "SELECT COUNT(*) FROM manual_field_discoveries",
-		"schema_version": "SELECT COALESCE(MAX(version),0) FROM schema_version",
+		"manual_message_discoveries":  "SELECT COUNT(*) FROM manual_message_discoveries",
+		"manual_field_discoveries":    "SELECT COUNT(*) FROM manual_field_discoveries",
+		"schema_version":              "SELECT COALESCE(MAX(version),0) FROM schema_version",
 	}
 	database := map[string]interface{}{}
 	for key, query := range counts {
@@ -119,7 +120,6 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Content-Disposition", "attachment; filename=can-intelligence-diagnostic-report.json")
 	writeJSON(w, http.StatusOK, report)
 }
-
 
 func adapterIdentityDiagnostic(interfaceName string) string {
 	if err := verifyCANAdapterIdentity(interfaceName); err != nil {

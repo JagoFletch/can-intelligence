@@ -1,8 +1,6 @@
 [Unit]
-Description=Publish verified mileage HOME or VAN mode
-Requires=mileage-network-select.service
-After=mileage-network-select.service
-Before=can-intelligence.service
+Description=Publish physical HOME or VAN operating mode
+Before=mileage-can-interface-setup.service mileage-network-select.service
 
 [Service]
 Type=oneshot

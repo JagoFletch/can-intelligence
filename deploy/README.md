@@ -1,32 +1,130 @@
-# Deployment baseline (27 December 2026)
+# CAN Intelligence deployment
 
-These scripts and systemd units were transcribed from the working Raspberry Pi 3 Model B Rev 1.2 installation. They are a reference baseline, not a finished installer. Do not deploy them blindly onto a fresh machine.
+## Supported hardware
 
-## Confirmed platform
-- ARM64 Raspberry Pi OS / Debian 13 Trixie, Raspberry Pi kernel 6.18.50+rpt-rpi-v8
-- Go 1.24.4, Python 3.13.5, gpiod 2.2.1, NetworkManager 1.52.1
-- DS3231 RTC: I2C bus 1, 0x68; SSD1306: bus 1, 0x3c
-- Buttons BCM17, BCM27, BCM22; mode selector BCM26 pull-up (1 HOME, 0 VAN)
-- Boot configuration: dtparam=i2c_arm=on and dtoverlay=i2c-rtc,ds3231
-- CAN adapter identity must be verified by USB serial, path and gs_usb driver; existing mappings in adapter_identity.go. HS 500000; MS 125000 confirmed on the existing vehicle and persisted in its database.
-- HOME uses vcan0; VAN uses can0 and can1 only when verified, listen-only by default.
-- VAN hotspot address 192.168.50.1/24; hostapd and dnsmasq, exclusive wlan0 ownership.
-- SSH in both modes, local timezone Europe/London.
+- Raspberry Pi 3 Model B Rev 1.2
+- Raspberry Pi OS Lite 64-bit, Debian 13 Trixie
+- DS3231 RTC on I2C bus 1, address 0x68
+- SSD1306 OLED on I2C bus 1, address 0x3c
+- Buttons BCM17, BCM27 and BCM22
+- Physical mode selector BCM26, pull-up
+- CANable V2 adapters using gs_usb
 
-## Provisioning requirements
-Install packages from packages.txt and build/test the application before prompting for deployment credentials. Use local terminal prompts with hidden password input, not arguments printed into command history. Permit one or more HOME SSIDs, a secure WPA2 hotspot password, hostname, administrator account and optional SSH public key. Use locally generated root-restricted configuration, never commit credentials, private keys or raw vehicle databases. A fresh host requires initial internet access (e.g. Ethernet or an existing Wi-Fi connection) to clone and install packages.
+## Fresh installation
 
-The preserved scripts currently expect two specifically named NetworkManager profiles (Mileage-HOME and Chilly). Generalise profile selection before using them on new installations. Keep the service account separate from the configurable administrator account, and preserve database permissions and existing service behaviour.
+Use a separate SD card containing a fresh Raspberry Pi OS
+installation with working internet access.
 
-## Data
-Existing data: /var/lib/can-intelligence (approximately 7.6 GB at audit), /home/mileage/mileage-logger.db. Use consistent SQLite backups, not copies of active database files without their WAL. Restore on a separate test card; do not overwrite the working SD card.
+Clone the feature/unified-capture-controller branch of
+JagoFletch/can-intelligence and run:
 
-## Boot baseline and candidate optimisations
-systemd-analyze reported kernel 5.620 s and userspace 31.754 s (37.374 s total); multi-user.target at 31.016 s userspace. This does not measure firmware startup or functional readiness.
-Network selection 7.411 s, NetworkManager 6.625 s, wait-online 6.593 s, cloud-init-main 5.044 s, cloud-init-local 2.128 s; times overlap. The current mode marker depends on verified network connectivity. Decouple network configuration from physical mode selection only after defining safe failure/fallback semantics; never weaken adapter identity or physical CAN mode protections. Remove unnecessary cloud-init waits only after provisioning. Benchmark each change. Keep RTC, SSH, filesystem integrity, and persistent data.
+    sudo bash install.sh
 
-## Still required
-- Sanitised live hostapd and DHCP settings, including any relevant systemd override.
-- Verified stable CAN interface naming for the replacement installation; handle identity mismatches by failing closed.
-- Interactive installer and credential provisioning, backup/restore, and validation on a separate SD card.
-- Hardware acceptance test (HOME and VAN, SSH, RTC, OLED, all buttons, live odometer, parking, discovery session recording, mileage persistence).
+The installer prompts for hostname, administrator account,
+HOME Wi-Fi networks, VAN hotspot credentials and an optional
+verified database backup.
+
+It refuses to overwrite existing application installations
+or databases.
+
+Reboot manually with the physical switch in HOME mode.
+
+## Operating modes
+
+HOME:
+- NetworkManager starts on demand.
+- Provisioned HOME networks connect automatically.
+- CAN simulation uses vcan0.
+
+VAN:
+- NetworkManager is not required for normal startup.
+- Secure WPA2 hotspot and local DHCP are started.
+- Web interface: http://192.168.50.1:8090
+- DHCP does not advertise a default gateway.
+- Phones can retain their mobile internet connection.
+- Physical CAN interfaces remain listen-only by default.
+
+Physical operating mode is recorded in /run/mileage-mode.
+Verified networking is recorded in /run/mileage-network-mode.
+
+Network fallback does not change the physical operating mode.
+
+## CAN configuration
+
+HS-CAN: can0, 500000 bit/s.
+MS-CAN: can1, 125000 bit/s on the existing vehicle.
+
+Adapter identity checks remain mandatory.
+A fresh database requires MS-CAN configuration confirmation.
+
+Live reception does not automatically store raw frames.
+Historical captures and discovery sessions are preserved.
+
+## Boot optimisations
+
+- Parallel CAN and OLED application startup.
+- Conditional NetworkManager startup.
+- ZRAM swap.
+- Early GPIO and RTC initialisation.
+- Headless firmware settings.
+- 400 kHz I2C.
+- OLED framebuffer caching.
+- Direct lgpio button handling.
+- Deferred HTTP library imports.
+
+The installer retains initramfs support for boot reliability.
+
+## Measured performance
+
+Existing optimised Pi:
+- Original Linux startup: 37.374 seconds.
+- Best VAN startup: 10.768 seconds.
+- Best OLED readiness: 10.964 seconds.
+- Best HS-CAN pipeline startup: 9.914 seconds.
+
+These measurements exclude firmware startup.
+Pipeline startup does not establish first valid CAN reception.
+Fresh installation performance remains to be measured.
+
+## Data protection
+
+Use deploy/backup.sh to create consistent database backups.
+Use deploy/restore.sh to restore verified backups.
+
+Never overwrite an existing database during installation.
+Never commit databases, Wi-Fi credentials or private keys.
+
+## Maintenance
+
+The installed Git checkout is retained in /opt/can-intelligence.
+On fresh installations it is owned by root.
+
+Review and test repository updates before deployment.
+A Git update alone does not rebuild the executable or
+install changed systemd services.
+
+## Recovery
+
+Original boot configuration files are retained with the
+.pre-mileage suffix.
+
+Headless settings reduce local HDMI and keyboard recovery
+options. Keep a separate working SD card available.
+
+## Acceptance testing
+
+Before replacing the working SD card, verify:
+
+- HOME and VAN networking, including fallback.
+- SSH and web interface in both modes.
+- RTC time retention.
+- OLED and all physical buttons.
+- Both physical CAN networks.
+- Live odometer and parking sensor functionality.
+- Discovery session recording.
+- Mileage logger persistence.
+- Database backup and restoration.
+- Boot performance.
+
+Fresh installation and network fallback acceptance tests
+remain outstanding.

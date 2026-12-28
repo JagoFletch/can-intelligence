@@ -1,4 +1,4 @@
-"""Run with Python 3, gpiozero, luma.oled and Pillow installed."""
+"""Run with Python 3, lgpio, luma.oled and Pillow installed."""
 import argparse
 import queue
 import time
