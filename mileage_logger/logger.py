@@ -81,21 +81,16 @@ class Logger:
         state, record = self.state, dict(self.record)
         if button not in (1,2,3):
             return
-        if state in ("idle","complete","cancelled"):
-            if button != 1:
-                return
-            stamp = self.clock()
-            self.persist("await_logging",{"shift_date":stamp.strftime("%d/%m/%Y")},new=True)
-            return
-        if state == "await_logging":
+        if state in ("idle","complete","cancelled","await_logging"):
+            new_session = state != "await_logging"
             if button != 1:
                 return
             stamp = self.clock()
             # Round to nearest quarter hour, including midnight rollover.
             rounded = (stamp + dt.timedelta(minutes=7,seconds=30)).replace(second=0,microsecond=0)
             rounded = rounded.replace(minute=rounded.minute//15*15)
-            self.persist("start_select",{"shift_date":stamp.strftime("%d/%m/%Y"),
-                "session_started_at":stamp.isoformat(timespec="minutes"),"selection":rounded.isoformat(timespec="minutes")})
+            self.persist("start_hour",{"shift_date":stamp.strftime("%d/%m/%Y"),
+                "session_started_at":stamp.isoformat(timespec="minutes"),"selection":rounded.isoformat(timespec="minutes")},new=new_session)
             return "started"
         if state.startswith(("start_","end_")):
             kind, phase = state.split("_")
@@ -120,7 +115,7 @@ class Logger:
                 record["shift_start_time"]=selected.strftime("%H:%M")
                 record["shift_start_at"]=selected.isoformat(timespec="minutes")
                 record["selection"]=(selected+dt.timedelta(hours=3,minutes=30)).isoformat(timespec="minutes")
-                self.persist("end_select",record)
+                self.persist("end_hour",record)
             else:
                 start=dt.datetime.fromisoformat(record.get("shift_start_at",record["shift_start_time"]))
                 if selected<=start:
