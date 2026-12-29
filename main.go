@@ -1173,6 +1173,8 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 @media(max-width:680px){nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
 .calibration-panel{padding:20px;margin:16px 0;border-radius:24px}
 .calibration-panel h3{font-weight:500;font-size:16px;margin:0 0 12px}
+.cal-parking-graphic{display:block;width:100%;max-width:390px;height:auto;margin:12px auto;overflow:hidden}
+.cal-sensor-caption{text-align:center;margin:8px 0 12px}
 .cal-large{font-size:42px;letter-spacing:-.04em;margin:16px 0;font-variant-numeric:tabular-nums}
 .cal-track{height:18px;background:rgba(255,255,255,.08);border-radius:12px;overflow:hidden}
 #cal-fill{height:100%;width:0;background:#63c7e5;border-radius:12px;transition:width .12s}
@@ -1237,7 +1239,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
       <div class="parking-head"><h3>Parking aid</h3><span class="metric-note" id="parking-state">Waiting for data</span></div>
       <div id="parking-preview" hidden><p class="metric-note">HOME only · simulated readings, not vehicle data.</p><label><input type="checkbox" id="parking-simulate"> Enable preview</label><div id="parking-preview-controls" hidden class="parking-values"><label>Outer L<input id="park-sim-0" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Inner L<input id="park-sim-1" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Inner R<input id="park-sim-2" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Outer R<input id="park-sim-3" type="range" min="0" max="31" value="0" style="width:100%"></label></div></div>
       <div class="parking-body">
-        <svg viewBox="0 0 320 590" role="img" aria-label="Transit front and rear parking proximity">
+        <svg id="parking-overview-graphic" viewBox="0 0 320 590" role="img" aria-label="Transit front and rear parking proximity">
 <path id="front-bar-0-0" d="M83.796 131.921 A112 112 0 0 1 116.012 111.000" fill="none" stroke="#8692a0" stroke-opacity=".30" stroke-width="6"/>
 <path id="front-bar-1-0" d="M120.092 109.351 A112 112 0 0 1 157.800 102.022" fill="none" stroke="#8692a0" stroke-opacity=".30" stroke-width="6"/>
 <path id="front-bar-2-0" d="M162.200 102.022 A112 112 0 0 1 199.908 109.351" fill="none" stroke="#8692a0" stroke-opacity=".30" stroke-width="6"/>
@@ -1396,6 +1398,8 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
  <div class="overview-top"><div><div class="eyebrow">Rear sensors · HS-CAN 0x22A</div><h2>Parking calibration</h2></div></div>
  <div class="glass calibration-panel">
   <label for="cal-sensor">Sensor to calibrate</label> <select id="cal-sensor"><option value="0">Outer left</option><option value="1">Inner left</option><option value="2">Inner right</option><option value="3" selected>Outer right</option></select>
+  <svg id="cal-parking-graphic" class="cal-parking-graphic" viewBox="0 412 320 178" role="img" aria-label="Selected rear parking sensor, top-down view"></svg>
+  <p id="cal-sensor-caption" class="metric-note cal-sensor-caption">Rear outer right</p>
   <div class="parking-head"><h3>Live proximity</h3><span class="metric-note" id="cal-live-state">Waiting for data</span></div>
   <div id="cal-live-value" class="cal-large">—</div>
   <div class="cal-track" role="meter" aria-label="Raw proximity" aria-valuemin="0" aria-valuemax="31" id="cal-meter"><div id="cal-fill"></div></div>
@@ -2533,12 +2537,44 @@ function parkingEstimate(v,knots){
 function parkingColour(cm){return cm<=40?'#ff795b':cm<=80?'#ffc16b':'#63c7e5';}
 function parkingArcActive(cm,k){return cm!==null && cm<=parkingThresholds[k];}
 function parkingDistance(v,sensor){return parkingEstimate(v,parkingCurves[sensor]).label;}
+// Reuse the exact overview artwork and arc paths; the cropped viewBox hides the rest of the van.
+let calGraphicSensor=-1;
+function renderCalGraphic(v,estimate){
+ const root=$('cal-parking-graphic');
+ const name=['Rear outer left','Rear inner left','Rear inner right','Rear outer right'][calSensor];
+ if(calGraphicSensor!==calSensor){
+  const original=$('parking-overview-graphic');
+  const nodes=[];
+  for(let k=0;k<((calSensor===0||calSensor===3)?6:8);k++){
+   const path=$('park-bar-'+calSensor+'-'+k).cloneNode(true);
+   path.removeAttribute('id');
+   path.setAttribute('data-cal-arc',k);
+   nodes.push(path);
+  }
+  const vehicle=original.querySelector('image').cloneNode(true);
+  vehicle.removeAttribute('id');
+  nodes.push(vehicle);
+  root.replaceChildren(...nodes);
+  root.setAttribute('aria-label',name+' parking sensor, top-down view');
+  setText('cal-sensor-caption',name);
+  calGraphicSensor=calSensor;
+ }
+ for(const path of root.querySelectorAll('[data-cal-arc]')){
+  const k=Number(path.getAttribute('data-cal-arc'));
+  const known=parkingArcActive(estimate.cm,k);
+  const saturated=v===31&&estimate.cm===null;
+  path.setAttribute('stroke',known?parkingColour(estimate.cm):saturated?'#ff795b':'#8692a0');
+  // Keep the selected sector visibly identifiable even with no live detection.
+  path.setAttribute('stroke-opacity',known||saturated?'1':'.30');
+ }
+}
 function renderCalLive(v){
  calLive=v;
  setText('cal-live-state',v===null?'Unavailable':v===0?'No detection':'Raw '+v+'/31 · '+(calStable?'Stable':'Hold still'));
  setText('cal-live-value',parkingDistance(v,calSensor));
  $('cal-fill').style.width=(v===null?0:v/31*100)+'%';
  const estimate=parkingEstimate(v,parkingCurves[calSensor]);
+ renderCalGraphic(v,estimate);
  $('cal-fill').style.background=estimate.cm===null?'#8692a0':parkingColour(estimate.cm);
  if(v===null)$('cal-meter').removeAttribute('aria-valuenow');else $('cal-meter').setAttribute('aria-valuenow',v);
  $('cal-snapshot').disabled=calBusy||!calStable||!(v>0)||parkingHome;
