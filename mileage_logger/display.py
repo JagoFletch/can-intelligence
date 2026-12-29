@@ -9,7 +9,7 @@ from PIL import Image, ImageDraw, ImageFont
 import lgpio
 from luma.core.interface.serial import i2c
 from luma.oled.device import ssd1306
-from logger import Logger, EVENTS, LABELS, short_date, remaining_time
+from logger import Logger, EVENTS, LABELS, short_date, remaining_time, route_stats, MILEAGE_STATES
 
 def display_time(value):
     if not value:
@@ -112,9 +112,13 @@ def main():
     prompt_since = time.monotonic()
 
     last_frame = None
+    last_input = time.monotonic()
+    saver_visible = False
+    wake_releases = set()
 
     def draw(message=None):
-        nonlocal last_frame
+        nonlocal last_frame, saver_visible
+        saver_visible = (not message and logger.state == "event_3" and b1_started is None and not wake_releases and time.monotonic()-last_input >= 5)
         img=Image.new("1",(128,64))
         d=ImageDraw.Draw(img)
         def line(y,s): d.text((0,y),s,font=font,fill=1,anchor="lt")
@@ -178,6 +182,42 @@ def main():
             if filled:
                 d.rectangle((10,32,9+filled,41),fill=1)
             centre(51,"Release to abort")
+        elif saver_visible:
+            stops,miles,minutes=route_stats(r,logger.clock(),live_miles)
+            # Shift the entire layout by one pixel, within safe margins.
+            offset=int(time.monotonic()//60)%2
+            d.text((64,1+offset),"Expected stops left",font=font,fill=1,anchor="mt")
+            d.text((64,13+offset),str(stops) if stops is not None else "--",font=large,fill=1,anchor="mt")
+            d.line((3,39+offset,124,39+offset),fill=1)
+            d.line((64,44+offset,64,61+offset),fill=1)
+            for x,label,value in (
+                (32,"Miles done",str(miles) if miles is not None else "--"),
+                (96,"Time left",f"{minutes//60:02d}:{minutes%60:02d}" if minutes is not None else "--:--")
+            ):
+                d.text((x,43+offset),label,font=font,fill=1,anchor="mt")
+                d.text((x,53+offset),value,font=font,fill=1,anchor="mt")
+        elif state in ("stop_count","route_question","route_duration"):
+            if state=="route_question":
+                centre(12,"Actual route time",prompt_font)
+                centre(27,"different?",prompt_font)
+                d.rectangle((3,48,59,62),fill=1)
+                d.rectangle((68,48,124,62),fill=1)
+                d.text((31,49),"B2 No",font=prompt_font,fill=0,anchor="mt")
+                d.text((96,49),"B3 Yes",font=prompt_font,fill=0,anchor="mt")
+            else:
+                d.rectangle((0,0,127,13),fill=1)
+                title="Number of stops" if state=="stop_count" else "Route duration"
+                d.text((64,1),title,font=prompt_font,fill=0,anchor="mt")
+                if state=="stop_count":
+                    centre(19,str(r["stop_count_selection"]),large)
+                    line(52,"-1")
+                    right(52,"+1")
+                else:
+                    minutes=r["route_duration_selection"]
+                    centre(19,f"{minutes//60:02d}:{minutes%60:02d}",large)
+                    line(52,"-15m")
+                    right(52,"+15m")
+                centre(52,"Confirm")
         elif state in ("idle","complete","cancelled"):
             d.rectangle((0,0,127,13),fill=1)
             d.text((64,1),"Start session",
@@ -258,6 +298,25 @@ def main():
                 draw()
                 continue
 
+            # Consume the whole wake gesture, including its release edge.
+            if n is not None:
+                edge=n[0] if isinstance(n,tuple) else None
+                if edge in wake_releases:
+                    wake_releases.remove(edge)
+                    last_input=time.monotonic()
+                    n=None
+                elif n==2 or edge in ("down","b3_down"):
+                    last_input=time.monotonic()
+                    if saver_visible or wake_releases:
+                        if edge=="down":
+                            wake_releases.add("up")
+                        elif edge=="b3_down":
+                            wake_releases.add("b3_up")
+                        n=None
+                        saver_visible=False
+                        draw()
+                elif edge in ("up","b3_up"):
+                    last_input=time.monotonic()
             if isinstance(n, tuple) and n[0] in (
                 "b3_down", "b3_up"
             ):
@@ -332,6 +391,7 @@ def main():
                         result=logger.press(n)
                     if logger.state!=old_state:
                         prompt_since=time.monotonic()
+                        last_input=prompt_since
                     if result=="started":
                         live_miles=None
                         next_poll=0.0
@@ -346,7 +406,7 @@ def main():
                     while not events.empty(): events.get_nowait()
                     draw()
             if b1_started is None and time.monotonic()>=next_poll:
-                if logger.state in ("event_2","event_3","finishing"):
+                if logger.state in MILEAGE_STATES:
                     old_state=logger.state
                     try: live_miles=logger.poll_mileage()
                     except Exception: live_miles=None

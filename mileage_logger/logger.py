@@ -37,6 +37,28 @@ def remaining_time(record, stamp):
     minutes = max(0, int((seconds + 59.999999)//60))
     return f"{minutes//60:02d}:{minutes%60:02d}"
 
+ROUTE_SETUP = ("stop_count", "route_question", "route_duration")
+MILEAGE_STATES = ROUTE_SETUP + ("event_2", "event_3", "finishing")
+
+def scheduled_duration(record):
+    start = dt.datetime.fromisoformat(record["shift_start_at"])
+    end = dt.datetime.fromisoformat(record["shift_end_at"])
+    return max(15, int((end.timestamp()-start.timestamp())//60))
+
+def route_stats(record, stamp, live_miles):
+    """Target pace, not measured delivery progress."""
+    first = record.get("first_delivery_time_at")
+    elapsed = max(0, stamp.timestamp()-dt.datetime.fromisoformat(first).timestamp()) if first else 0
+    count = record.get("stop_count")
+    stops = max(0, count-int(elapsed//180)) if count is not None and first else None
+    duration = record.get("actual_route_duration_minutes")
+    if duration is None and record.get("shift_start_at") and record.get("shift_end_at"):
+        duration = scheduled_duration(record)
+    minutes = max(0, int((duration*60-elapsed+59.999999)//60)) if duration is not None and first else None
+    start = record.get("mileage_start")
+    miles = live_miles-start if start is not None and live_miles is not None and live_miles>=start else None
+    return stops, miles, minutes
+
 def odometer():
     import urllib.request
     with urllib.request.urlopen("http://127.0.0.1:8090/api/status", timeout=2) as response:
@@ -125,6 +147,35 @@ class Logger:
                 record.pop("selection",None)
                 self.persist("event_0",record)
             return
+        if state == "stop_count":
+            if button in (2,3):
+                record["stop_count_selection"]=max(0,min(999,record["stop_count_selection"]+(1 if button==3 else -1)))
+                self.persist(state,record)
+            else:
+                record["stop_count"]=record.pop("stop_count_selection")
+                self.persist("route_question",record)
+            return
+        if state == "route_question":
+            if button == 1:
+                return
+            duration=scheduled_duration(record)
+            if button == 2:
+                record["route_duration_changed"]=False
+                record["actual_route_duration_minutes"]=duration
+                self.persist("event_2",record)
+            else:
+                record["route_duration_selection"]=duration
+                self.persist("route_duration",record)
+            return
+        if state == "route_duration":
+            if button in (2,3):
+                record["route_duration_selection"]=max(15,min(1425,record["route_duration_selection"]+(15 if button==3 else -15)))
+                self.persist(state,record)
+            else:
+                record["actual_route_duration_minutes"]=record.pop("route_duration_selection")
+                record["route_duration_changed"]=record["actual_route_duration_minutes"]!=scheduled_duration(record)
+                self.persist("event_2",record)
+            return
         if state.startswith("event_") and button==1:
             index=int(state.split("_")[1])
             stamp=self.clock()
@@ -135,15 +186,17 @@ class Logger:
                 record.pop("mileage_start",None)
                 record.pop("mileage_start_at",None)
                 record["mileage_start_pending"]=True
+            if index==1:
+                record["stop_count_selection"]=40
             if index==3:
                 record["end_mileage_pending"]=True
-            self.persist("finishing" if index==3 else "event_"+str(index+1),record)
+            self.persist("stop_count" if index==1 else "finishing" if index==3 else "event_"+str(index+1),record)
             if index in (1,3):
                 self.poll_mileage()
 
     def poll_mileage(self):
         """Resolve durable pending readings; never overwrite a captured start."""
-        if self.state not in ("event_2","event_3","finishing"):
+        if self.state not in MILEAGE_STATES:
             return None
         try:
             miles=self.mileage()

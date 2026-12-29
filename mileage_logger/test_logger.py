@@ -2,7 +2,7 @@ import datetime as dt
 import tempfile
 import unittest
 from pathlib import Path
-from logger import Logger, UK, EVENTS, short_date, remaining_time, countdown_phase
+from logger import Logger, UK, EVENTS, short_date, remaining_time, countdown_phase, route_stats
 
 class LoggerTests(unittest.TestCase):
     def test_shift(self):
@@ -29,6 +29,10 @@ class LoggerTests(unittest.TestCase):
             self.assertNotIn("mileage_start",l.record)
             l.press(1)
             self.assertEqual(l.record["mileage_start"],142443)
+            self.assertEqual(l.state,"stop_count")
+            l.press(3);l.press(1);l.press(2)
+            self.assertEqual(l.record["stop_count"],41)
+            self.assertEqual(l.record["actual_route_duration_minutes"],210)
             l.press(1);l.press(1)
             self.assertEqual(l.state,"complete")
             self.assertEqual(l.record["end_mileage"],142496)
@@ -56,11 +60,13 @@ class LoggerTests(unittest.TestCase):
             l=Logger(path,mileage=lambda:142443)
             self.assertFalse(l.cancel())
             l.press(1)
-            for _ in range(8):l.press(1)
+            for _ in range(6):l.press(1)
+            l.press(1);l.press(2);l.press(1);l.press(1)
             self.assertEqual(l.state,"complete")
             first=l.id
             l.press(1)
             for _ in range(6):l.press(1)
+            l.press(1);l.press(2)
             self.assertEqual(l.state,"event_2")
             cancelled=l.id
             self.assertTrue(l.cancel())
@@ -86,6 +92,8 @@ class LoggerTests(unittest.TestCase):
             for _ in range(4):l.press(1)
             l.press(1)
             l.press(1)
+            self.assertEqual(l.state,"stop_count")
+            l.press(1);l.press(2)
             self.assertEqual(l.state,"event_2")
             self.assertTrue(l.record["mileage_start_pending"])
             self.assertIn("leave_depot_time",l.record)
@@ -106,6 +114,30 @@ class LoggerTests(unittest.TestCase):
             self.assertEqual(l.state,"complete")
             self.assertEqual(l.record["end_mileage"],142490)
             self.assertEqual(l.record["mileage_start"],142450)
+            l.close()
+
+    def test_route_setup_and_stats(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path=Path(tmp)/"shifts.db"
+            stamp=dt.datetime(2026,12,26,14,0,tzinfo=UK)
+            l=Logger(path,lambda:stamp,lambda:142000)
+            l.press(1)
+            for _ in range(6):l.press(1)
+            self.assertEqual(l.state,"stop_count")
+            l.press(2);l.close()
+            l=Logger(path,lambda:stamp,lambda:142000)
+            self.assertEqual(l.record["stop_count_selection"],39)
+            l.press(3);l.press(1);l.press(3)
+            self.assertEqual(l.record["route_duration_selection"],210)
+            l.press(2);l.press(1)
+            self.assertEqual(l.state,"event_2")
+            self.assertTrue(l.record["route_duration_changed"])
+            self.assertEqual(l.record["actual_route_duration_minutes"],195)
+            self.assertEqual(l.record["shift_end_time"],"17:30")
+            l.press(1)
+            self.assertEqual(l.state,"event_3")
+            self.assertEqual(route_stats(l.record,stamp+dt.timedelta(minutes=45),142012),(25,12,150))
+            self.assertEqual(route_stats(l.record,stamp+dt.timedelta(hours=5),None),(0,None,0))
             l.close()
 
 if __name__=="__main__":unittest.main()
