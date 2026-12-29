@@ -476,7 +476,7 @@ func (a *App) handleParkingReading(w http.ResponseWriter, r *http.Request) {
  if r.Method != http.MethodGet { w.WriteHeader(http.StatusMethodNotAllowed); return }
  source, err := selectedCaptureSource()
  if err != nil || source.networkType != "physical" || source.interfaceName != "can0" || a.capture == nil {
-  writeJSON(w, http.StatusOK, map[string]interface{}{"ready":false}); return
+  writeJSON(w, http.StatusOK, map[string]interface{}{"ready":false,"home":err==nil && source.networkType=="virtual"}); return
  }
  reading, ready := a.capture.freshParkingReading()
  writeJSON(w, http.StatusOK, map[string]interface{}{"ready":ready,"reading":reading})
@@ -1235,6 +1235,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
     </div>
     <div class="parking-panel glass" id="parking-panel">
       <div class="parking-head"><h3>Parking aid</h3><span class="metric-note" id="parking-state">Waiting for data</span></div>
+      <div id="parking-preview" hidden><p class="metric-note">HOME only · simulated readings, not vehicle data.</p><label><input type="checkbox" id="parking-simulate"> Enable preview</label><div id="parking-preview-controls" hidden class="parking-values"><label>Outer L<input id="park-sim-0" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Inner L<input id="park-sim-1" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Inner R<input id="park-sim-2" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Outer R<input id="park-sim-3" type="range" min="0" max="31" value="0" style="width:100%"></label></div></div>
       <div class="parking-body">
         <svg viewBox="0 0 320 590" role="img" aria-label="Transit front and rear parking proximity">
 <path id="front-bar-0-0" d="M83.796 131.921 A112 112 0 0 1 116.012 111.000" fill="none" stroke="#8692a0" stroke-opacity=".30" stroke-width="6"/>
@@ -1392,17 +1393,18 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   
   <footer><span id="updated">Waiting for first update</span></footer>
 <section id="parking-calibration" hidden>
- <div class="overview-top"><div><div class="eyebrow">Rear outer right · HS-CAN 0x22A</div><h2>Parking calibration</h2></div></div>
+ <div class="overview-top"><div><div class="eyebrow">Rear sensors · HS-CAN 0x22A</div><h2>Parking calibration</h2></div></div>
  <div class="glass calibration-panel">
+  <label for="cal-sensor">Sensor to calibrate</label> <select id="cal-sensor"><option value="0">Outer left</option><option value="1">Inner left</option><option value="2">Inner right</option><option value="3" selected>Outer right</option></select>
   <div class="parking-head"><h3>Live proximity</h3><span class="metric-note" id="cal-live-state">Waiting for data</span></div>
   <div id="cal-live-value" class="cal-large">—</div>
   <div class="cal-track" role="meter" aria-label="Raw proximity" aria-valuemin="0" aria-valuemax="31" id="cal-meter"><div id="cal-fill"></div></div>
   <div class="cal-scale"><span>Far</span><span>Near</span></div>
-  <p class="metric-note">Park securely, engine off, ignition on and reverse selected. Place an object in front of the outer-right sensor, hold it still, then snapshot the reading.</p>
+  <p class="metric-note">Park securely, engine off, ignition on and reverse selected. Place an object in front of the selected rear sensor, hold it still until stable, then snapshot the reading.</p>
   <button type="button" id="cal-snapshot" disabled>Snapshot reading</button>
  </div>
  <div class="glass calibration-panel"><h3>Measurements</h3><p class="metric-note">Snapshots are saved immediately. Enter the measured distance in centimetres now or after reconnecting. Repeat at several distances.</p><div id="cal-samples"></div></div>
- <div class="glass calibration-panel"><h3>Calibration curve</h3><p class="metric-note" id="cal-saved">No saved calibration</p><svg id="cal-plot" viewBox="0 0 320 180" role="img" aria-label="Saved distance calibration curve"><path d="M35 8V150H310" stroke="currentColor" opacity=".4" fill="none"/><text x="35" y="170" font-size="10" fill="currentColor">1</text><text x="298" y="170" font-size="10" fill="currentColor">30</text><text x="145" y="177" font-size="10" fill="currentColor">Raw code</text><text x="3" y="12" font-size="10" fill="currentColor">cm</text><g id="cal-plot-data"></g></svg><p class="metric-note">Requires at least three distinct non-saturated readings. The saved curve interpolates between measured codes only. Code 31 may be saturated. Other sensors use this curve provisionally; their individual accuracy is unverified.</p><button type="button" id="cal-save">Calculate &amp; save calibration</button></div>
+ <div class="glass calibration-panel"><h3>Calibration curve</h3><p class="metric-note" id="cal-saved">No saved calibration</p><svg id="cal-plot" viewBox="0 0 320 180" role="img" aria-label="Saved distance calibration curve"><path d="M35 8V150H310" stroke="currentColor" opacity=".4" fill="none"/><text x="35" y="170" font-size="10" fill="currentColor">1</text><text x="298" y="170" font-size="10" fill="currentColor">30</text><text x="145" y="177" font-size="10" fill="currentColor">Raw code</text><text x="3" y="12" font-size="10" fill="currentColor">cm</text><g id="cal-plot-data"></g></svg><p class="metric-note">Requires at least three distinct non-saturated readings. The saved curve interpolates between measured codes only. Code 31 may be saturated. Each sensor has its own calibration. No extrapolation beyond measured codes.</p><button type="button" id="cal-save">Calculate &amp; save calibration</button></div>
  <p id="cal-feedback" class="metric-note" role="status" aria-live="polite"></p>
 </section>
 </main>
@@ -2510,25 +2512,36 @@ refreshManualDiscoveries().catch(error=>setText('manual-discovery-count','Unavai
 setInterval(refresh,3000);
 let parkingBusy=false, parkingLast=0;
 let calData={samples:[],knots:[],saved_at:''},calBusy=false,calLive=null;
-function parkingDistance(v){
- if(!v)return '—';
- const knots=calData.knots;
- if(!knots.length){const cm=Math.round((180-(v-1)*155/30)/5)*5;return v===31?'≤~25 cm':'~'+cm+' cm';}
- if(v<knots[0].raw||v>knots[knots.length-1].raw)return 'Out of range';
- for(let i=0;i<knots.length;i++){
-  const b=knots[i];if(v===b.raw)return '~'+Math.round(b.cm)+' cm';
-  if(v<b.raw&&i>0){const a=knots[i-1];return '~'+Math.round(a.cm+(b.cm-a.cm)*(v-a.raw)/(b.raw-a.raw))+' cm';}
+const parkingCurves=[null,null,null,null];
+let calSensor=3,calStable=false,parkingReal=null,parkingHome=false;
+// Common distance thresholds, nearest to furthest. Outer sensors have no final two arcs.
+const parkingThresholds=[40,60,80,100,120,140,160,180];
+function parkingEstimate(v,knots){
+ if(!Number.isInteger(v)||v<=0||v>31)return {cm:null,label:'—'};
+ if(!knots||!knots.length){
+  const cm=180-(v-1)*155/30;
+  return {cm,label:v===31?'~25 cm (sat.)':'~'+Math.round(cm/5)*5+' cm (est.)'};
  }
- return '—';
+ if(v===31)return {cm:null,label:'Saturated'};
+ if(v<knots[0].raw||v>knots[knots.length-1].raw)return {cm:null,label:'Out of range'};
+ for(let i=0;i<knots.length;i++){
+  const b=knots[i];if(v===b.raw)return {cm:b.cm,label:'~'+Math.round(b.cm)+' cm'};
+  if(v<b.raw&&i>0){const a=knots[i-1],cm=a.cm+(b.cm-a.cm)*(v-a.raw)/(b.raw-a.raw);return {cm,label:'~'+Math.round(cm)+' cm'};}
+ }
+ return {cm:null,label:'—'};
 }
+function parkingColour(cm){return cm<=40?'#ff795b':cm<=80?'#ffc16b':'#63c7e5';}
+function parkingArcActive(cm,k){return cm!==null && cm<=parkingThresholds[k];}
+function parkingDistance(v,sensor){return parkingEstimate(v,parkingCurves[sensor]).label;}
 function renderCalLive(v){
  calLive=v;
- setText('cal-live-state',v===null?'Unavailable':v===0?'No detection':'Raw '+v+'/31');
- setText('cal-live-value',parkingDistance(v));
+ setText('cal-live-state',v===null?'Unavailable':v===0?'No detection':'Raw '+v+'/31 · '+(calStable?'Stable':'Hold still'));
+ setText('cal-live-value',parkingDistance(v,calSensor));
  $('cal-fill').style.width=(v===null?0:v/31*100)+'%';
- $('cal-fill').style.background=v>=25?'#ff795b':v>=15?'#ffc16b':'#63c7e5';
+ const estimate=parkingEstimate(v,parkingCurves[calSensor]);
+ $('cal-fill').style.background=estimate.cm===null?'#8692a0':parkingColour(estimate.cm);
  if(v===null)$('cal-meter').removeAttribute('aria-valuenow');else $('cal-meter').setAttribute('aria-valuenow',v);
- $('cal-snapshot').disabled=calBusy||!(v>0);
+ $('cal-snapshot').disabled=calBusy||!calStable||!(v>0)||parkingHome;
 }
 function renderCalData(){
  const root=$('cal-samples');root.replaceChildren();
@@ -2549,43 +2562,51 @@ function renderCalData(){
  if(pts.length)shape('polyline',{points:pts.map(p=>x(p.raw)+','+y(p.cm)).join(' '),fill:'none',stroke:'#63c7e5','stroke-width':2});
  for(const p of calData.samples)if(p.cm!==null)shape('circle',{cx:x(p.raw),cy:y(p.cm),r:3,fill:'#ffc16b'});
  const label=document.createElementNS('http://www.w3.org/2000/svg','text');label.setAttribute('x','3');label.setAttribute('y','25');label.setAttribute('font-size','10');label.setAttribute('fill','currentColor');label.textContent=Math.round(max);g.append(label);
- setText('parking-distance-method',calData.knots.length?'Saved outer-right calibration · other sensors provisional':'Uncalibrated estimate');
+ setText('parking-distance-method',parkingCurves.filter(k=>k&&k.length).length+'/4 rear sensors calibrated · remaining estimates provisional · front unavailable');
  renderCalLive(calLive);
 }
 async function calAction(body){
  if(calBusy)return;
- calBusy=true;renderCalLive(calLive);
+ calBusy=true;$('cal-sensor').disabled=true;renderCalLive(calLive);
  try{
-  const response=await fetch('/api/parking/calibration',{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
+  const response=await fetch('/api/parking/calibration?sensor='+calSensor,{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
   const data=await response.json();if(!response.ok)throw Error(data.error||'Request failed');
-  calData=data;renderCalData();setText('cal-feedback',body?({snapshot:'Snapshot saved. Enter measured distance.',measure:'Measurement recorded.',delete:'Sample removed. Saved curve unchanged until recalculated.',save:'Calibration permanently saved.'}[body.action]||''):'');
+  calData=data;parkingCurves[calSensor]=data.knots;renderCalData();setText('cal-feedback',body?({snapshot:'Snapshot saved. Enter measured distance.',measure:'Measurement recorded.',delete:'Sample removed. Saved curve unchanged until recalculated.',save:'Calibration permanently saved.'}[body.action]||''):'');
  }catch(e){setText('cal-feedback',e.message+' · reload saved samples if connection was interrupted.');}
- finally{calBusy=false;renderCalLive(calLive);}
+ finally{calBusy=false;$('cal-sensor').disabled=false;renderCalLive(calLive);}
 }
 $('cal-snapshot').onclick=()=>calAction({action:'snapshot'});
 $('cal-save').onclick=()=>calAction({action:'save'});
 document.querySelector('nav [data-view="parking-calibration"]').addEventListener('click',()=>calAction(null));
-calAction(null);
+$('cal-sensor').onchange=()=>{calSensor=Number($('cal-sensor').value);calData={samples:[],knots:[],saved_at:''};calLive=null;calStable=false;renderCalData();calAction(null);};
+async function loadParkingCurves(){
+ await Promise.all([0,1,2,3].filter(i=>i!==calSensor).map(async i=>{try{const r=await fetch('/api/parking/calibration?sensor='+i,{cache:'no-store'});if(r.ok){const d=await r.json();parkingCurves[i]=d.knots;}}catch(e){}}));
+ setText('parking-distance-method',parkingCurves.filter(k=>k&&k.length).length+'/4 rear sensors calibrated · remaining estimates provisional · front unavailable');
+}
+calAction(null);loadParkingCurves();
 function renderParking(data){
- const reading=data&&data.ready&&data.reading;
+ parkingHome=!!(data&&data.home);
+ $('parking-preview').hidden=!parkingHome;
+ if(!parkingHome)$('parking-simulate').checked=false;
+ const simulated=parkingHome&&$('parking-simulate').checked;
+ $('parking-preview-controls').hidden=!simulated;
+ const reading=simulated?{active:true,raw:[0,1,2,3].map(i=>Number($('park-sim-'+i).value))}:data&&data.ready&&data.reading;
  const active=reading&&reading.active;
- renderCalLive(active?reading.raw[3]:null);
- setText('parking-state',!reading?'Data unavailable':active?'Reverse signature · provisional':'Inactive / unverified');
+ calStable=!!(!simulated&&active&&reading.stable&&reading.stable[calSensor]);
+ renderCalLive(!simulated&&active?reading.raw[calSensor]:null);
+ setText('parking-state',simulated?'SIMULATED · not vehicle data':!reading?'Data unavailable':active?'Reverse signature · provisional':'Inactive / unverified');
  for(let i=0;i<4;i++){
   const v=active?reading.raw[i]:null;
-  // Temporary linear estimate: code 1 = 180 cm, code 31 = 25 cm.
-  // Do not present zero as a measured distance or saturation as exact.
-  const cm=v>0?Math.round((180-(v-1)*155/30)/5)*5:null;
-  setText('park-distance-'+i,parkingDistance(v));
+  const estimate=parkingEstimate(v,parkingCurves[i]);
+  setText('park-distance-'+i,estimate.label);
   setText('park-raw-'+i,v===null?'Unavailable':v===0?'No reading':'Raw '+v+'/31');
   const maxBars=(i===0||i===3)?6:8;
-  const count=v>0?Math.ceil(v/31*maxBars):0;
-  const colour=v>=25?'#ff795b':v>=15?'#ffc16b':'#63c7e5';
   for(let k=0;k<maxBars;k++){
    const el=$('park-bar-'+i+'-'+k);
-   if(!el)continue;
-   el.setAttribute('stroke',k<count?colour:'#8692a0');
-   el.setAttribute('stroke-opacity',k<count?'1':'.15');
+   const known=parkingArcActive(estimate.cm,k);
+   const saturated=v===31&&estimate.cm===null;
+   el.setAttribute('stroke',known?parkingColour(estimate.cm):saturated?'#ff795b':'#8692a0');
+   el.setAttribute('stroke-opacity',known||saturated?'1':'.15');
   }
  }
 }

@@ -1,0 +1,18 @@
+const fs=require('fs'),assert=require('assert'),vm=require('vm');
+const s=fs.readFileSync('main.go','utf8');
+const start=s.indexOf('const parkingThresholds='),end=s.indexOf('function renderCalLive',start);
+assert(start>=0&&end>start);
+const ctx=vm.createContext({parkingCurves:[null,null,null,null]});
+vm.runInContext(s.slice(start,end),ctx);
+const evalJS=x=>vm.runInContext(x,ctx);
+assert.equal(evalJS('parkingEstimate(0,[]).cm'),null);
+assert.equal(evalJS('parkingEstimate(15,[{raw:10,cm:100},{raw:20,cm:50}]).cm'),75);
+assert.equal(evalJS('parkingEstimate(31,[{raw:10,cm:100},{raw:20,cm:50}]).cm'),null);
+assert.equal(evalJS('parkingEstimate(5,[{raw:10,cm:100},{raw:20,cm:50}]).cm'),null);
+assert.equal(evalJS('parkingArcActive(70,0)'),false);
+assert.equal(evalJS('parkingArcActive(70,2)'),true);
+assert.equal(evalJS('parkingColour(35)'),'#ff795b');
+assert.equal(evalJS('parkingColour(70)'),'#ffc16b');
+assert.equal(evalJS('parkingColour(120)'),'#63c7e5');
+for(const prefix of ['park','front'])for(let i=0;i<4;i++)for(let k=0;k<(i===0||i===3?6:8);k++)assert(s.includes('id="'+prefix+'-bar-'+i+'-'+k+'"'));
+console.log('Parking GUI distance and geometry tests passed');

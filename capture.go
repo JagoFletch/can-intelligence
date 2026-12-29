@@ -26,6 +26,7 @@ type CaptureManager struct {
 	parkingSample parkingReading
 	parkingCaptureID int64
 	parkingAt time.Time
+	parkingStableSince [4]time.Time
 	sessionOnly bool
 	recording map[string]bool
 	activityMu sync.Mutex
@@ -621,9 +622,13 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				m.passiveOdometerCaptureID = session.id
 			}
 			if reading, ok := decodeParkingReading(frame); ok {
+				now:=time.Now()
+				for i:=range reading.Raw {
+				 if !reading.Active || !m.parkingSample.Active || m.parkingCaptureID!=session.id || now.Sub(m.parkingAt)>750*time.Millisecond || reading.Raw[i]!=m.parkingSample.Raw[i] || m.parkingStableSince[i].IsZero(){m.parkingStableSince[i]=now}
+				}
 				m.parkingSample = reading
 				m.parkingCaptureID = session.id
-				m.parkingAt = time.Now()
+				m.parkingAt = now
 			}
 			m.statuses[session.interfaceName] = status
 			m.mu.Unlock()
@@ -912,6 +917,7 @@ func (m *CaptureManager) hasActiveSession() bool {
 type parkingReading struct {
  Active bool `json:"active"`
  Raw [4]uint8 `json:"raw"`
+ Stable [4]bool `json:"stable"`
 }
 
 func decodeParkingReading(f parsedCANFrame) (parkingReading, bool) {
@@ -930,7 +936,9 @@ func (m *CaptureManager) freshParkingReading() (parkingReading, bool) {
  defer m.mu.Unlock()
  status := m.statuses["can0"]
  if !status.Running || status.CaptureID != m.parkingCaptureID || m.parkingAt.IsZero() || time.Since(m.parkingAt) > 750*time.Millisecond { return parkingReading{}, false }
- return m.parkingSample, true
+ reading:=m.parkingSample
+ for i:=range reading.Raw{reading.Stable[i]=reading.Active && reading.Raw[i]>0 && !m.parkingStableSince[i].IsZero() && time.Since(m.parkingStableSince[i])>=500*time.Millisecond}
+ return reading, true
 }
 
  // Recording gates are independent of receiver lifetime. Disabling a gate
