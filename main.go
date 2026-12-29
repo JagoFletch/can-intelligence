@@ -1395,16 +1395,16 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   
   <footer><span id="updated">Waiting for first update</span></footer>
 <section id="parking-calibration" hidden>
- <div class="overview-top"><div><div class="eyebrow">Rear sensors · HS-CAN 0x22A</div><h2>Parking calibration</h2></div></div>
+ <div class="overview-top"><div><div class="eyebrow"><span id="cal-network-label">Rear sensors · HS-CAN 0x22A</span></div><h2>Parking calibration</h2></div></div>
  <div class="glass calibration-panel">
-  <label for="cal-sensor">Sensor to calibrate</label> <select id="cal-sensor"><option value="0">Outer left</option><option value="1">Inner left</option><option value="2">Inner right</option><option value="3" selected>Outer right</option></select>
+  <label for="cal-sensor">Sensor to calibrate</label> <select id="cal-sensor"><optgroup label="Rear sensors"><option value="0">Rear outer left</option><option value="1">Rear inner left</option><option value="2">Rear inner right</option><option value="3" selected>Rear outer right</option></optgroup><optgroup label="Front sensors · awaiting discovery"><option value="4">Front outer left</option><option value="5">Front inner left</option><option value="6">Front inner right</option><option value="7">Front outer right</option></optgroup></select>
   <svg id="cal-parking-graphic" class="cal-parking-graphic" viewBox="0 412 320 178" role="img" aria-label="Selected rear parking sensor, top-down view"></svg>
   <p id="cal-sensor-caption" class="metric-note cal-sensor-caption">Rear outer right</p>
   <div class="parking-head"><h3>Live proximity</h3><span class="metric-note" id="cal-live-state">Waiting for data</span></div>
   <div id="cal-live-value" class="cal-large">—</div>
   <div class="cal-track" role="meter" aria-label="Raw proximity" aria-valuemin="0" aria-valuemax="31" id="cal-meter"><div id="cal-fill"></div></div>
   <div class="cal-scale"><span>Far</span><span>Near</span></div>
-  <p class="metric-note">Park securely, engine off, ignition on and reverse selected. Place an object in front of the selected rear sensor, hold it still until stable, then snapshot the reading.</p>
+  <p class="metric-note" id="cal-instructions">Park securely, engine off, ignition on and reverse selected. Place an object in front of the selected rear sensor, hold it still until stable, then snapshot the reading.</p>
   <button type="button" id="cal-snapshot" disabled>Snapshot reading</button>
  </div>
  <div class="glass calibration-panel"><h3>Measurements</h3><p class="metric-note">Snapshots are saved immediately. Enter the measured distance in centimetres now or after reconnecting. Repeat at several distances.</p><div id="cal-samples"></div></div>
@@ -2541,12 +2541,15 @@ function parkingDistance(v,sensor){return parkingEstimate(v,parkingCurves[sensor
 let calGraphicSensor=-1;
 function renderCalGraphic(v,estimate){
  const root=$('cal-parking-graphic');
- const name=['Rear outer left','Rear inner left','Rear inner right','Rear outer right'][calSensor];
+ const front=calSensor>=4;
+ const index=calSensor%4;
+ const name=(front?'Front ':'Rear ')+['outer left','inner left','inner right','outer right'][index];
  if(calGraphicSensor!==calSensor){
   const original=$('parking-overview-graphic');
   const nodes=[];
-  for(let k=0;k<((calSensor===0||calSensor===3)?6:8);k++){
-   const path=$('park-bar-'+calSensor+'-'+k).cloneNode(true);
+  root.setAttribute('viewBox',front?'0 0 320 178':'0 412 320 178');
+  for(let k=0;k<((index===0||index===3)?6:8);k++){
+   const path=$((front?'front-bar-':'park-bar-')+index+'-'+k).cloneNode(true);
    path.removeAttribute('id');
    path.setAttribute('data-cal-arc',k);
    nodes.push(path);
@@ -2569,15 +2572,20 @@ function renderCalGraphic(v,estimate){
  }
 }
 function renderCalLive(v){
+ const front=calSensor>=4;
+ if(front)v=null;
  calLive=v;
- setText('cal-live-state',v===null?'Unavailable':v===0?'No detection':'Raw '+v+'/31 · '+(calStable?'Stable':'Hold still'));
+ setText('cal-network-label',front?'Front sensors · CAN discovery pending':'Rear sensors · HS-CAN 0x22A');
+ setText('cal-instructions',front?'Preview only. Front CAN signals have not been identified; calibration is not yet available.':'Park securely, engine off, ignition on and reverse selected. Place an object in front of the selected rear sensor, hold it still until stable, then snapshot the reading.');
+ $('cal-save').disabled=front||calBusy;
+ setText('cal-live-state',front?'Awaiting CAN discovery':v===null?'Unavailable':v===0?'No detection':'Raw '+v+'/31 · '+(calStable?'Stable':'Hold still'));
  setText('cal-live-value',parkingDistance(v,calSensor));
  $('cal-fill').style.width=(v===null?0:v/31*100)+'%';
  const estimate=parkingEstimate(v,parkingCurves[calSensor]);
  renderCalGraphic(v,estimate);
  $('cal-fill').style.background=estimate.cm===null?'#8692a0':parkingColour(estimate.cm);
  if(v===null)$('cal-meter').removeAttribute('aria-valuenow');else $('cal-meter').setAttribute('aria-valuenow',v);
- $('cal-snapshot').disabled=calBusy||!calStable||!(v>0)||parkingHome;
+ $('cal-snapshot').disabled=front||calBusy||!calStable||!(v>0)||parkingHome;
 }
 function renderCalData(){
  const root=$('cal-samples');root.replaceChildren();
@@ -2589,8 +2597,8 @@ function renderCalData(){
   const del=diagnosticNode('button','','Remove');del.type='button';del.onclick=()=>calAction({action:'delete',id:p.id});
   row.append(info,input,save,del);root.append(row);
  }
- if(!calData.samples.length)root.textContent='No snapshots yet';
- setText('cal-saved',calData.saved_at?'Saved '+new Date(calData.saved_at).toLocaleString('en-GB')+' · '+calData.knots.length+' measured codes':'No saved calibration');
+ if(!calData.samples.length)root.textContent=calSensor>=4?'Front sensor measurements unavailable until CAN discovery':'No snapshots yet';
+ setText('cal-saved',calSensor>=4?'Awaiting front CAN discovery':calData.saved_at?'Saved '+new Date(calData.saved_at).toLocaleString('en-GB')+' · '+calData.knots.length+' measured codes':'No saved calibration');
  const g=$('cal-plot-data');g.replaceChildren();
  const pts=calData.knots;const max=Math.max(180,...pts.map(p=>p.cm),...calData.samples.filter(p=>p.cm!==null).map(p=>p.cm));
  const x=v=>35+(v-1)*275/30,y=v=>150-v/max*135;
@@ -2602,7 +2610,7 @@ function renderCalData(){
  renderCalLive(calLive);
 }
 async function calAction(body){
- if(calBusy)return;
+ if(calBusy||calSensor>=4)return;
  calBusy=true;$('cal-sensor').disabled=true;renderCalLive(calLive);
  try{
   const response=await fetch('/api/parking/calibration?sensor='+calSensor,{cache:'no-store',...(body?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)}:{})});
@@ -2614,7 +2622,7 @@ async function calAction(body){
 $('cal-snapshot').onclick=()=>calAction({action:'snapshot'});
 $('cal-save').onclick=()=>calAction({action:'save'});
 document.querySelector('nav [data-view="parking-calibration"]').addEventListener('click',()=>calAction(null));
-$('cal-sensor').onchange=()=>{calSensor=Number($('cal-sensor').value);calData={samples:[],knots:[],saved_at:''};calLive=null;calStable=false;renderCalData();calAction(null);};
+$('cal-sensor').onchange=()=>{calSensor=Number($('cal-sensor').value);calData={samples:[],knots:[],saved_at:''};calLive=null;calStable=false;setText('cal-feedback',calSensor>=4?'Front sensor preview only.':'');renderCalData();if(calSensor<4)calAction(null);};
 async function loadParkingCurves(){
  await Promise.all([0,1,2,3].filter(i=>i!==calSensor).map(async i=>{try{const r=await fetch('/api/parking/calibration?sensor='+i,{cache:'no-store'});if(r.ok){const d=await r.json();parkingCurves[i]=d.knots;}}catch(e){}}));
  setText('parking-distance-method',parkingCurves.filter(k=>k&&k.length).length+'/4 rear sensors calibrated · remaining estimates provisional · front unavailable');
@@ -2628,8 +2636,8 @@ function renderParking(data){
  $('parking-preview-controls').hidden=!simulated;
  const reading=simulated?{active:true,raw:[0,1,2,3].map(i=>Number($('park-sim-'+i).value))}:data&&data.ready&&data.reading;
  const active=reading&&reading.active;
- calStable=!!(!simulated&&active&&reading.stable&&reading.stable[calSensor]);
- renderCalLive(!simulated&&active?reading.raw[calSensor]:null);
+ calStable=!!(calSensor<4&&!simulated&&active&&reading.stable&&reading.stable[calSensor]);
+ renderCalLive(calSensor<4&&!simulated&&active?reading.raw[calSensor]:null);
  setText('parking-state',simulated?'SIMULATED · not vehicle data':!reading?'Data unavailable':active?'Reverse signature · provisional':'Inactive / unverified');
  for(let i=0;i<4;i++){
   const v=active?reading.raw[i]:null;
