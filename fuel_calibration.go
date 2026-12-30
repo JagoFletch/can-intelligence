@@ -55,14 +55,16 @@ func activeFuelSession(ctx context.Context,db *sql.DB)(fuelCalibrationSession,er
 }
 func fuelStamp(t time.Time)string{return t.UTC().Format(time.RFC3339Nano)}
 
-// A conservative initial detector: one minute of quiet baseline; a rise
-// of at least 15 raw counts, followed by 90 seconds of stable observations.
-// Candidate and baseline survive outages; the continuous stability clock
-// deliberately does not. These are detection heuristics, not fuel units.
-const fuelRiseThreshold=15.0
+// Detection heuristics, not calibrated fuel units. Normal monitoring is
+// deliberately cheap; verification samples the already-received CAN signal
+// twenty times as often. Never count a repeated/stale frame as evidence.
+const fuelRiseThreshold=20.0
 const fuelQuietTolerance=3.0
 const fuelBaselineDuration=60*time.Second
-const fuelSettleDuration=90*time.Second
+const fuelSettleDuration=120*time.Second
+const fuelNormalInterval=5*time.Second
+const fuelVerifyInterval=250*time.Millisecond
+const fuelVerifyMinSamples=400
 
 type fuelDetector struct{
  id int64
@@ -70,39 +72,46 @@ type fuelDetector struct{
  quietSince time.Time
  quiet float64
  riseSince time.Time
- rise float64
+ riseMin,riseMax,riseSum float64
+ riseCount int
  source string
 }
-func(d *fuelDetector) resetWindow(){d.last=time.Time{};d.quietSince=time.Time{};d.riseSince=time.Time{};d.source=""}
+func(d *fuelDetector) resetRise(){d.riseSince=time.Time{};d.riseCount=0;d.riseSum=0}
+func(d *fuelDetector) resetWindow(){d.last=time.Time{};d.quietSince=time.Time{};d.resetRise();d.source=""}
 func(d *fuelDetector) observe(s *fuelCalibrationSession,raw float64,source string,now time.Time,km *float64) bool{
  if d.id!=s.ID{*d=fuelDetector{id:s.ID}}
  if s.State!="monitoring"{d.resetWindow();return false}
- if d.last.IsZero()||now.Sub(d.last)>10*time.Second||now.Before(d.last)||d.source!=source{d.resetWindow()}
+ if !d.last.IsZero() && now.Equal(d.last)&&d.source==source{return false}
+ maxGap:=10*time.Second
+ if s.Candidate!=nil{maxGap=2*time.Second}
+ if d.last.IsZero()||now.Sub(d.last)>maxGap||now.Before(d.last)||d.source!=source{d.resetWindow()}
  d.last=now;d.source=source
  if s.Baseline!=nil && raw-*s.Baseline>=fuelRiseThreshold {
   changed:=false
   if s.Candidate==nil{
    v:=raw;s.Candidate=&v;s.CandidateAt=fuelStamp(now);changed=true
   }
-  if d.riseSince.IsZero()||math.Abs(raw-d.rise)>fuelQuietTolerance{
-   d.riseSince=now;d.rise=raw
+  // Every sample must remain in a three-count-wide band. An unstable
+  // rise restarts verification; a return below threshold rejects it.
+  if d.riseSince.IsZero()||math.Max(d.riseMax,raw)-math.Min(d.riseMin,raw)>fuelQuietTolerance{
+   d.resetRise();d.riseSince=now;d.riseMin=raw;d.riseMax=raw
   }
+  d.riseMin=math.Min(d.riseMin,raw);d.riseMax=math.Max(d.riseMax,raw)
+  d.riseSum+=raw;d.riseCount++
   d.quietSince=time.Time{}
-  if now.Sub(d.riseSince)>=fuelSettleDuration {
-   v:=raw;s.Candidate=&v;s.ConfirmedAt=fuelStamp(now);s.AfterKM=km;s.State="receipt_pending";return true
+  if now.Sub(d.riseSince)>=fuelSettleDuration && d.riseCount>=fuelVerifyMinSamples {
+   v:=d.riseSum/float64(d.riseCount);s.Candidate=&v;s.ConfirmedAt=fuelStamp(now);s.AfterKM=km;s.State="receipt_pending";return true
   }
   return changed
  }
- // Do not retain a candidate that has fallen back below the threshold.
  changed:=s.Candidate!=nil
- s.Candidate=nil;s.CandidateAt="";d.riseSince=time.Time{}
+ s.Candidate=nil;s.CandidateAt="";d.resetRise()
  if d.quietSince.IsZero()||math.Abs(raw-d.quiet)>fuelQuietTolerance{
   d.quietSince=now;d.quiet=raw
  }
  if now.Sub(d.quietSince)>=fuelBaselineDuration {
-  // Track gradual depletion; never chase an upward drift into a new
-  // baseline except when establishing the first reading.
-  if s.Baseline==nil||raw<*s.Baseline{
+  // Track settled depletion, not individual low excursions.
+  if s.Baseline==nil||raw<*s.Baseline-fuelQuietTolerance{
    v:=raw;s.Baseline=&v;s.BaselineAt=fuelStamp(now);s.BeforeKM=km;changed=true
   }
   d.quietSince=now;d.quiet=raw
@@ -110,27 +119,30 @@ func(d *fuelDetector) observe(s *fuelCalibrationSession,raw float64,source strin
  return changed
 }
 func(a *App) runFuelCalibration(ctx context.Context){
- ticker:=time.NewTicker(5*time.Second);defer ticker.Stop()
+ timer:=time.NewTimer(fuelNormalInterval);defer timer.Stop()
  detector:=fuelDetector{}
- for {
-  select{
-  case <-ctx.Done():return
-  case now:=<-ticker.C:
+ sample:=func() time.Duration{
    s,err:=activeFuelSession(ctx,a.db)
-   if errors.Is(err,sql.ErrNoRows){detector=fuelDetector{};continue}
-   if err!=nil{if ctx.Err()==nil{log.Printf("Fuel calibration read: %v",err)};continue}
-   if s.State!="monitoring"{detector=fuelDetector{};continue}
+   if errors.Is(err,sql.ErrNoRows){detector=fuelDetector{};return fuelNormalInterval}
+   if err!=nil{if ctx.Err()==nil{log.Printf("Fuel calibration read: %v",err)};detector.resetWindow();return fuelNormalInterval}
+   if s.State!="monitoring"{detector=fuelDetector{};return fuelNormalInterval}
+   interval:=fuelNormalInterval
+   if s.Candidate!=nil{interval=fuelVerifyInterval}
    var reading *liveSignalReading
    for _,r:=range a.currentLiveSignals(){if r.ID=="fuel_sender_raw"&&r.State=="live"&&r.Value!=nil{v:=r;reading=&v;break}}
-   if reading==nil{detector.resetWindow();continue}
+   if reading==nil{detector.resetWindow();return fuelNormalInterval}
+   stamp,e:=time.Parse(time.RFC3339Nano,reading.UpdatedAt)
+   if e!=nil||time.Since(stamp)>2*time.Second||time.Since(stamp)<0{detector.resetWindow();return interval}
    var km *float64
    if a.capture!=nil{if v,ok:=a.capture.passiveOdometer();ok{n:=float64(v);km=&n}}
-   if !detector.observe(&s,*reading.Value,reading.Source,now,km){continue}
-   // Guard against cancellation/completion while the detector was sampling.
-   _,err=a.db.ExecContext(ctx,"UPDATE fuel_calibration_sessions SET state=?,baseline=?,baseline_at=?,candidate=?,candidate_at=?,confirmed_at=?,before_km=?,after_km=? WHERE id=? AND state='monitoring'",s.State,s.Baseline,s.BaselineAt,s.Candidate,s.CandidateAt,s.ConfirmedAt,s.BeforeKM,s.AfterKM,s.ID)
-   if err!=nil&&ctx.Err()==nil{log.Printf("Fuel calibration write: %v",err)}
-  }
+   if detector.observe(&s,*reading.Value,reading.Source,stamp,km){
+    _,err=a.db.ExecContext(ctx,"UPDATE fuel_calibration_sessions SET state=?,baseline=?,baseline_at=?,candidate=?,candidate_at=?,confirmed_at=?,before_km=?,after_km=? WHERE id=? AND state='monitoring'",s.State,s.Baseline,s.BaselineAt,s.Candidate,s.CandidateAt,s.ConfirmedAt,s.BeforeKM,s.AfterKM,s.ID)
+    if err!=nil&&ctx.Err()==nil{log.Printf("Fuel calibration write: %v",err)}
+   }
+   if s.State=="monitoring"&&s.Candidate!=nil{return fuelVerifyInterval}
+   return fuelNormalInterval
  }
+ for{select{case <-ctx.Done():return;case <-timer.C:timer.Reset(sample())}}
 }
 func(a *App) handleFuelCalibration(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
@@ -162,5 +174,5 @@ func(a *App) handleFuelCalibration(w http.ResponseWriter,r *http.Request){
  sessions:=[]fuelCalibrationSession{}
  for rows.Next(){s,e:=scanFuelSession(rows);if e!=nil{rows.Close();fail(500,"Could not load calibration");return};sessions=append(sessions,s)}
  err=rows.Err();rows.Close();if err!=nil{fail(500,"Could not load calibration");return}
- writeJSON(w,200,map[string]interface{}{"sessions":sessions,"rise_threshold":fuelRiseThreshold,"settle_seconds":int(fuelSettleDuration/time.Second)})
+ writeJSON(w,200,map[string]interface{}{"sessions":sessions,"rise_threshold":fuelRiseThreshold,"settle_seconds":int(fuelSettleDuration/time.Second),"normal_interval_ms":int(fuelNormalInterval/time.Millisecond),"verification_interval_ms":int(fuelVerifyInterval/time.Millisecond),"minimum_verification_samples":fuelVerifyMinSamples})
 }
