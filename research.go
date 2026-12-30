@@ -168,12 +168,15 @@ func (r *researchService) analyseBatch(parent context.Context) error {
 }
 
 func (r *researchService) run(ctx context.Context){
- ticker:=time.NewTicker(30*time.Second);defer ticker.Stop()
  for {
  if ctx.Err()!=nil{return}
+ delay:=30*time.Second
  r.guardedCycle(ctx,func(cycle context.Context){
  r.mu.Lock();enabled:=r.enabled;active,activeErr:=r.activeRun(cycle);r.mu.Unlock()
  if !enabled||activeErr!=nil||active!=nil{return}
+ health,reason:=probeResearchCore(cycle,false);if reason!=""{r.setProtection(reason);return}
+ // Keep each transaction bounded; increase frequency only when receivers are idle.
+ if !health.Active&&researchResourceReasonWithRecovery(true)==""{delay=5*time.Second}
  if handled,err:=r.processExperiment(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Experiment evidence: %v",err)};return}
  if err:=r.analyseBatch(cycle);err!=nil&&!errors.Is(err,context.Canceled){
  r.mu.Lock();if r.enabled{r.state="worker_error"};r.mu.Unlock()
@@ -182,7 +185,8 @@ func (r *researchService) run(ctx context.Context){
  if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""&&cycle.Err()==nil{if err:=r.runScriptJob(cycle,researchSandbox{image:image});err!=nil{log.Printf("Research job: %v",err)}}
  if cycle.Err()==nil{if err:=r.planNext(cycle);err!=nil{log.Printf("Research planner: %v",err)}}
  })
- select{case <-ctx.Done():return;case <-ticker.C:}
+ timer:=time.NewTimer(delay)
+ select{case <-ctx.Done():timer.Stop();return;case <-timer.C:}
  }
 }
 
