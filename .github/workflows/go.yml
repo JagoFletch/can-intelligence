@@ -3,6 +3,7 @@ name: Go tests
 on:
   push:
     branches:
+      - feature/concurrent-networking
       - feature/message-discovery
       - feature/unified-capture-controller
       - feature/dual-can-network-capture
@@ -32,6 +33,16 @@ jobs:
         run: node scripts/check-ui-contract.js
       - name: Check dataset export script syntax
         run: bash -n scripts/export-dataset.sh
+      - name: Install Python OLED test dependency
+        run: sudo apt-get update && sudo apt-get install -y python3-pil
+      - name: Test networking and OLED
+        run: |
+          /usr/bin/python3 -m unittest discover -s deploy/tests -v
+          /usr/bin/python3 -m unittest discover -s mileage_logger -v
+          bash -n install.sh deploy/upgrade-networking.sh
+          python3 -c "import ast,pathlib; [ast.parse(pathlib.Path(p).read_text()) for p in ['deploy/scripts/mileage-network-supervisor','deploy/scripts/mileage-network-settings']]"
+          python3 -c "from pathlib import Path; Path('/tmp/network-settings.js').write_text(Path('web/network-settings.html').read_text().split('<script>')[1].split('</script>')[0])"
+          node --check /tmp/network-settings.js
       - name: Run tests
         run: go test ./...
       - name: Run race detector
