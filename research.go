@@ -30,6 +30,11 @@ type researchStatus struct {
  Watermark int64 `json:"watermark"`
  Batches int64 `json:"batches"`
  Frames int64 `json:"frames"`
+ LLMActive bool `json:"llm_active"`
+ LLMConfigured bool `json:"llm_configured"`
+ LLMActivity string `json:"llm_activity"`
+ LastPlanState string `json:"last_plan_state"`
+ RequestsToday int `json:"requests_today"`
 }
 
 func openResearch(path string, source *sql.DB) (*researchService,error) {
@@ -66,7 +71,22 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  r.mu.Lock();defer r.mu.Unlock()
  s:=researchStatus{Enabled:r.enabled,State:r.state}
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.Batches,&s.Frames)
- return s,err
+ if err!=nil{return s,err}
+ s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")&&os.Getenv("CAN_RESEARCH_IMAGE")!=""
+ s.LLMActive=r.enabled&&r.state=="planning"
+ if err=r.db.QueryRowContext(ctx,"SELECT COALESCE((SELECT state FROM research_plans ORDER BY created_at DESC,batch_id DESC LIMIT 1),''),(SELECT COUNT(*) FROM research_plans WHERE day=?)",time.Now().UTC().Format("2006-01-02")).Scan(&s.LastPlanState,&s.RequestsToday);err!=nil{return s,err}
+ switch {
+ case !r.enabled:s.LLMActivity="Automatic research is disabled."
+ case s.LLMActive:s.LLMActivity="Reviewing CAN message patterns and designing a local analysis script."
+ case r.state=="analysing":s.LLMActivity="Running a generated analysis script locally on the Pi."
+ case !s.LLMConfigured:s.LLMActivity="A free AI model and isolated analysis environment need configuring."
+ case r.state=="worker_error":s.LLMActivity="Local research encountered an error. Waiting to retry."
+ case s.RequestsToday>=10:s.LLMActivity="Daily AI request allowance reached. Local processing can continue."
+ case s.LastPlanState=="failed":s.LLMActivity="The last AI request was unsuccessful. Waiting for the next eligible investigation."
+ case s.LastPlanState=="interrupted"||s.LastPlanState=="requested":s.LLMActivity="The last AI investigation was interrupted."
+ default:s.LLMActivity="Waiting for enough new evidence to plan the next investigation."
+ }
+ return s,nil
 }
 
 type researchProfile struct {
