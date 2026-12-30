@@ -1545,20 +1545,42 @@ $('research-limit-form').addEventListener('submit',async e=>{
  finally{researchBusy=false;await refreshResearch();}
 });
 let researchExperimentsKey='';
-function renderResearchExperiments(items){
+async function researchRunAction(id,action,stage){
+ if(researchBusy)return;
+ researchBusy=true;
+ try{
+ const response=await fetch('/api/research/status',{method:'POST',headers:{'Content-Type':'application/json','X-Research-Control':'1'},body:JSON.stringify({run_id:id,run_action:action,run_stage:stage||''})});
+ const data=await response.json();
+ if(!response.ok)throw Error(data.error||'Experiment request failed');
+ researchExperimentsKey='';
+ }catch(e){window.alert(e.message);}
+ finally{researchBusy=false;await refreshResearch();}
+}
+function renderResearchExperiments(items,run,enabled,serverTime){
  const list=Array.isArray(items)?items:[];
- const key=JSON.stringify(list);
+ const duration=run&&run.stage==='action'?1:10;
+ const remaining=run&&run.stage!=='prepare'?Math.max(0,duration-Math.max(0,serverTime-run.since)):0;
+ const key=JSON.stringify([list,run,enabled,remaining]);
  if(key===researchExperimentsKey)return;
  researchExperimentsKey=key;
- const root=$('research-experiments');root.replaceChildren();
+ const root=$('research-experiments');const opened=new Set(Array.from(root.querySelectorAll('details[open]')).map(x=>x.dataset.candidate));root.replaceChildren();
  if(!list.length){const p=document.createElement('p');p.className='metric-note';p.textContent='No experiments available. Suggested tests will appear here when further evidence is needed.';root.append(p);return;}
  for(const item of list){
- const card=document.createElement('details');card.className='panel';card.style.padding='16px';card.style.margin='10px 0';
+ const card=document.createElement('details');card.dataset.candidate=String(item.id);card.className='panel';card.style.padding='16px';card.style.margin='10px 0';
+ const active=run&&run.candidate_id===item.id;card.open=!!active||opened.has(card.dataset.candidate);
  const heading=document.createElement('summary');heading.textContent=item.name;card.append(heading);
  const desc=document.createElement('p');desc.className='metric-note';desc.textContent=item.summary;card.append(desc);
  const meta=document.createElement('p');meta.className='metric-note';meta.textContent=(item.interface==='can0'?'HS-CAN':'MS-CAN')+' · 0x'+Number(item.can_id).toString(16).toUpperCase()+' · Unverified candidate';card.append(meta);
  const steps=document.createElement('ol');for(const step of item.instructions||[]){const li=document.createElement('li');li.textContent=step;steps.append(li);}card.append(steps);
- const note=document.createElement('p');note.className='metric-note';note.textContent='Preview only. Automatic experiment capture is not yet available.';card.append(note);root.append(card);
+ const addButton=(label,fn,disabled)=>{const b=document.createElement('button');b.type='button';b.textContent=label;b.disabled=!!disabled;b.addEventListener('click',fn);card.append(b);};
+ if(active){
+ const p=document.createElement('p');p.setAttribute('role','status');
+ const messages={prepare:'Preparation: park safely, apply the parking brake, select neutral and keep the engine off. Follow the preparation instructions above.',baseline:'Baseline: keep all controls unchanged.',action:'Controlled action: perform the specified test action above, without driving or starting the engine.',settle:'Settling: leave controls unchanged.'};
+ p.textContent=messages[run.stage]||'Experiment active';if(remaining>0)p.textContent+=' Wait '+remaining+' seconds.';card.append(p);
+ addButton(({prepare:'Ready',baseline:'Begin action',action:'Action completed',settle:'Finish experiment'})[run.stage]||'Continue',()=>researchRunAction(run.id,'next',run.stage),remaining>0);
+ addButton('Cancel experiment',()=>researchRunAction(run.id,'cancel',run.stage),false);
+ }else addButton('Start experiment',()=>researchRunAction(item.id,'start',''),!enabled||!!run);
+ root.append(card);
  }
 }
 async function refreshResearch(){
@@ -1570,7 +1592,7 @@ async function refreshResearch(){
  if(researchBusy)return;
  renderResearchAgent(s);
  renderResearchLimit(s);
- renderResearchExperiments(s.experiments);
+ renderResearchExperiments(s.experiments,s.active_run,s.enabled,s.server_time);
  if(s.ready===false){$('research-enable').disabled=true;setText('research-title',s.state==='starting'?'Research starts shortly':'Research unavailable');setText('research-description',s.state==='starting'?'Automatic discovery starts after the main vehicle services, without delaying them.':'Research storage could not be opened.');setText('research-count','');return;}
  $('research-enable').checked=s.enabled;$('research-enable').disabled=false;
  setText('research-title',!s.enabled?'Automatic discovery disabled':s.state==='worker_error'?'Research temporarily unavailable':'Gathering information');
