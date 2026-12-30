@@ -1021,11 +1021,6 @@ func decodeFuelSenderRaw(f parsedCANFrame) (float64, bool) {
  }
 }
 var liveSignalCatalogue = []liveSignalDefinition{
- {ID:"current_gear",Name:"Current gear",Unit:"",Precision:0,Confidence:"provisional transmission ratio; 1–5 matched recorded driving; sixth and reverse require live validation",Sources:[]liveSignalSource{
-  {Interface:"can0",CANID:0x25C},
-  {Interface:"can0",CANID:0x22A},
-  {Interface:"can0",CANID:0x253},
- }},
  {ID:"ambient_temperature",Name:"Outside temperature",Unit:"°C",Precision:0,Confidence:"validated on recorded journey",Sources:[]liveSignalSource{
   {Interface:"can0",CANID:0x339,Decode:decodeAmbientTemperature},
   {Interface:"can1",CANID:0x321,Decode:decodeAmbientTemperature},
@@ -1033,6 +1028,11 @@ var liveSignalCatalogue = []liveSignalDefinition{
  {ID:"fuel_sender_raw",Name:"Fuel sender (uncalibrated)",Unit:"raw",Precision:0,Confidence:"provisional fuel-related field; scaling and units unverified",Sources:[]liveSignalSource{
   {Interface:"can0",CANID:0x264,Decode:decodeFuelSenderRaw},
   {Interface:"can1",CANID:0x1EA,Decode:decodeFuelSenderRaw},
+ }},
+ {ID:"current_gear",Name:"Current gear",Unit:"",Precision:0,Confidence:"provisional transmission ratio; 1–5 matched recorded driving; sixth and reverse require live validation",Sources:[]liveSignalSource{
+  {Interface:"can0",CANID:0x25C},
+  {Interface:"can0",CANID:0x22A},
+  {Interface:"can0",CANID:0x253},
  }},
 }
 func (m *CaptureManager) observeLiveSignalsLocked(f parsedCANFrame, captureID int64, now time.Time) {
