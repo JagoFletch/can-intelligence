@@ -140,4 +140,14 @@ class LoggerTests(unittest.TestCase):
             self.assertEqual(route_stats(l.record,stamp+dt.timedelta(hours=5),None),(0,None,0))
             l.close()
 
+class BookmarkTests(unittest.TestCase):
+    def test_b2_reserved(self):
+        from logger import b2_reserved
+        for state in ("start_hour","start_minute","end_hour","end_minute",
+                      "stop_count","route_question","route_duration"):
+            self.assertTrue(b2_reserved(state),state)
+        for state in ("idle","complete","cancelled","await_logging","event_0",
+                      "event_1","event_2","event_3","finishing","start_select","end_select"):
+            self.assertFalse(b2_reserved(state),state)
+
 if __name__=="__main__":unittest.main()
