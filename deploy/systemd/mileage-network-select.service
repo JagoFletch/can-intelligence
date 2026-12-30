@@ -1,16 +1,14 @@
 [Unit]
-Description=Select mileage logger HOME or VAN network mode
-Requires=mileage-mode-publish.service
+Description=MileagePi persistent networking supervisor
+Wants=NetworkManager.service wpa_supplicant.service
+After=NetworkManager.service wpa_supplicant.service sys-subsystem-net-devices-wlan0.device
 Requires=sys-subsystem-net-devices-wlan0.device
-After=mileage-mode-publish.service
-After=sys-subsystem-net-devices-wlan0.device
-Before=multi-user.target
 
 [Service]
-Type=oneshot
-ExecStart=/usr/local/sbin/mileage-network-select
-RemainAfterExit=yes
-TimeoutStartSec=180
+Type=simple
+ExecStart=/usr/local/sbin/mileage-network-supervisor
+Restart=always
+RestartSec=3
 
 [Install]
 WantedBy=multi-user.target
