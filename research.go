@@ -38,6 +38,7 @@ type researchStatus struct {
  MaxExecutions int64 `json:"max_executions"`
  Experiments []researchExperiment `json:"experiments"`
  ActiveRun *researchRun `json:"active_run"`
+ ServerTime int64 `json:"server_time"`
 }
 
 func openResearch(path string, source *sql.DB) (*researchService,error) {
@@ -78,7 +79,7 @@ func (r *researchService) setEnabled(ctx context.Context, enabled bool) error {
 
 func (r *researchService) status(ctx context.Context)(researchStatus,error){
  r.mu.Lock();defer r.mu.Unlock()
- s:=researchStatus{Enabled:r.enabled,State:r.state}
+ s:=researchStatus{Enabled:r.enabled,State:r.state,ServerTime:time.Now().Unix()}
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
  s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}
@@ -183,10 +184,10 @@ func (r *researchService) handle(w http.ResponseWriter,req *http.Request){
  // JSON plus a custom header blocks ordinary cross-origin forms. The app
  // still relies on its existing trusted-LAN access boundary.
  if !strings.HasPrefix(req.Header.Get("Content-Type"),"application/json")||req.Header.Get("X-Research-Control")!="1"{writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
- var input struct{Enabled *bool `json:"enabled"`; MaxExecutions *int64 `json:"max_executions"`; RunAction string `json:"run_action"`; RunID int64 `json:"run_id"`}
+ var input struct{Enabled *bool `json:"enabled"`; MaxExecutions *int64 `json:"max_executions"`; RunAction string `json:"run_action"`; RunID int64 `json:"run_id"`; RunStage string `json:"run_stage"`}
  dec:=json.NewDecoder(http.MaxBytesReader(w,req.Body,1024));dec.DisallowUnknownFields()
  if dec.Decode(&input)!=nil||dec.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Expected enabled boolean or max_executions integer (0 means unlimited)"});return}
- if input.RunAction!=""{if input.Enabled!=nil||input.MaxExecutions!=nil||input.RunID<=0{writeJSON(w,400,map[string]string{"error":"Invalid experiment request"});return};if err:=r.changeRun(ctx,input.RunID,input.RunAction);err!=nil{writeJSON(w,409,map[string]string{"error":err.Error()});return}}else if (input.Enabled==nil)==(input.MaxExecutions==nil){writeJSON(w,400,map[string]string{"error":"Provide exactly one setting"});return}else if input.Enabled!=nil{if err:=r.setEnabled(ctx,*input.Enabled);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save setting"});return}}else{
+ if input.RunAction!=""{if input.Enabled!=nil||input.MaxExecutions!=nil||input.RunID<=0{writeJSON(w,400,map[string]string{"error":"Invalid experiment request"});return};if err:=r.changeRun(ctx,input.RunID,input.RunAction,input.RunStage);err!=nil{writeJSON(w,409,map[string]string{"error":err.Error()});return}}else if (input.Enabled==nil)==(input.MaxExecutions==nil){writeJSON(w,400,map[string]string{"error":"Provide exactly one setting"});return}else if input.Enabled!=nil{if err:=r.setEnabled(ctx,*input.Enabled);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save setting"});return}}else{
  if *input.MaxExecutions<0||*input.MaxExecutions>9007199254740991{writeJSON(w,400,map[string]string{"error":"Invalid execution limit"});return}
  r.mu.Lock();_,err:=r.db.ExecContext(ctx,"UPDATE research_execution_policy SET max_executions=? WHERE id=1",*input.MaxExecutions);r.mu.Unlock()
  if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save execution limit"});return}
