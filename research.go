@@ -8,6 +8,7 @@ import (
  "io"
  "log"
  "net/http"
+ "os"
  "strings"
  "sync"
  "time"
@@ -45,6 +46,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  id INTEGER PRIMARY KEY, first_frame INTEGER NOT NULL, last_frame INTEGER NOT NULL UNIQUE,
  physical_frames INTEGER NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL);
  `)
+ if err==nil{err=initResearchJobs(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -129,6 +131,7 @@ func (r *researchService) run(ctx context.Context){
  r.mu.Lock();if r.enabled{r.state="worker_error"};r.mu.Unlock()
  log.Printf("Research batch: %v",err)
  }
+ if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""&&ctx.Err()==nil{if err:=r.runScriptJob(ctx,researchSandbox{image:image});err!=nil{log.Printf("Research job: %v",err)}}
  select{case <-ctx.Done():return;case <-ticker.C:}
  }
 }
