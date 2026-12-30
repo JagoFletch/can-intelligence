@@ -30,6 +30,7 @@ func (r *researchService) planNext(parent context.Context)error{
  if handled,err:=r.reviewNext(parent,model,key);handled||err!=nil{return err}
  r.mu.Lock()
  if !r.enabled{r.mu.Unlock();return nil}
+ if active,err:=r.activeRun(parent);err!=nil||active!=nil{r.mu.Unlock();return err}
  ctx,cancel:=context.WithTimeout(parent,30*time.Second)
  r.cancel=cancel
  defer func(){cancel();r.mu.Lock();r.cancel=nil;r.mu.Unlock()}()
@@ -39,9 +40,9 @@ func (r *researchService) planNext(parent context.Context)error{
  err:=r.db.QueryRowContext(ctx,`SELECT b.id,b.summary FROM research_batches b
  WHERE b.physical_frames>=512 AND length(b.summary)<=16000
  AND NOT EXISTS (SELECT 1 FROM research_plans p WHERE p.batch_id=b.id)
- AND (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)<10
+ AND (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)<10
  AND (SELECT COUNT(*) FROM research_jobs WHERE state IN ('queued','running'))=0
- ORDER BY b.id ASC LIMIT 1`,day,day).Scan(&batch,&summary)
+ ORDER BY b.id ASC LIMIT 1`,day,day,day).Scan(&batch,&summary)
  if err!=nil{r.mu.Unlock();if errors.Is(err,sql.ErrNoRows){return nil};return err}
  // Reserve budget before transmitting, including failed requests.
  _,err=r.db.ExecContext(ctx,"INSERT INTO research_plans(batch_id,day,state,created_at) VALUES(?,?,'requested',datetime('now'))",batch,day)
