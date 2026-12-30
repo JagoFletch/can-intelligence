@@ -73,6 +73,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchObservations(db)}
  if err==nil{err=initObjectiveScripts(db)}
  if err==nil{err=initScriptReviews(db)}
+ if err==nil{err=initObjectiveExperiments(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
