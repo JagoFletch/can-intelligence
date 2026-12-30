@@ -29,6 +29,7 @@ go version
 go mod download
 go test ./...
 python3 -m unittest discover -s mileage_logger -v
+python3 -m unittest discover -s deploy/tests -v
 build="$(mktemp -d)"
 trap 'rm -rf -- "$build"' EXIT
 go build -trimpath -o "$build/can-intelligence" .
