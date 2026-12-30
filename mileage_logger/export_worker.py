@@ -4,10 +4,18 @@ import json
 import urllib.request
 import urllib.error
 
-from exporter import load_config, export_pending
+from exporter import load_config, export_pending, pending_shifts
 
 
 def run_export(db_path, events):
+    try:
+        if not pending_shifts(db_path):
+            events.put(("export_result", "empty"))
+            return
+    except Exception:
+        events.put(("export_result", "failed"))
+        return
+
     try:
         config = load_config()
     except Exception:
