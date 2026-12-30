@@ -6,6 +6,7 @@ import time
 from pathlib import Path
 from datetime import datetime
 from PIL import Image, ImageDraw, ImageFont
+from network_display import read_status, draw_network
 import lgpio
 from luma.core.interface.serial import i2c
 from luma.oled.device import ssd1306
@@ -115,10 +116,12 @@ def main():
     last_input = time.monotonic()
     saver_visible = False
     wake_releases = set()
+    network_status = read_status()
+    next_network_poll = 0.0
 
     def draw(message=None):
         nonlocal last_frame, saver_visible
-        saver_visible = (not message and logger.state == "event_3" and b1_started is None and not wake_releases and time.monotonic()-last_input >= 5)
+        saver_visible = (not message and logger.state in ("event_3","idle","complete","cancelled") and b1_started is None and b3_started is None and not export_busy and not wake_releases and time.monotonic()-last_input >= 5)
         img=Image.new("1",(128,64))
         d=ImageDraw.Draw(img)
         def line(y,s): d.text((0,y),s,font=font,fill=1,anchor="lt")
@@ -182,6 +185,8 @@ def main():
             if filled:
                 d.rectangle((10,32,9+filled,41),fill=1)
             centre(51,"Release to abort")
+        elif saver_visible and state in ("idle","complete","cancelled"):
+            draw_network(d, font, network_status, time.monotonic())
         elif saver_visible:
             stops,miles,minutes=route_stats(r,logger.clock(),live_miles)
             # Shift the entire layout by one pixel, within safe margins.
@@ -421,6 +426,9 @@ def main():
                     except Exception:
                         live_miles=None
                 next_poll=time.monotonic()+2
+            if time.monotonic() >= next_network_poll:
+                network_status = read_status()
+                next_network_poll = time.monotonic() + 1
             if time.monotonic()>=next_draw:
                 draw()
                 next_draw=time.monotonic()+(.05 if b3_started is not None else .1 if b1_started is not None and b1_can_cancel else .2)
