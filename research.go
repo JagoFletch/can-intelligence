@@ -100,6 +100,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  case s.LLMActive:s.LLMActivity="Reviewing CAN message patterns and designing a local analysis script."
  case r.state=="analysing":s.LLMActivity="Running a generated analysis script locally on the Pi."
  case !s.LLMConfigured:s.LLMActivity="A free AI model and isolated analysis environment need configuring."
+ case r.state=="awaiting_objective_planner":s.LLMActivity="Waiting for the objective-driven investigation planner. Sequential historical scanning is disabled."
  case r.state=="worker_error":s.LLMActivity="Local research encountered an error. Waiting to retry."
  case s.RequestsToday>=10:s.LLMActivity="Daily AI request allowance reached. Local processing can continue."
  case s.LastPlanState=="failed":s.LLMActivity="The last AI request was unsuccessful. Waiting for the next eligible investigation."
@@ -174,16 +175,12 @@ func (r *researchService) run(ctx context.Context){
  r.guardedCycle(ctx,func(cycle context.Context){
  r.mu.Lock();enabled:=r.enabled;active,activeErr:=r.activeRun(cycle);r.mu.Unlock()
  if !enabled||activeErr!=nil||active!=nil{return}
- health,reason:=probeResearchCore(cycle,false);if reason!=""{r.setProtection(reason);return}
- // Keep each transaction bounded; increase frequency only when receivers are idle.
- if !health.Active&&researchResourceReasonWithRecovery(true)==""{delay=5*time.Second}
+ // Preserve existing controlled experiments, but never start a blind historical scan.
  if handled,err:=r.processExperiment(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Experiment evidence: %v",err)};return}
- if err:=r.analyseBatch(cycle);err!=nil&&!errors.Is(err,context.Canceled){
- r.mu.Lock();if r.enabled{r.state="worker_error"};r.mu.Unlock()
- log.Printf("Research batch: %v",err)
- }
- if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""&&cycle.Err()==nil{if err:=r.runScriptJob(cycle,researchSandbox{image:image});err!=nil{log.Printf("Research job: %v",err)}}
- if cycle.Err()==nil{if err:=r.planNext(cycle);err!=nil{log.Printf("Research planner: %v",err)}}
+ // Legacy batch planner and jobs are deliberately disconnected until the
+ // objective-driven planner and targeted evidence broker replace them.
+ r.mu.Lock();if r.enabled{r.state="awaiting_objective_planner"};r.mu.Unlock()
+
  })
  timer:=time.NewTimer(delay)
  select{case <-ctx.Done():timer.Stop();return;case <-timer.C:}
