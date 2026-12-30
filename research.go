@@ -91,8 +91,8 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s.Objectives,err=r.objectives(ctx);if err!=nil{return s,err}
  s.ActiveRun,err=r.activeRun(ctx);if err!=nil{return s,err}
  s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")&&os.Getenv("CAN_RESEARCH_IMAGE")!=""
- s.LLMActive=r.enabled&&(r.state=="planning"||r.state=="reviewing"||r.state=="experiment_review")
- if err=r.db.QueryRowContext(ctx,"SELECT COALESCE((SELECT state FROM research_plans ORDER BY created_at DESC,batch_id DESC LIMIT 1),''),(SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)",time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02")).Scan(&s.LastPlanState,&s.RequestsToday);err!=nil{return s,err}
+ s.LLMActive=r.enabled&&(r.state=="planning"||r.state=="reviewing"||r.state=="experiment_review"||r.state=="objective_planning")
+ if err=r.db.QueryRowContext(ctx,"SELECT COALESCE((SELECT state FROM research_plans ORDER BY created_at DESC,batch_id DESC LIMIT 1),''),(SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)",time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02")).Scan(&s.LastPlanState,&s.RequestsToday);err!=nil{return s,err}
  switch {
  case !r.enabled:s.LLMActivity="Automatic research is disabled."
  case s.ActiveRun!=nil:s.LLMActive=false;s.LLMActivity="Waiting for the controlled experiment to finish."
@@ -100,7 +100,9 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  case r.state=="experiment_analysis":s.LLMActivity="Comparing baseline, action and settling data from your experiment."
  case r.state=="experiment_review"&&s.LLMActive:s.LLMActivity="Reviewing the evidence from your controlled experiment."
  case r.state=="reviewing"&&s.LLMActive:s.LLMActivity="Evaluating analysis results and deciding whether further investigation is needed."
- case s.LLMActive:s.LLMActivity="Reviewing CAN message patterns and designing a local analysis script."
+ case r.state=="objective_planning":s.LLMActivity="Selecting the next evidence-led investigation step."
+ case r.state=="objective_testing":s.LLMActivity="Executing a bounded technical research operation."
+ case s.LLMActive:s.LLMActivity="Reviewing investigation evidence."
  case r.state=="analysing":s.LLMActivity="Running a generated analysis script locally on the Pi."
  case !s.LLMConfigured:s.LLMActivity="A free AI model and isolated analysis environment need configuring."
  case r.state=="awaiting_objective_planner":s.LLMActivity="Waiting for the objective-driven investigation planner. Sequential historical scanning is disabled."
@@ -108,7 +110,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  case s.RequestsToday>=10:s.LLMActivity="Daily AI request allowance reached. Local processing can continue."
  case s.LastPlanState=="failed":s.LLMActivity="The last AI request was unsuccessful. Waiting for the next eligible investigation."
  case s.LastPlanState=="interrupted"||s.LastPlanState=="requested":s.LLMActivity="The last AI investigation was interrupted."
- default:s.LLMActivity="Waiting for enough new evidence to plan the next investigation."
+ default:s.LLMActivity="Waiting for the next eligible investigation step."
  }
  return s,nil
 }
@@ -180,9 +182,8 @@ func (r *researchService) run(ctx context.Context){
  if !enabled||activeErr!=nil||active!=nil{return}
  // Preserve existing controlled experiments, but never start a blind historical scan.
  if handled,err:=r.processExperiment(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Experiment evidence: %v",err)};return}
- // Legacy batch planner and jobs are deliberately disconnected until the
- // objective-driven planner and targeted evidence broker replace them.
- r.mu.Lock();if r.enabled{r.state="awaiting_objective_planner"};r.mu.Unlock()
+ // Only objective-led steps run automatically. Legacy scanning stays disconnected.
+ if err:=r.objectiveStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Objective research: %v",err);r.mu.Lock();if r.enabled{r.state="worker_error"};r.mu.Unlock()}
 
  })
  timer:=time.NewTimer(delay)
