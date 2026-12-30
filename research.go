@@ -41,6 +41,7 @@ type researchStatus struct {
  ActiveRun *researchRun `json:"active_run"`
  ServerTime int64 `json:"server_time"`
  ProtectionReason string `json:"protection_reason,omitempty"`
+ Objectives []investigationObjective `json:"objectives"`
 }
 
 func openResearch(path string, source *sql.DB) (*researchService,error) {
@@ -66,6 +67,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchCandidates(db)}
  if err==nil{err=initResearchRuns(db)}
  if err==nil{err=initExperimentEvidence(db)}
+ if err==nil{err=initResearchObjectives(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -86,6 +88,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
  s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}
+ s.Objectives,err=r.objectives(ctx);if err!=nil{return s,err}
  s.ActiveRun,err=r.activeRun(ctx);if err!=nil{return s,err}
  s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")&&os.Getenv("CAN_RESEARCH_IMAGE")!=""
  s.LLMActive=r.enabled&&(r.state=="planning"||r.state=="reviewing"||r.state=="experiment_review")
