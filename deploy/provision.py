@@ -58,13 +58,13 @@ def main():
     # Collect before writing configuration. passwd reads directly from the terminal.
     homes=[]
     while True:
-        name=ssid("HOME Wi-Fi SSID")
-        secret=password("HOME Wi-Fi password")
+        name=ssid("Known Wi-Fi SSID")
+        secret=password("Known Wi-Fi password")
         homes.append((name,psk(name,secret)))
         del secret
-        if ask("Add another HOME network? (y/N)","n").lower()!="y":break
-    hotspot=ssid("VAN hotspot SSID","MileagePi")
-    hotspot_key=psk(hotspot,password("VAN hotspot password"))
+        if ask("Add another Wi-Fi network? (y/N)","n").lower()!="y":break
+    hotspot=ssid("Local hotspot SSID","MileagePi")
+    hotspot_key=psk(hotspot,password("Local hotspot password"))
     subprocess.run(["hostnamectl","set-hostname",hostname],check=True)
     # Keep the Debian local hostname entry consistent.
     hosts=Path("/etc/hosts")
@@ -86,6 +86,7 @@ uuid={uuid.uuid4()}
 type=wifi
 interface-name=wlan0
 autoconnect=true
+autoconnect-retries=0
 autoconnect-priority={len(homes)-i}
 
 [wifi]
