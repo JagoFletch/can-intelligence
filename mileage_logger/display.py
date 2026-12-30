@@ -46,14 +46,23 @@ def main():
     export_result = None
     export_until = None
 
-    def begin_export():
+    sync_active = False
+    next_sync = 0.0
+    sync_events = queue.Queue()
+
+    def begin_export(manual=True):
         nonlocal export_busy, export_started
         nonlocal export_result, export_until
 
-        if export_busy:
+        nonlocal sync_active
+        if sync_active:
+            if manual:
+                export_busy = True
+                export_started = time.monotonic()
             return
 
-        export_busy = True
+        sync_active = True
+        export_busy = manual
         export_started = None
         export_result = None
         export_until = None
@@ -62,7 +71,7 @@ def main():
 
         threading.Thread(
             target=run_export,
-            args=(args.db, events),
+            args=(args.db, sync_events),
             daemon=True
         ).start()
 
@@ -268,6 +277,22 @@ def main():
     try:
         draw()
         while True:
+            # Automatic exports never occupy the OLED or consume button events.
+            while True:
+                try:
+                    kind, value = sync_events.get_nowait()
+                except queue.Empty:
+                    break
+                if kind == "export_started" and export_busy:
+                    export_started = time.monotonic()
+                elif kind == "export_result":
+                    sync_active = False
+                    next_sync = time.monotonic() + 300
+                    if export_busy:
+                        export_result = value
+                    print("Mileage sync:", value, flush=True)
+            if not sync_active and time.monotonic() >= next_sync:
+                begin_export(manual=False)
             try:
                 n=events.get(timeout=.05)
             except queue.Empty:
@@ -401,6 +426,7 @@ def main():
                         live_miles=None
                         next_poll=0.0
                     if logger.state=="complete" and old_state!="complete":
+                        next_sync = 0.0
                         draw(["Session ended","and logged"])
                         time.sleep(3)
                         while not events.empty(): events.get_nowait()
@@ -416,6 +442,7 @@ def main():
                     try: live_miles=logger.poll_mileage()
                     except Exception: live_miles=None
                     if old_state!="complete" and logger.state=="complete":
+                        next_sync = 0.0
                         draw(["Session ended","and logged"])
                         time.sleep(3)
                         while not events.empty(): events.get_nowait()
