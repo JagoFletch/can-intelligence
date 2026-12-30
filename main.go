@@ -102,6 +102,7 @@ func main() {
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
+	mux.HandleFunc("/api/telemetry", app.handleLiveTelemetry)
 	mux.HandleFunc("/api/parking", app.handleParkingReading)
 	mux.HandleFunc("/api/parking/calibration", app.handleParkingCalibration)
 	mux.HandleFunc("/api/odometer", app.handleOdometerDiscovery)

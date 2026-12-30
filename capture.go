@@ -30,6 +30,7 @@ type CaptureManager struct {
 	sessionOnly bool
 	recording map[string]bool
 	activityMu sync.Mutex
+	liveSamples map[liveKey]liveSample
 }
 
 type captureSession struct {
@@ -611,6 +612,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			m.mu.Lock()
 			status := m.statuses[session.interfaceName]
 			status.FramesReceived++
+			m.rememberLiveFrame(session, frame)
 			if !m.sessionOnly || m.recording[session.interfaceName] {
 				batch = append(batch, frame)
 				status.FramesQueued++
