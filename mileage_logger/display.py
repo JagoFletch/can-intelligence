@@ -48,6 +48,8 @@ def main():
 
     sync_active = False
     next_sync = 0.0
+    sync_requested = False
+    previous_wifi = None
     sync_events = queue.Queue()
 
     def begin_export(manual=True):
@@ -287,11 +289,12 @@ def main():
                     export_started = time.monotonic()
                 elif kind == "export_result":
                     sync_active = False
-                    next_sync = time.monotonic() + 300
+                    next_sync = 0.0 if sync_requested else time.monotonic() + 300
+                    sync_requested = False
                     if export_busy:
                         export_result = value
                     print("Mileage sync:", value, flush=True)
-            if not sync_active and time.monotonic() >= next_sync:
+            if not sync_active and not export_busy and time.monotonic() >= next_sync:
                 begin_export(manual=False)
             try:
                 n=events.get(timeout=.05)
@@ -426,6 +429,7 @@ def main():
                         live_miles=None
                         next_poll=0.0
                     if logger.state=="complete" and old_state!="complete":
+                        sync_requested = sync_active
                         next_sync = 0.0
                         draw(["Session ended","and logged"])
                         time.sleep(3)
@@ -442,6 +446,7 @@ def main():
                     try: live_miles=logger.poll_mileage()
                     except Exception: live_miles=None
                     if old_state!="complete" and logger.state=="complete":
+                        sync_requested = sync_active
                         next_sync = 0.0
                         draw(["Session ended","and logged"])
                         time.sleep(3)
@@ -455,6 +460,11 @@ def main():
                 next_poll=time.monotonic()+2
             if time.monotonic() >= next_network_poll:
                 network_status = read_status()
+                connected = network_status["wifi"]["state"] == "connected"
+                if connected and previous_wifi is False:
+                    sync_requested = sync_active
+                    next_sync = 0.0
+                previous_wifi = connected
                 next_network_poll = time.monotonic() + 1
             if time.monotonic()>=next_draw:
                 draw()
