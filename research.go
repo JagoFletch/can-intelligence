@@ -37,6 +37,7 @@ type researchStatus struct {
  RequestsToday int `json:"requests_today"`
  MaxExecutions int64 `json:"max_executions"`
  Experiments []researchExperiment `json:"experiments"`
+ ActiveRun *researchRun `json:"active_run"`
 }
 
 func openResearch(path string, source *sql.DB) (*researchService,error) {
@@ -60,6 +61,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchKnowledge(db)}
  if err==nil{err=initResearchFeedback(db)}
  if err==nil{err=initResearchCandidates(db)}
+ if err==nil{err=initResearchRuns(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -70,7 +72,7 @@ func (r *researchService) setEnabled(ctx context.Context, enabled bool) error {
  r.mu.Lock();defer r.mu.Unlock()
  if _,err:=r.db.ExecContext(ctx,"UPDATE research_settings SET enabled=? WHERE id=1",enabled);err!=nil{return err}
  r.enabled=enabled
- if !enabled {if r.cancel!=nil{r.cancel()};r.state="disabled"} else if r.state=="disabled"{r.state="gathering"}
+ if !enabled {_,_=r.db.ExecContext(ctx,"UPDATE research_runs SET stage='cancelled' WHERE stage IN ('prepare','baseline','action','settle')");if r.cancel!=nil{r.cancel()};r.state="disabled"} else if r.state=="disabled"{r.state="gathering"}
  return nil
 }
 
@@ -80,11 +82,13 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
  s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}
+ s.ActiveRun,err=r.activeRun(ctx);if err!=nil{return s,err}
  s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")&&os.Getenv("CAN_RESEARCH_IMAGE")!=""
  s.LLMActive=r.enabled&&(r.state=="planning"||r.state=="reviewing")
  if err=r.db.QueryRowContext(ctx,"SELECT COALESCE((SELECT state FROM research_plans ORDER BY created_at DESC,batch_id DESC LIMIT 1),''),(SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)",time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02")).Scan(&s.LastPlanState,&s.RequestsToday);err!=nil{return s,err}
  switch {
  case !r.enabled:s.LLMActivity="Automatic research is disabled."
+ case s.ActiveRun!=nil:s.LLMActive=false;s.LLMActivity="Waiting for the controlled experiment to finish."
  case r.state=="reviewing"&&s.LLMActive:s.LLMActivity="Evaluating analysis results and deciding whether further investigation is needed."
  case s.LLMActive:s.LLMActivity="Reviewing CAN message patterns and designing a local analysis script."
  case r.state=="analysing":s.LLMActivity="Running a generated analysis script locally on the Pi."
@@ -158,6 +162,8 @@ func (r *researchService) analyseBatch(parent context.Context) error {
 func (r *researchService) run(ctx context.Context){
  ticker:=time.NewTicker(30*time.Second);defer ticker.Stop()
  for {
+ r.mu.Lock();active,activeErr:=r.activeRun(ctx);r.mu.Unlock()
+ if activeErr!=nil||active!=nil{select{case <-ctx.Done():return;case <-ticker.C:continue}}
  if err:=r.analyseBatch(ctx);err!=nil&&!errors.Is(err,context.Canceled){
  r.mu.Lock();if r.enabled{r.state="worker_error"};r.mu.Unlock()
  log.Printf("Research batch: %v",err)
@@ -177,10 +183,10 @@ func (r *researchService) handle(w http.ResponseWriter,req *http.Request){
  // JSON plus a custom header blocks ordinary cross-origin forms. The app
  // still relies on its existing trusted-LAN access boundary.
  if !strings.HasPrefix(req.Header.Get("Content-Type"),"application/json")||req.Header.Get("X-Research-Control")!="1"{writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
- var input struct{Enabled *bool `json:"enabled"`; MaxExecutions *int64 `json:"max_executions"`}
+ var input struct{Enabled *bool `json:"enabled"`; MaxExecutions *int64 `json:"max_executions"`; RunAction string `json:"run_action"`; RunID int64 `json:"run_id"`}
  dec:=json.NewDecoder(http.MaxBytesReader(w,req.Body,1024));dec.DisallowUnknownFields()
- if dec.Decode(&input)!=nil||(input.Enabled==nil)==(input.MaxExecutions==nil)||dec.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Expected enabled boolean or max_executions integer (0 means unlimited)"});return}
- if input.Enabled!=nil{if err:=r.setEnabled(ctx,*input.Enabled);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save setting"});return}}else{
+ if dec.Decode(&input)!=nil||dec.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Expected enabled boolean or max_executions integer (0 means unlimited)"});return}
+ if input.RunAction!=""{if input.Enabled!=nil||input.MaxExecutions!=nil||input.RunID<=0{writeJSON(w,400,map[string]string{"error":"Invalid experiment request"});return};if err:=r.changeRun(ctx,input.RunID,input.RunAction);err!=nil{writeJSON(w,409,map[string]string{"error":err.Error()});return}}else if (input.Enabled==nil)==(input.MaxExecutions==nil){writeJSON(w,400,map[string]string{"error":"Provide exactly one setting"});return}else if input.Enabled!=nil{if err:=r.setEnabled(ctx,*input.Enabled);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save setting"});return}}else{
  if *input.MaxExecutions<0||*input.MaxExecutions>9007199254740991{writeJSON(w,400,map[string]string{"error":"Invalid execution limit"});return}
  r.mu.Lock();_,err:=r.db.ExecContext(ctx,"UPDATE research_execution_policy SET max_executions=? WHERE id=1",*input.MaxExecutions);r.mu.Unlock()
  if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save execution limit"});return}
