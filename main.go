@@ -1179,7 +1179,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 .parking-values small{font-size:11px;color:var(--muted)}
 .parking-panel .parking-note{margin:14px 0 0;font-size:11px;line-height:1.5}
 @media(max-width:680px){.parking-panel{padding:16px}.parking-values strong{font-size:16px}}
-@media(max-width:680px){nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:680px){nav{grid-template-columns:repeat(5,minmax(0,1fr))}nav button{font-size:10px;padding:6px 2px}}
 .calibration-panel{padding:20px;margin:16px 0;border-radius:24px}
 .calibration-panel h3{font-weight:500;font-size:16px;margin:0 0 12px}
 .cal-parking-graphic{display:block;width:100%;max-width:390px;height:auto;margin:12px auto;overflow:hidden}
