@@ -105,6 +105,8 @@ func main() {
 	mux.HandleFunc("/api/network/manage", app.handleNetworkManagement)
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
+	mux.HandleFunc("/api/signals/live", app.handleLiveSignals)
+	mux.HandleFunc("/api/signals/overview", app.handleLiveSignalOverview)
 	mux.HandleFunc("/api/parking", app.handleParkingReading)
 	mux.HandleFunc("/api/parking/calibration", app.handleParkingCalibration)
 	mux.HandleFunc("/api/odometer", app.handleOdometerDiscovery)
@@ -319,6 +321,7 @@ func initialiseDatabase(db *sql.DB) error {
 		return err
 	}
 	if err := initDiagnosticDiscoveries(db); err != nil { return err }
+	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS live_signal_overview (signal_id TEXT PRIMARY KEY, position INTEGER NOT NULL)"); err!=nil {return err}
 	if err := initParkingCalibration(db); err != nil { return err }
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS vehicle_baselines (
@@ -1306,6 +1309,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
       </div>
       <p class="metric-note parking-note"><span id="parking-distance-method">Uncalibrated estimate</span> · Experimental. Use factory warnings and direct observation. Zero does not establish clearance.</p>
     </div>
+    <section class="glass" style="padding:16px;margin:16px 0" id="live-signal-panel"><div class="traffic-head"><h3>Live signals</h3><button type="button" id="live-signal-customise">Customise</button></div><div id="live-signal-widgets" class="diagnostic-overview-grid"></div><div id="live-signal-options" hidden></div><p class="metric-note" id="live-signal-status" role="status"></p></section>
     <section id="diagnostic-overview" hidden><h3>Confirmed signals</h3><div id="diagnostic-overview-list" class="diagnostic-overview-grid"></div><p class="metric-note">Last confirmed or manually tested readings · not live</p></section>
     <details class="overview-detail">
       <summary>Technical details</summary>
@@ -1320,6 +1324,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   <section id="discoveries" hidden>
     
     <h2>Discoveries</h2>
+    <div class="panel" style="margin:14px 0"><div class="panel-head"><strong>Live passive signals</strong></div><div class="panel-body" id="live-signal-discoveries">Loading…</div></div>
     <details class="diagnostic-lab" id="diagnostic-lab"><summary>Diagnostic testing <span class="metric-note">FORScan candidates</span></summary><p class="metric-note">Park safely, ignition on. Each test sends one read-only PCM request and briefly pauses HS-CAN capture. Nothing is polled automatically. Confirm only if the result matches the vehicle.</p><div id="diagnostic-candidates">Loading…</div></details>
     
     <div class="panel discoveries-panel" style="margin:14px 0">
@@ -1846,6 +1851,49 @@ async function diagnosticAction(entry,action,show){
 }
 $('diagnostic-lab').addEventListener('toggle',()=>{if($('diagnostic-lab').open&&!diagnosticBusy)loadDiagnosticEntries();});
 loadDiagnosticEntries();
+let liveSignalState=null,liveSignalBusy=false,liveSignalSaving=false;
+function liveSignalNode(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=value;return el;}
+function renderLiveSignals(){
+ const state=liveSignalState;if(!state)return;
+ const widgets=$('live-signal-widgets'),options=$('live-signal-options'),discoveries=$('live-signal-discoveries');
+ widgets.replaceChildren();discoveries.replaceChildren();
+ const byId=new Map(state.signals.map(s=>[s.id,s]));
+ for(const id of state.selected){const s=byId.get(id);if(!s)continue;
+  const cell=liveSignalNode('div');
+  cell.append(liveSignalNode('div','metric-label',s.name),liveSignalNode('div','diagnostic-overview-value',s.value===null?'—':Number(s.value).toFixed(s.precision)+' '+s.unit),liveSignalNode('div','metric-note',s.state==='live'?'Live · '+s.source:s.state));widgets.append(cell);
+ }
+ if(!widgets.children.length)widgets.append(liveSignalNode('div','metric-note','Choose which live discoveries to show.'));
+ for(const s of state.signals){
+  const row=liveSignalNode('div','status-row');const info=liveSignalNode('div');
+  info.append(liveSignalNode('strong','',s.name),liveSignalNode('div','metric-note',s.confidence+' · '+s.sources.map(x=>x.interface+' 0x'+x.can_id.toString(16).toUpperCase()).join(' / ')));
+  const label=liveSignalNode('label');const check=document.createElement('input');check.type='checkbox';check.checked=state.selected.includes(s.id);check.disabled=liveSignalSaving;
+  check.onchange=()=>saveLiveSignalSelection(check.checked?[...state.selected,s.id]:state.selected.filter(x=>x!==s.id));label.append(check,document.createTextNode(' Overview'));row.append(info,label);discoveries.append(row);
+ }
+ if(options.hidden)return;
+ options.replaceChildren();
+ const order=[...state.selected,...state.signals.map(s=>s.id).filter(id=>!state.selected.includes(id))];
+ for(const id of order){const s=byId.get(id);if(!s)continue;
+  const row=liveSignalNode('div','status-row'),label=liveSignalNode('label'),check=document.createElement('input');
+  check.type='checkbox';check.checked=state.selected.includes(id);check.disabled=liveSignalSaving;
+  check.onchange=()=>saveLiveSignalSelection(check.checked?[...state.selected,id]:state.selected.filter(x=>x!==id));label.append(check,document.createTextNode(' '+s.name));row.append(label);
+  if(check.checked){const controls=liveSignalNode('div');for(const delta of [-1,1]){const b=liveSignalNode('button','',delta<0?'↑':'↓');b.type='button';b.setAttribute('aria-label',delta<0?'Move '+s.name+' up':'Move '+s.name+' down');const i=state.selected.indexOf(id),j=i+delta;b.disabled=liveSignalSaving||j<0||j>=state.selected.length;b.onclick=()=>{const next=[...state.selected];[next[i],next[j]]=[next[j],next[i]];saveLiveSignalSelection(next);};controls.append(b);}row.append(controls);}
+  options.append(row);
+ }
+}
+async function refreshLiveSignals(){
+ if(liveSignalBusy||liveSignalSaving)return;liveSignalBusy=true;
+ try{const res=await fetch('/api/signals/overview',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);const state=await res.json();if(!liveSignalSaving){liveSignalState=state;renderLiveSignals();setText('live-signal-status','');}}
+ catch(e){if(liveSignalState){liveSignalState.signals=liveSignalState.signals.map(s=>({...s,value:null,state:'unavailable'}));renderLiveSignals();}setText('live-signal-status','Live signals unavailable');}
+ finally{liveSignalBusy=false;}
+}
+async function saveLiveSignalSelection(selected){
+ if(liveSignalSaving)return;liveSignalSaving=true;renderLiveSignals();
+ try{const res=await fetch('/api/signals/overview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({selected})});if(!res.ok)throw Error('HTTP '+res.status);liveSignalState=await res.json();setText('live-signal-status','Saved');}
+ catch(e){setText('live-signal-status','Could not save selection');}
+ finally{liveSignalSaving=false;renderLiveSignals();}
+}
+$('live-signal-customise').onclick=()=>{const el=$('live-signal-options');el.hidden=!el.hidden;renderLiveSignals();};
+refreshLiveSignals();setInterval(refreshLiveSignals,2000);
 
 async function refresh() {
   if(overviewRefreshBusy)return;
@@ -2677,3 +2725,34 @@ setInterval(()=>{
 </script>
 </body>
 </html>`
+
+func (a *App) currentLiveSignals() []liveSignalReading {
+ if a.capture==nil { return (*CaptureManager)(&CaptureManager{}).liveSignalReadings(time.Now()) }
+ return a.capture.liveSignalReadings(time.Now())
+}
+func (a *App) handleLiveSignals(w http.ResponseWriter,r *http.Request){
+ if r.Method!=http.MethodGet {w.Header().Set("Allow","GET");writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"GET required"});return}
+ w.Header().Set("Cache-Control","no-store")
+ writeJSON(w,http.StatusOK,map[string]interface{}{"signals":a.currentLiveSignals()})
+}
+func (a *App) handleLiveSignalOverview(w http.ResponseWriter,r *http.Request){
+ w.Header().Set("Cache-Control","no-store")
+ if r.Method!=http.MethodGet && r.Method!=http.MethodPost {w.Header().Set("Allow","GET, POST");writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"GET or POST required"});return}
+ fail:=func(){writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Could not access live signal preferences"})}
+ if r.Method==http.MethodPost {
+  var req struct{Selected []string `json:"selected"`}
+  if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,16384)).Decode(&req);err!=nil || req.Selected==nil {writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid selection"});return}
+  known:=map[string]bool{};for _,def:=range liveSignalCatalogue{known[def.ID]=true}
+  seen:=map[string]bool{};for _,id:=range req.Selected{if !known[id]||seen[id]{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Unknown or duplicate signal"});return};seen[id]=true}
+  tx,err:=a.db.BeginTx(r.Context(),nil);if err!=nil{fail();return}
+  defer tx.Rollback()
+  if _,err=tx.ExecContext(r.Context(),"DELETE FROM live_signal_overview");err!=nil{fail();return}
+  for i,id:=range req.Selected{if _,err=tx.ExecContext(r.Context(),"INSERT INTO live_signal_overview(signal_id,position) VALUES(?,?)",id,i);err!=nil{fail();return}}
+  if err=tx.Commit();err!=nil{fail();return}
+ }
+ rows,err:=a.db.QueryContext(r.Context(),"SELECT signal_id FROM live_signal_overview ORDER BY position");if err!=nil{fail();return}
+ selected:=[]string{}
+ for rows.Next(){var id string;if err=rows.Scan(&id);err!=nil{rows.Close();fail();return};selected=append(selected,id)}
+ err=rows.Err();rows.Close();if err!=nil{fail();return}
+ writeJSON(w,http.StatusOK,map[string]interface{}{"signals":a.currentLiveSignals(),"selected":selected})
+}
