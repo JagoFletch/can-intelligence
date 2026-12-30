@@ -21,3 +21,15 @@ The research agent is a persistent background investigator, not primarily a chat
 6. Optional chat and MCP over the same restricted tools.
 
 No milestone should require the user to copy terminal output for normal research. Existing capture and mileage functions must continue when the agent is offline or paused. Test on HOME/vcan before VAN. No automatic modification of core Go source, deployment, diagnostic transmission, or vehicle actuation.
+
+
+## Persistent service control and empty states
+
+Show a clearly labelled Automatic discovery enable/disable switch at the top of the Research Centre in every state. Persist the desired state across reboot and HOME/VAN transitions; default to disabled on first installation until configured and explicitly enabled. Display actual worker state separately from desired state. Disable immediately prevents new jobs and provider requests, cancels active analysis and agent-owned test sessions safely, and checkpoints pending work; do not stop the ordinary CAN receiver, mileage logger or user-owned sessions. Retain published discoveries, evidence and queued tests. Re-enable resumes eligible work without duplication.
+
+When enabled but no eligible frames or insufficient evidence exist, display:
+> Gathering information
+>
+> This service automatically gathers and analyses vehicle data in the background. Once enough information has been collected, it will quietly investigate potential signals and add new discoveries here. Occasionally, suggested tests may appear here to help verify new discoveries.
+
+Do not show this state for configuration errors, exhausted quotas, offline provider, worker faults or explicit disablement. Give each a truthful short status and actionable reason where appropriate. No manual refresh or capture start is required for ordinary background research; use incremental frame watermarks and eligibility checks, not repeated full database scans. Avoid LLM requests while idle. Keep existing discoveries and pending tests visible when waiting for more data.
