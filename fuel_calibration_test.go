@@ -24,9 +24,19 @@ func TestFuelCalibrationDetector(t *testing.T){
  // Simulate restart/ignition gap, preserving persisted baseline.
  d=fuelDetector{}
  next:=start.Add(time.Hour)
- for i:=0;i<=18;i++{d.observe(&s,175,"can1",next.Add(time.Duration(i)*5*time.Second),nil)}
+ // A steady-looking rise at normal polling speed must not pass.
+ for i:=0;i<=24;i++{d.observe(&s,175,"can1",next.Add(time.Duration(i)*5*time.Second),nil)}
+ if s.State!="monitoring"{t.Fatal("sparse samples accepted")}
+ d=fuelDetector{};s.Candidate=nil;s.CandidateAt=""
+ next=next.Add(3*time.Minute)
+ // Large fluctuations entirely above threshold must also fail.
+ for i:=0;i<=480;i++{d.observe(&s,175+float64(i%2)*8,"can1",next.Add(time.Duration(i)*250*time.Millisecond),nil)}
+ if s.State!="monitoring"{t.Fatal("unstable rise accepted")}
+ d=fuelDetector{};s.Candidate=nil;s.CandidateAt=""
+ next=next.Add(3*time.Minute)
+ for i:=0;i<=480;i++{d.observe(&s,175,"can1",next.Add(time.Duration(i)*250*time.Millisecond),nil)}
  if s.State!="receipt_pending"||s.Candidate==nil||*s.Candidate!=175||s.CandidateAt!=fuelStamp(next){t.Fatalf("unexpected detection %+v",s)}
- d.observe(&s,80,"can1",next.Add(100*time.Second),nil)
+ d.observe(&s,80,"can1",next.Add(130*time.Second),nil)
  if *s.Candidate!=175{t.Fatal("pending event overwritten")}
 }
 func TestFuelCalibrationReceipt(t *testing.T){
