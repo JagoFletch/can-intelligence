@@ -98,6 +98,9 @@ func main() {
 		app.runReceiverSupervisor(receiverContext)
 	}()
 
+	fuelDone := make(chan struct{})
+	go func(){defer close(fuelDone);app.runFuelCalibration(receiverContext)}()
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
@@ -107,6 +110,7 @@ func main() {
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/signals/live", app.handleLiveSignals)
+	mux.HandleFunc("/api/fuel/calibration", app.handleFuelCalibration)
 	mux.HandleFunc("/api/interesting-places", app.handleInterestingPlaces)
 	mux.HandleFunc("/api/signals/overview", app.handleLiveSignalOverview)
 	mux.HandleFunc("/api/parking", app.handleParkingReading)
@@ -150,6 +154,7 @@ func main() {
 	shutdown := func(reason string) {
 		log.Printf("Shutting down CAN Intelligence: %s", reason)
 		receiverCancel()
+		select {case <-fuelDone: case <-time.After(6*time.Second):log.Printf("Fuel calibration worker did not stop within six seconds")}
 		select {
 		case <-receiverDone:
 		case <-time.After(6 * time.Second):
@@ -326,6 +331,7 @@ func initialiseDatabase(db *sql.DB) error {
 	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS live_signal_overview (signal_id TEXT PRIMARY KEY, position INTEGER NOT NULL)"); err!=nil {return err}
 	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS interesting_places (id INTEGER PRIMARY KEY, saved_at TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL)");err!=nil{return err}
 	if err := initParkingCalibration(db); err != nil { return err }
+	if err := initFuelCalibration(db); err != nil { return err }
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS vehicle_baselines (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1314,6 +1320,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
       <p class="metric-note parking-note"><span id="parking-distance-method">Uncalibrated estimate</span> · Experimental. Use factory warnings and direct observation. Zero does not establish clearance.</p>
     </div>
     <section class="glass" style="padding:16px;margin:16px 0" id="live-signal-panel"><div class="traffic-head"><h3>Live signals</h3><button type="button" id="live-signal-customise">Customise</button></div><div id="live-signal-widgets" class="diagnostic-overview-grid"></div><div id="live-signal-options" hidden></div><p class="metric-note" id="live-signal-status" role="status"></p></section>
+    <section class="glass" style="padding:16px;margin:16px 0" id="fuel-calibration-overview" hidden><h3>Fuel calibration</h3><p id="fuel-calibration-summary" class="metric-note"></p><button type="button" id="fuel-calibration-open">Open calibration</button></section>
     <section id="diagnostic-overview" hidden><h3>Confirmed signals</h3><div id="diagnostic-overview-list" class="diagnostic-overview-grid"></div><p class="metric-note">Last confirmed or manually tested readings · not live</p></section>
     <details class="overview-detail">
       <summary>Technical details</summary>
@@ -1329,6 +1336,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   <section id="discoveries" hidden>
     
     <h2>Discoveries</h2>
+    <details class="panel" id="fuel-calibration-panel" style="padding:14px;margin:14px 0"><summary><strong>Automatic fuel calibration</strong></summary><p class="metric-note">Start once. The Pi watches for a sustained fuel sender rise, even when no recording session is active. No CAN requests are sent.</p><p id="fuel-calibration-state" role="status">Loading…</p><button type="button" id="fuel-calibration-start">Start calibration</button> <button type="button" id="fuel-calibration-cancel" hidden>Cancel session</button><div id="fuel-calibration-receipt" hidden><p id="fuel-calibration-detected"></p><label>Exact litres added<input id="fuel-calibration-litres" type="number" min="0.01" max="200" step="0.01" inputmode="decimal"></label><label>Receipt date and time (UK)<input id="fuel-calibration-date" type="datetime-local"></label><button type="button" id="fuel-calibration-complete">Complete calibration</button> <button type="button" id="fuel-calibration-resume">Not a refuelling event</button></div><p class="metric-note" id="fuel-calibration-error" role="status"></p><div id="fuel-calibration-history"></div><p class="metric-note">Each completed session establishes a measured change in litres per raw count. Absolute fuel volume is not yet calibrated.</p></details>
     <div class="panel" style="margin:14px 0"><div class="panel-head"><strong>Live passive signals</strong></div><div class="panel-body" id="live-signal-discoveries">Loading…</div></div>
     <details class="diagnostic-lab" id="diagnostic-lab"><summary>Diagnostic testing <span class="metric-note">FORScan candidates</span></summary><p class="metric-note">Park safely, ignition on. Each test sends one read-only PCM request and briefly pauses HS-CAN capture. Nothing is polled automatically. Confirm only if the result matches the vehicle.</p><div id="diagnostic-candidates">Loading…</div></details>
     
@@ -1899,6 +1907,59 @@ async function saveLiveSignalSelection(selected){
 }
 $('live-signal-customise').onclick=()=>{const el=$('live-signal-options');el.hidden=!el.hidden;renderLiveSignals();};
 refreshLiveSignals();setInterval(refreshLiveSignals,2000);
+let fuelSession=null,fuelBusy=false,fuelReceiptID=null;
+function ukFuelDate(value){return new Date(value).toLocaleString('en-GB',{timeZone:'Europe/London'});}
+function ukFuelInput(value){
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value));
+ const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;
+}
+function fuelReceiptISO(value){
+ // Interpret the receipt's wall clock in Europe/London, independent of client timezone.
+ const target=Date.parse(value+'Z');if(!Number.isFinite(target))throw Error('Enter a receipt date and time');
+ for(const offset of [0,3600000]){const candidate=new Date(target-offset);if(ukFuelInput(candidate)===value)return candidate.toISOString();}
+ throw Error('Invalid UK receipt time');
+}
+function renderFuelCalibration(data){
+ const list=data.sessions||[];fuelSession=list.find(s=>s.state==='monitoring'||s.state==='receipt_pending')||null;
+ const s=fuelSession,pending=s&&s.state==='receipt_pending';
+ $('fuel-calibration-start').hidden=!!s;$('fuel-calibration-cancel').hidden=!s;
+ $('fuel-calibration-receipt').hidden=!pending;
+ $('fuel-calibration-overview').hidden=!s;
+ const message=!s?'No active session.':pending?'Possible refuelling detected. Receipt details required.':s.baseline===null?'Monitoring: waiting for a stable baseline.':s.candidate!==null?'Monitoring: checking whether the rise persists.':'Monitoring: baseline '+s.baseline+' raw; waiting for refuelling.';
+ setText('fuel-calibration-state',message);setText('fuel-calibration-summary',message);
+ if(pending){
+  setText('fuel-calibration-detected',ukFuelDate(s.candidate_at)+' · '+s.baseline+' → '+s.candidate+' raw. Confirm that this matches your receipt.');
+  if(fuelReceiptID!==s.id){$('fuel-calibration-litres').value='';$('fuel-calibration-date').value=ukFuelInput(s.candidate_at);fuelReceiptID=s.id;}
+ }else{fuelReceiptID=null;}
+ const history=$('fuel-calibration-history');history.replaceChildren();
+ for(const item of list.filter(x=>x.state==='complete')){
+  const row=liveSignalNode('div','status-row');const delta=item.candidate-item.baseline;
+  row.append(liveSignalNode('span','',ukFuelDate(item.receipt_at)+' · '+item.litres.toFixed(2)+' L'),liveSignalNode('span','metric-note',item.baseline+' → '+item.candidate+' raw · '+(item.litres/delta).toFixed(4)+' L/raw'));history.append(row);
+ }
+}
+async function refreshFuelCalibration(){
+ if(fuelBusy)return;fuelBusy=true;
+ try{const res=await fetch('/api/fuel/calibration',{cache:'no-store'});if(!res.ok)throw Error('Could not load calibration');renderFuelCalibration(await res.json());}
+ catch(e){setText('fuel-calibration-error',e.message);}
+ finally{fuelBusy=false;}
+}
+async function fuelCalibrationAction(action){
+ if(fuelBusy)return;fuelBusy=true;setText('fuel-calibration-error','');
+ try{
+  const body={action,id:fuelSession?fuelSession.id:0};
+  if(action==='complete'){body.litres=Number($('fuel-calibration-litres').value);body.receipt_at=fuelReceiptISO($('fuel-calibration-date').value);}
+  const res=await fetch('/api/fuel/calibration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await res.json();if(!res.ok)throw Error(data.error||'Could not save calibration');renderFuelCalibration(data);
+ }catch(e){setText('fuel-calibration-error',e.message);}
+ finally{fuelBusy=false;}
+}
+$('fuel-calibration-start').onclick=()=>fuelCalibrationAction('start');
+$('fuel-calibration-cancel').onclick=()=>fuelCalibrationAction('cancel');
+$('fuel-calibration-complete').onclick=()=>fuelCalibrationAction('complete');
+$('fuel-calibration-resume').onclick=()=>fuelCalibrationAction('resume');
+$('fuel-calibration-open').onclick=()=>{document.querySelector('nav [data-view="discoveries"]').click();$('fuel-calibration-panel').open=true;$('fuel-calibration-panel').scrollIntoView({block:'start'});};
+refreshFuelCalibration();setInterval(refreshFuelCalibration,5000);
+
 async function refreshPlaces(){
  const root=$('places-list');
  try{const res=await fetch('/api/interesting-places',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();root.replaceChildren();
