@@ -101,12 +101,12 @@ func main() {
 	fuelDone := make(chan struct{})
 	go func(){defer close(fuelDone);app.runFuelCalibration(receiverContext)}()
 
-	research, researchErr := openResearch(dbPath+".research.db", db)
-	researchDone := make(chan struct{})
-	if researchErr != nil { log.Printf("Research unavailable: %v", researchErr); close(researchDone) } else { defer research.db.Close(); go func(){defer close(researchDone); research.run(receiverContext)}() }
-	mux := http.NewServeMux()
-	mux.HandleFunc("/api/research/status", func(w http.ResponseWriter,r *http.Request){if researchErr!=nil{writeJSON(w,503,map[string]string{"error":"Research storage unavailable"});return};research.handle(w,r)})
-	mux.HandleFunc("/", app.handleHome)
+	research := &deferredResearch{}
+ researchDone := make(chan struct{})
+ go func(){defer close(researchDone);research.run(receiverContext,dbPath,researchStartupDelay)}()
+ mux := http.NewServeMux()
+ mux.HandleFunc("/api/research/status",research.handle)
+ mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/settings", app.handleNetworkSettings)
 	mux.HandleFunc("/api/network/status", app.handleNetworkStatus)
@@ -1510,6 +1510,7 @@ async function refreshResearch(){
  if(!response.ok)throw Error('Research storage unavailable');
  const s=await response.json();
  if(researchBusy)return;
+ if(s.ready===false){$('research-enable').disabled=true;setText('research-title',s.state==='starting'?'Research starts shortly':'Research unavailable');setText('research-description',s.state==='starting'?'Automatic discovery starts after the main vehicle services, without delaying them.':'Research storage could not be opened.');setText('research-count','');return;}
  $('research-enable').checked=s.enabled;$('research-enable').disabled=false;
  setText('research-title',!s.enabled?'Automatic discovery disabled':s.state==='worker_error'?'Research temporarily unavailable':'Gathering information');
  setText('research-description',!s.enabled?'Background research is paused. Existing discoveries and normal CAN capture remain available.':s.state==='worker_error'?'Local analysis encountered an error. The service will retry.':'This service automatically gathers and analyses vehicle data in the background. Once enough information has been collected, it will quietly investigate potential signals and add new discoveries here. Occasionally, suggested tests may appear here to help verify new discoveries.');
