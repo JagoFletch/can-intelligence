@@ -43,6 +43,7 @@ type researchStatus struct {
  ProtectionReason string `json:"protection_reason,omitempty"`
  Objectives []investigationObjective `json:"objectives"`
  Observations []objectiveObservation `json:"observations"`
+ ScriptReviews []scriptReview `json:"script_reviews"`
 }
 
 func openResearch(path string, source *sql.DB) (*researchService,error) {
@@ -71,6 +72,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchObjectives(db)}
  if err==nil{err=initResearchObservations(db)}
  if err==nil{err=initObjectiveScripts(db)}
+ if err==nil{err=initScriptReviews(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -93,6 +95,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}
  s.Objectives,err=r.objectives(ctx);if err!=nil{return s,err}
  s.Observations,err=r.pendingObservations(ctx);if err!=nil{return s,err}
+ s.ScriptReviews,err=r.scriptReviews(ctx);if err!=nil{return s,err}
  s.ActiveRun,err=r.activeRun(ctx);if err!=nil{return s,err}
  s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")&&os.Getenv("CAN_RESEARCH_IMAGE")!=""
  s.LLMActive=r.enabled&&(r.state=="planning"||r.state=="reviewing"||r.state=="experiment_review"||r.state=="objective_planning")
@@ -206,10 +209,10 @@ func (r *researchService) handle(w http.ResponseWriter,req *http.Request){
  // JSON plus a custom header blocks ordinary cross-origin forms. The app
  // still relies on its existing trusted-LAN access boundary.
  if !strings.HasPrefix(req.Header.Get("Content-Type"),"application/json")||req.Header.Get("X-Research-Control")!="1"{writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
- var input struct{Enabled *bool `json:"enabled"`; MaxExecutions *int64 `json:"max_executions"`; RunAction string `json:"run_action"`; RunID int64 `json:"run_id"`; RunStage string `json:"run_stage"`; ObservationID int64 `json:"observation_id"`; ObservationAnswer string `json:"observation_answer"`; ObservationShare bool `json:"observation_share"`}
+ var input struct{Enabled *bool `json:"enabled"`; MaxExecutions *int64 `json:"max_executions"`; RunAction string `json:"run_action"`; RunID int64 `json:"run_id"`; RunStage string `json:"run_stage"`; ObservationID int64 `json:"observation_id"`; ObservationAnswer string `json:"observation_answer"`; ObservationShare bool `json:"observation_share"`; ScriptID int64 `json:"script_id"`; ScriptReview string `json:"script_review"`}
  dec:=json.NewDecoder(http.MaxBytesReader(w,req.Body,1024));dec.DisallowUnknownFields()
  if dec.Decode(&input)!=nil||dec.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Expected enabled boolean or max_executions integer (0 means unlimited)"});return}
- if input.ObservationID!=0{if input.ObservationID<0||input.Enabled!=nil||input.MaxExecutions!=nil||input.RunAction!=""||input.RunID!=0||input.RunStage!=""{writeJSON(w,400,map[string]string{"error":"Invalid observation request"});return};if err:=r.answerObservation(ctx,input.ObservationID,input.ObservationAnswer,input.ObservationShare);err!=nil{writeJSON(w,409,map[string]string{"error":"Observation unavailable or invalid answer"});return}}else if input.ObservationAnswer!=""||input.ObservationShare{writeJSON(w,400,map[string]string{"error":"Observation ID required"});return}else if input.RunAction!=""{if input.Enabled!=nil||input.MaxExecutions!=nil||input.RunID<=0{writeJSON(w,400,map[string]string{"error":"Invalid experiment request"});return};if err:=r.changeRun(ctx,input.RunID,input.RunAction,input.RunStage);err!=nil{writeJSON(w,409,map[string]string{"error":err.Error()});return}}else if (input.Enabled==nil)==(input.MaxExecutions==nil){writeJSON(w,400,map[string]string{"error":"Provide exactly one setting"});return}else if input.Enabled!=nil{if err:=r.setEnabled(ctx,*input.Enabled);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save setting"});return}}else{
+ if input.ScriptID!=0{if input.ScriptID<0||input.Enabled!=nil||input.MaxExecutions!=nil||input.RunAction!=""||input.RunID!=0||input.RunStage!=""||input.ObservationID!=0||input.ObservationAnswer!=""||input.ObservationShare{writeJSON(w,400,map[string]string{"error":"Invalid script review request"});return};if err:=r.reviewScript(ctx,input.ScriptID,input.ScriptReview);err!=nil{writeJSON(w,409,map[string]string{"error":"Invalid or unavailable script result"});return}}else if input.ScriptReview!=""{writeJSON(w,400,map[string]string{"error":"Script ID required"});return}else if input.ObservationID!=0{if input.ObservationID<0||input.Enabled!=nil||input.MaxExecutions!=nil||input.RunAction!=""||input.RunID!=0||input.RunStage!=""{writeJSON(w,400,map[string]string{"error":"Invalid observation request"});return};if err:=r.answerObservation(ctx,input.ObservationID,input.ObservationAnswer,input.ObservationShare);err!=nil{writeJSON(w,409,map[string]string{"error":"Observation unavailable or invalid answer"});return}}else if input.ObservationAnswer!=""||input.ObservationShare{writeJSON(w,400,map[string]string{"error":"Observation ID required"});return}else if input.RunAction!=""{if input.Enabled!=nil||input.MaxExecutions!=nil||input.RunID<=0{writeJSON(w,400,map[string]string{"error":"Invalid experiment request"});return};if err:=r.changeRun(ctx,input.RunID,input.RunAction,input.RunStage);err!=nil{writeJSON(w,409,map[string]string{"error":err.Error()});return}}else if (input.Enabled==nil)==(input.MaxExecutions==nil){writeJSON(w,400,map[string]string{"error":"Provide exactly one setting"});return}else if input.Enabled!=nil{if err:=r.setEnabled(ctx,*input.Enabled);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save setting"});return}}else{
  if *input.MaxExecutions<0||*input.MaxExecutions>9007199254740991{writeJSON(w,400,map[string]string{"error":"Invalid execution limit"});return}
  r.mu.Lock();_,err:=r.db.ExecContext(ctx,"UPDATE research_execution_policy SET max_executions=? WHERE id=1",*input.MaxExecutions);r.mu.Unlock()
  if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save execution limit"});return}
