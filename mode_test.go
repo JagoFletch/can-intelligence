@@ -90,3 +90,15 @@ func TestPhysicalCaptureSourcesKeepNetworksDistinct(t *testing.T) {
 		t.Fatal("HS-CAN and MS-CAN must have distinct network identities")
 	}
 }
+
+func TestParseIndependentCANMode(t *testing.T) {
+ for _, tc := range []struct{ input, want string }{
+  {"PHYSICAL\n", "VAN"}, {" VIRTUAL ", "HOME"},
+  {"HOME", ""}, {"VAN", ""}, {"AUTO", ""}, {"", ""},
+ } {
+  got, err := parseCANMode([]byte(tc.input))
+  if got != tc.want || (err != nil) != (tc.want == "") {
+   t.Errorf("parseCANMode(%q) = %q, %v; want %q", tc.input, got, err, tc.want)
+  }
+ }
+}
