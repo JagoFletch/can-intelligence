@@ -1,0 +1,291 @@
+#!/usr/bin/env python3
+"""Persistent network supervisor for the shared Raspberry Pi Wi-Fi radio.
+
+NetworkManager owns wlan0; hostapd owns wlan1. The GPIO selects automatic
+upstream connection or hotspot only, never the CAN capture source.
+"""
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import tempfile
+import time
+
+STATUS = Path("/run/mileage-network-status.json")
+AP_CONFIG = Path("/run/mileage-hostapd.conf")
+AP_BASE = Path("/etc/hostapd/hostapd.conf")
+AP_IP = "192.168.50.1/24"
+CONTROL = "/run/hostapd"
+AP_SERVICE = "mileage-hostapd.service"
+DHCP_SERVICE = "mileage-ap-dhcp.service"
+
+def run(*args, timeout=8):
+    try:
+        p = subprocess.run(args, text=True, stdout=subprocess.PIPE,
+                           stderr=subprocess.DEVNULL, timeout=timeout,
+                           env={**os.environ, "LC_ALL": "C", "PAGER": "cat"})
+        return p.returncode == 0, p.stdout.strip()
+    except (OSError, subprocess.TimeoutExpired):
+        return False, ""
+
+def nm(*args, timeout=8):
+    return run("nmcli", "--wait", "5", *args, timeout=timeout)
+
+def active(service):
+    return run("systemctl", "is-active", "--quiet", service)[0]
+
+def ap_status():
+    ok, out = run("hostapd_cli", "-p", CONTROL, "-i", "wlan1", "status")
+    return dict(line.split("=", 1) for line in out.splitlines() if "=" in line) if ok else {}
+
+def client_link():
+    ok, out = run("iw", "dev", "wlan0", "link")
+    if not ok or not out.startswith("Connected to "):
+        return None
+    ssid = re.search(r"^\s*SSID: (.*)$", out, re.M)
+    freq = re.search(r"^\s*freq: (\d+)(?:\.\d+)?$", out, re.M)
+    channel = frequency_channel(int(freq.group(1))) if freq else None
+    return (ssid.group(1), channel) if ssid and channel else None
+
+def frequency_channel(freq):
+    if 2412 <= freq <= 2472 and (freq - 2407) % 5 == 0:
+        return (freq - 2407) // 5
+    return None
+
+def split_nm(line):
+    """Decode nmcli terse escaped fields without splitting escaped colons."""
+    fields, current, escaped = [], [], False
+    for c in line:
+        if escaped:
+            current.append(c)
+            escaped = False
+        elif c == "\\":
+            escaped = True
+        elif c == ":":
+            fields.append("".join(current))
+            current = []
+        else:
+            current.append(c)
+    if escaped:
+        current.append("\\")
+    return fields + ["".join(current)]
+
+def candidates(profiles, networks, current_channel):
+    """Return matching profiles in priority order, preferring stronger APs."""
+    matches = []
+    for profile in profiles:
+        for network in networks:
+            if profile["ssid"] == network["ssid"]:
+                matches.append({**profile, **network})
+    return sorted(matches, key=lambda c: (-c["priority"], -c["signal"],
+                                          c["channel"] != current_channel, c["uuid"]))
+
+def discover():
+    profiles = []
+    ok, output = nm("-t", "-f", "UUID,TYPE", "connection", "show")
+    if not ok:
+        return [], []
+    for row in output.splitlines():
+        fields = split_nm(row)
+        if len(fields) != 2 or fields[1] not in ("wifi", "802-11-wireless"):
+            continue
+        uuid = fields[0]
+        ok, values = nm("-t", "-f", "connection.autoconnect,connection.autoconnect-priority,connection.interface-name,802-11-wireless.mode,802-11-wireless.ssid", "connection", "show", "uuid", uuid)
+        if not ok:
+            continue
+        data = {}
+        for line in values.splitlines():
+            parts = split_nm(line)
+            if len(parts) == 2:
+                data[parts[0]] = parts[1]
+        if data.get("connection.autoconnect") != "yes" or data.get("802-11-wireless.mode") not in ("infrastructure", "", "--", None):
+            continue
+        if data.get("connection.interface-name") not in ("wlan0", "", "--", None):
+            continue
+        ssid = data.get("802-11-wireless.ssid")
+        try:
+            priority = int(data.get("connection.autoconnect-priority", "0"))
+        except ValueError:
+            continue
+        if ssid:
+            profiles.append({"uuid": uuid, "ssid": ssid, "priority": priority})
+    networks = []
+    ok, output = nm("-t", "-f", "SSID,BSSID,CHAN,SIGNAL", "device", "wifi", "list", "ifname", "wlan0", "--rescan", "no")
+    if ok:
+        for row in output.splitlines():
+            fields = split_nm(row)
+            if len(fields) != 4:
+                continue
+            ssid, bssid, channel, signal = fields
+            try:
+                channel, signal = int(channel), int(signal)
+            except ValueError:
+                continue
+            if ssid and 1 <= channel <= 13 and re.fullmatch(r"(?:[0-9A-Fa-f]{2}:){5}[0-9A-Fa-f]{2}", bssid):
+                networks.append({"ssid": ssid, "bssid": bssid, "channel": channel, "signal": signal})
+    return profiles, networks
+
+def atomic_write(path, text, mode):
+    fd, temporary = tempfile.mkstemp(dir=path.parent)
+    try:
+        with os.fdopen(fd, "w") as f:
+            f.write(text)
+        os.chmod(temporary, mode)
+        os.replace(temporary, path)
+    finally:
+        if os.path.exists(temporary):
+            os.unlink(temporary)
+
+def ap_config(base, channel):
+    """Preserve the existing SSID and key, never print the configuration."""
+    if not 1 <= channel <= 13:
+        raise ValueError("invalid 2.4 GHz channel")
+    replaced = {"interface", "channel", "ctrl_interface"}
+    lines = [line for line in base.splitlines()
+             if line.split("=", 1)[0].strip() not in replaced]
+    return "\n".join(lines + ["interface=wlan1", f"channel={channel}",
+                                f"ctrl_interface={CONTROL}", ""])
+
+def publish(mode, wifi_state, ssid, hotspot_state, ap_ssid="", channel=None):
+    atomic_write(STATUS, json.dumps({
+        "mode": mode, "wifi": {"state": wifi_state, "ssid": ssid},
+        "hotspot": {"state": hotspot_state, "ssid": ap_ssid, "channel": channel},
+        "updated_at": time.time()
+    }) + "\n", 0o644)
+
+def ap_ready(status):
+    return (status.get("state") == "ENABLED"
+            and active(AP_SERVICE) and active(DHCP_SERVICE)
+            and AP_IP in run("ip", "-4", "-o", "address", "show", "dev", "wlan1")[1]
+            and run("curl", "--silent", "--fail", "--max-time", "2",
+                    "http://192.168.50.1:8090/api/health", timeout=3)[0])
+
+def ensure_interface():
+    if not Path("/sys/class/net/wlan1").exists():
+        if not run("iw", "phy", "phy0", "interface", "add", "wlan1", "type", "__ap")[0]:
+            return False
+    if not nm("device", "set", "wlan1", "managed", "no")[0]:
+        return False
+    return (run("ip", "address", "replace", AP_IP, "dev", "wlan1")[0]
+            and run("ip", "link", "set", "wlan1", "up")[0])
+
+def start_ap(channel):
+    run("systemctl", "stop", DHCP_SERVICE, AP_SERVICE, timeout=12)
+    if not ensure_interface():
+        return False
+    atomic_write(AP_CONFIG, ap_config(AP_BASE.read_text(), channel), 0o600)
+    if not run("systemctl", "start", AP_SERVICE, timeout=12)[0]:
+        return False
+    return run("systemctl", "start", DHCP_SERVICE, timeout=12)[0]
+
+def switch_mode():
+    ok, value = run("gpioget", "--chip", "gpiochip0", "--bias", "pull-up", "--numeric", "26")
+    return {"0": "hotspot_only", "1": "automatic"}.get(value) if ok else None
+
+def main():
+    mode = None
+    raw_mode = None
+    stable_since = 0
+    channel = 6
+    next_scan = 0
+    next_ap = 0
+    next_policy = 0
+    scan_pending = False
+    failed_until = {}
+    activation = None
+    target = None
+    wifi_state = "searching"
+    # Disable unmanaged automatic association attempts: the supervisor chooses
+    # the channel first, then activates a saved profile explicitly.
+    while True:
+        now = time.monotonic()
+        sample = switch_mode()
+        if sample != raw_mode:
+            raw_mode, stable_since = sample, now
+        if sample is not None and sample != mode and now - stable_since >= 0.25:
+            mode = sample
+            next_policy = 0
+            next_scan = 0
+            scan_pending = False
+            failed_until.clear()
+            if activation is not None:
+                activation.terminate()
+                activation.wait(timeout=5)
+                activation = None
+                target = None
+            if mode == "hotspot_only":
+                nm("device", "disconnect", "wlan0")
+        if mode is None:
+            publish("unknown", "error", "", "starting")
+            time.sleep(0.5)
+            continue
+        if now >= next_policy:
+            # Only wlan0 is a client. Do not disable the shared Wi-Fi radio.
+            nm("device", "set", "wlan0", "managed", "yes")
+            nm("device", "set", "wlan0", "autoconnect", "no")
+            next_policy = now + 30
+        if activation is not None and activation.poll() is not None:
+            if activation.returncode != 0:
+                failed_until[target["uuid"]] = now + 60
+            activation, target = None, None
+            next_scan = now + 5
+        link = client_link()
+        if mode == "hotspot_only" and link:
+            nm("device", "disconnect", "wlan0")
+            link = client_link()
+        if link:
+            channel = link[1]
+        status = ap_status()
+        if (status.get("state") != "ENABLED" or status.get("channel") != str(channel)
+                or not active(DHCP_SERVICE)) and now >= next_ap:
+            publish(mode, "connected" if link else ("disabled" if mode == "hotspot_only" else "searching"),
+                    link[0] if link else "", "starting", channel=channel)
+            try:
+                start_ap(channel)
+            except (OSError, ValueError):
+                pass
+            next_ap = time.monotonic() + 5
+            status = ap_status()
+        if mode == "automatic" and not link and activation is None and now >= next_scan:
+            if not scan_pending:
+                nm("device", "wifi", "rescan", "ifname", "wlan0")
+                scan_pending = True
+                next_scan = now + 3
+            else:
+                profiles, networks = discover()
+                available = [c for c in candidates(profiles, networks, channel)
+                             if failed_until.get(c["uuid"], 0) <= now]
+                scan_pending = False
+                next_scan = now + 15
+                if available:
+                    target = available[0]
+                    if target["channel"] != channel:
+                        publish(mode, "connecting", target["ssid"], "starting", channel=target["channel"])
+                        if not start_ap(target["channel"]):
+                            # Roll back to the last working channel before retrying.
+                            start_ap(channel)
+                            failed_until[target["uuid"]] = now + 60
+                            target = None
+                        else:
+                            channel = target["channel"]
+                    if target:
+                        activation = subprocess.Popen(
+                            ["nmcli", "--wait", "25", "connection", "up", "uuid", target["uuid"],
+                             "ifname", "wlan0", "ap", target["bssid"]],
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        status = ap_status()
+        ready = ap_ready(status)
+        wifi_state = ("disabled" if mode == "hotspot_only" else
+                      "connected" if link else "connecting" if activation else "searching")
+        # Association alone is insufficient: require NM activation and an address.
+        if wifi_state == "connected":
+            if not nm("-g", "GENERAL.STATE", "device", "show", "wlan0")[1].startswith("100") or not run("ip", "-4", "-o", "addr", "show", "dev", "wlan0", "scope", "global")[1]:
+                wifi_state = "connecting"
+        publish(mode, wifi_state, link[0] if link and wifi_state == "connected" else "",
+                "ready" if ready else "error" if status.get("state") not in ("ENABLED", "COUNTRY_UPDATE", "") else "starting",
+                status.get("ssid[0]", ""), channel)
+        time.sleep(0.5)
+
+if __name__ == "__main__":
+    main()
