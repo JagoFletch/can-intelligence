@@ -29,7 +29,7 @@ func(r *researchService) activeRun(ctx context.Context)(*researchRun,error){
  if errors.Is(err,sql.ErrNoRows){return nil,nil};if err!=nil{return nil,err}
  return &v,nil
 }
-func(r *researchService) changeRun(ctx context.Context,id int64,action string)error{
+func(r *researchService) changeRun(ctx context.Context,id int64,action,expectedStage string)error{
  r.mu.Lock();defer r.mu.Unlock()
  if !r.enabled{return errors.New("research disabled")}
  now:=time.Now().Unix()
@@ -44,6 +44,8 @@ func(r *researchService) changeRun(ctx context.Context,id int64,action string)er
  if active==nil||active.ID!=id{return errors.New("experiment not active")}
  if action=="cancel"{_,err=r.db.ExecContext(ctx,"UPDATE research_runs SET stage='cancelled' WHERE id=?",id);return err}
  mode,err:=readMileageMode();if err!=nil||mode!="VAN"{return errors.New("verified VAN mode required")}
+ if expectedStage!=active.Stage{return errors.New("experiment stage changed; refresh and try again")}
+ if now-active.Since>300{return errors.New("experiment stage expired; cancel and restart")}
  if action!="next"{return errors.New("invalid action")}
  var frame int64
  if err=r.source.QueryRowContext(ctx,"SELECT COALESCE(MAX(id),0) FROM can_frames").Scan(&frame);err!=nil{return err}
