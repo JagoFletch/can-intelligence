@@ -1,55 +1,67 @@
 package uk.co.canintelligence.headunit;
+
 import android.app.*;
 import android.content.*;
+import android.content.res.Configuration;
+import android.graphics.Color;
+import android.graphics.PixelFormat;
 import android.os.*;
 import android.provider.Settings;
+import android.util.DisplayMetrics;
 import android.view.*;
-import android.webkit.WebView;
+import android.webkit.*;
 import org.json.*;
-import java.net.*;
-import java.io.*;
 import java.util.concurrent.*;
 
 public class TelemetryService extends Service {
  private final Handler ui=new Handler(Looper.getMainLooper());
- private final ExecutorService pool=Executors.newSingleThreadExecutor();
- private volatile String base="";
- private volatile int generation=0;
- private boolean running,busy,overlayEnabled,loaded;
- private long lastGood;
- private volatile long nextTelemetry,nextCurves;
- private JSONArray curves=new JSONArray();
- private WebView overlay;
- private WindowManager wm;
- private JSONObject latestTelemetry; private WindowManager.LayoutParams overlayParams;
- private final Runnable tick=new Runnable(){public void run(){if(!running)return;if(SystemClock.elapsedRealtime()-lastGood>1000)hide();if(!busy&&!base.isEmpty())poll();ui.postDelayed(this,250);}};
- @Override public IBinder onBind(Intent i){return null;}
+ private final ExecutorService signalWorker=Executors.newSingleThreadExecutor(),parkingWorker=Executors.newSingleThreadExecutor(),calibrationWorker=Executors.newSingleThreadExecutor();
+ private SharedPreferences prefs;
+ private String base=""; private int generation; private boolean running,signalBusy,parkingBusy,calibrationBusy,loaded,expanded,autoParking;
+ private long signalAt,parkingAt,nextSignal,nextParking,nextCalibration;
+ private JSONObject signals=new JSONObject(),parking;private JSONArray curves=new JSONArray();
+ private WebView bar;private WindowManager wm;private WindowManager.LayoutParams params;
+ private final Runnable tick=new Runnable(){public void run(){if(!running)return;long now=SystemClock.elapsedRealtime();if(!Settings.canDrawOverlays(TelemetryService.this)){removeBar();}else{if(bar==null)createBar();resizeBar();}
+ if(signalAt>0&&now-signalAt>2000){signalAt=0;pushSignals();}
+ if(parkingAt>0&&now-parkingAt>900){parkingAt=0;parking=null;pushParking();}
+ if(!base.isEmpty()){if(!signalBusy&&now>=nextSignal){nextSignal=now+400;pollSignals();}if(!parkingBusy&&now>=nextParking){nextParking=now+250;pollParking();}if(!calibrationBusy&&now>=nextCalibration){nextCalibration=now+30000;pollCalibration();}}
+ ui.postDelayed(this,200);}};
+ @Override public IBinder onBind(Intent intent){return null;}
  @Override public int onStartCommand(Intent intent,int flags,int id){
   if(intent==null||intent.getStringExtra("base")==null){stopSelf();return START_NOT_STICKY;}
-  base=intent.getStringExtra("base");generation++;overlayEnabled=intent.getBooleanExtra("overlay",false);lastGood=0;nextTelemetry=0;nextCurves=0;curves=new JSONArray();hide();
-  NotificationManager nm=getSystemService(NotificationManager.class);
-  nm.createNotificationChannel(new NotificationChannel("telemetry","CAN telemetry",NotificationManager.IMPORTANCE_LOW));
+  prefs=getSharedPreferences("headunit",MODE_PRIVATE);base=intent.getStringExtra("base");generation++;autoParking=intent.getBooleanExtra("overlay",false);signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();expanded=false;
+  NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("telemetry","CAN Intelligence",NotificationManager.IMPORTANCE_LOW));
   PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
-  Notification n=new Notification.Builder(this,"telemetry").setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("CAN Intelligence").setContentText("Local telemetry connected in background when available").setContentIntent(open).setOngoing(true).build();
-  startForeground(8090,n);
-  if(!running){running=true;ui.post(tick);}return START_NOT_STICKY;
+  Notification n=new Notification.Builder(this,"telemetry").setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("CAN Intelligence").setContentText("Live telemetry bar · local Wi-Fi").setContentIntent(open).setOngoing(true).build();startForeground(8090,n);
+  if(bar!=null){js("resetBar()");pushSignals();pushParking();}if(!running){running=true;ui.post(tick);}return START_NOT_STICKY;
  }
- private JSONObject get(String path)throws Exception{
-  HttpURLConnection c=(HttpURLConnection)new URL(base+path).openConnection();c.setConnectTimeout(400);c.setReadTimeout(400);c.setInstanceFollowRedirects(false);
-  try{if(c.getResponseCode()!=200)throw new IOException();try(InputStream in=c.getInputStream();ByteArrayOutputStream out=new ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){out.write(b,0,n);if(out.size()>262144)throw new IOException();}return new JSONObject(out.toString("UTF-8"));}}finally{c.disconnect();}
+ private void pollSignals(){signalBusy=true;final int token=generation;final String target=base;signalWorker.execute(()->{try{JSONObject result=SignalClient.readSignals(target,500);ui.post(()->{if(running&&token==generation){signals=result;signalAt=SystemClock.elapsedRealtime();prefs.edit().putString("bar_catalogue",result.toString()).apply();pushSignals();}});}catch(Exception ignored){ui.post(()->{if(running&&token==generation){signalAt=0;pushSignals();}});}finally{ui.post(()->signalBusy=false);}});}
+ private void pollParking(){parkingBusy=true;final int token=generation;final String target=base;parkingWorker.execute(()->{try{JSONObject result=SignalClient.read(target,"/api/parking",400);ui.post(()->{if(running&&token==generation){parking=result;parkingAt=SystemClock.elapsedRealtime();pushParking();}});}catch(Exception ignored){ui.post(()->{if(running&&token==generation){parking=null;parkingAt=0;pushParking();}});}finally{ui.post(()->parkingBusy=false);}});}
+ private void pollCalibration(){calibrationBusy=true;final int token=generation;final String target=base;calibrationWorker.execute(()->{JSONArray result=new JSONArray();for(int i=0;i<4;i++){try{JSONArray k=SignalClient.read(target,"/api/parking/calibration?sensor="+i,500).optJSONArray("knots");result.put(k==null?JSONObject.NULL:k);}catch(Exception e){result.put(JSONObject.NULL);}}ui.post(()->{calibrationBusy=false;if(running&&token==generation){curves=result;pushParking();}});});}
+ private void js(String code){if(loaded&&bar!=null)bar.evaluateJavascript(code,null);}
+ private void pushSignals(){js("receiveSignals(JSON.parse("+JSONObject.quote(signals.toString())+"),"+(signalAt>0)+")");}
+ private void pushParking(){js("receiveParking(JSON.parse("+JSONObject.quote(parking==null?"null":parking.toString())+"),JSON.parse("+JSONObject.quote(curves.toString())+"),"+autoParking+")");}
+ private int clamp(int v,int low,int high){return Math.max(low,Math.min(high,v));}
+ private int compactPixels(DisplayMetrics dm){return Math.max(1,dm.heightPixels*clamp(prefs.getInt("bar_height",10),7,25)/100);}
+ private void resizeBar(){if(bar==null||params==null)return;DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);int compact=compactPixels(dm),width=dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,height=expanded?Math.max(compact,dm.heightPixels*clamp(prefs.getInt("bar_expanded",55),30,80)/100):compact;
+  boolean changed=params.width!=width||params.height!=height;if(changed){params.width=width;params.height=height;try{wm.updateViewLayout(bar,params);}catch(RuntimeException e){removeBar();return;}}if(changed||loaded)js("setCompactHeight("+Math.round(compact/dm.density)+")");
  }
- private void poll(){busy=true;int token=generation;pool.execute(()->{
-  try{JSONObject p=get("/api/parking");long now=SystemClock.elapsedRealtime();ui.post(()->{if(!running||token!=generation)return;lastGood=now;JSONObject r=p.optJSONObject("reading");if(overlayEnabled&&Settings.canDrawOverlays(this)&&p.optBoolean("ready")&&r!=null&&r.optBoolean("active"))show(p);else hide();});
-   if(now>=nextTelemetry){nextTelemetry=now+1000;try{JSONObject t=get("/api/telemetry");ui.post(()->{if(running&&token==generation)latestTelemetry=t;});}catch(Exception ignored){}}
-   if(now>=nextCurves){nextCurves=now+30000;JSONArray c=new JSONArray();for(int i=0;i<4;i++){try{JSONArray k=get("/api/parking/calibration?sensor="+i).optJSONArray("knots");c.put(k==null?JSONObject.NULL:k);}catch(Exception e){c.put(JSONObject.NULL);}}ui.post(()->{if(running&&token==generation)curves=c;});}
-  }catch(Exception e){ui.post(()->{if(token==generation){lastGood=0;hide();}});}finally{ui.post(()->busy=false);}
- });}
+ private final class Host {
+  @JavascriptInterface public void expand(boolean value){ui.post(()->{expanded=value;resizeBar();});}
+  @JavascriptInterface public void saveSelection(String json){if(json.length()>16000)return;try{JSONArray a=new JSONArray(json);if(a.length()>128)return;for(int i=0;i<a.length();i++){if(!(a.get(i) instanceof String)||a.getString(i).length()>128)return;}prefs.edit().putString("bar_selection",a.toString()).apply();}catch(Exception ignored){}}
+  @JavascriptInterface public void dimensions(int width,int compact,int full){ui.post(()->{prefs.edit().putInt("bar_width",clamp(width,40,100)).putInt("bar_height",clamp(compact,7,25)).putInt("bar_expanded",clamp(full,30,80)).apply();resizeBar();});}
+  @JavascriptInterface public void autoParking(boolean enabled){ui.post(()->{autoParking=enabled;prefs.edit().putBoolean("overlay",enabled).apply();});}
+  @JavascriptInterface public void settings(){ui.post(()->{Intent i=new Intent(TelemetryService.this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);try{startActivity(i);}catch(RuntimeException ignored){}});}
+  @JavascriptInterface public void close(){ui.post(()->stopSelf());}
+ }
  @android.annotation.SuppressLint("SetJavaScriptEnabled")
- private void show(JSONObject p){
-  if(overlay==null){try{wm=getSystemService(WindowManager.class);overlay=new WebView(this);overlay.getSettings().setJavaScriptEnabled(true);overlay.getSettings().setAllowFileAccess(false);overlay.getSettings().setAllowContentAccess(false);overlay.setWebViewClient(new android.webkit.WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,android.webkit.WebResourceRequest r){return true;}@Override public void onPageFinished(WebView v,String u){loaded=true;v.evaluateJavascript("show('parking');document.querySelector('nav').style.display='none';",null);}});overlay.loadUrl("file:///android_asset/parking.html");overlayParams=new WindowManager.LayoutParams(1,1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,android.graphics.PixelFormat.TRANSLUCENT);configureOverlay();wm.addView(overlay,overlayParams);}catch(Exception e){hide();return;}}
-  if(overlay!=null&&overlayParams!=null){try{if(configureOverlay())wm.updateViewLayout(overlay,overlayParams);}catch(Exception e){hide();return;}}if(loaded)overlay.evaluateJavascript("render(JSON.parse("+JSONObject.quote(p.toString())+"),JSON.parse("+JSONObject.quote(curves.toString())+"))",null);
- }
- private boolean configureOverlay(){SharedPreferences p=getSharedPreferences("headunit",MODE_PRIVATE);android.util.DisplayMetrics dm=getResources().getDisplayMetrics();int width=dm.widthPixels*Math.max(25,Math.min(75,p.getInt("overlay_width",42)))/100,height=dm.heightPixels*Math.max(35,Math.min(95,p.getInt("overlay_height",80)))/100;float alpha=Math.max(65,Math.min(100,p.getInt("overlay_opacity",100)))/100f;int pos=p.getInt("overlay_position",0);int gravity=(pos>=2?Gravity.BOTTOM:Gravity.TOP)|((pos&1)==1?Gravity.START:Gravity.END);boolean changed=overlayParams.width!=width||overlayParams.height!=height||overlayParams.alpha!=alpha||overlayParams.gravity!=gravity;overlayParams.width=width;overlayParams.height=height;overlayParams.alpha=alpha;overlayParams.gravity=gravity;return changed;}
- private void hide(){if(overlay!=null){try{if(wm!=null)wm.removeView(overlay);}catch(Exception ignored){}overlay.destroy();overlay=null;overlayParams=null;loaded=false;}}
- @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);hide();pool.shutdownNow();super.onDestroy();}
+ private void createBar(){try{
+  wm=getSystemService(WindowManager.class);WebView view=new WebView(this);bar=view;loaded=false;view.setBackgroundColor(Color.rgb(13,19,26));view.getSettings().setJavaScriptEnabled(true);view.getSettings().setAllowFileAccess(false);view.getSettings().setAllowContentAccess(false);view.getSettings().setBlockNetworkLoads(true);view.addJavascriptInterface(new Host(),"BarHost");
+  view.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}@Override public void onPageFinished(WebView v,String url){if(bar!=v||!url.equals("file:///android_asset/telemetry-bar.html"))return;loaded=true;String selection=prefs.getString("bar_selection","null");String cached=prefs.getString("bar_catalogue","{}");js("initialise(JSON.parse("+JSONObject.quote(selection)+"),JSON.parse("+JSONObject.quote(cached)+"),"+prefs.getInt("bar_width",100)+","+prefs.getInt("bar_height",10)+","+prefs.getInt("bar_expanded",55)+","+autoParking+")");resizeBar();pushSignals();pushParking();}});
+  DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);params=new WindowManager.LayoutParams(dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,compactPixels(dm),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.OPAQUE);params.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
+  wm.addView(view,params);view.loadUrl("file:///android_asset/telemetry-bar.html");
+ }catch(RuntimeException e){removeBar();}}
+ private void removeBar(){loaded=false;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
+ @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);resizeBar();}
+ @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);removeBar();signalWorker.shutdownNow();parkingWorker.shutdownNow();calibrationWorker.shutdownNow();super.onDestroy();}
 }
