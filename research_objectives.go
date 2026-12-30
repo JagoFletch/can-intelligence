@@ -47,6 +47,8 @@ func initResearchObjectives(db *sql.DB)error{
  id INTEGER PRIMARY KEY,objective_id INTEGER NOT NULL,url TEXT NOT NULL,revision TEXT NOT NULL,
  applicability TEXT NOT NULL,finding TEXT NOT NULL,verification TEXT NOT NULL DEFAULT 'unverified',
  UNIQUE(objective_id,url,revision));
+ CREATE TABLE IF NOT EXISTS research_source_documents(
+ source_id INTEGER PRIMARY KEY,sha256 TEXT NOT NULL,body TEXT NOT NULL,retrieved_at TEXT NOT NULL);
  CREATE TABLE IF NOT EXISTS research_objective_hypotheses(
  id INTEGER PRIMARY KEY,objective_id INTEGER NOT NULL,source_id INTEGER,
  definition TEXT NOT NULL,expected TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'candidate',
