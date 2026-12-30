@@ -75,7 +75,7 @@ func (a *App) handleDiagnosticReport(w http.ResponseWriter, r *http.Request) {
 		"ms_can_driver":          {"ethtool", "-i", "can1"},
 		"service":                {"systemctl", "show", "can-intelligence", "--no-pager", "--property=ActiveState,SubState,MainPID,ExecMainStatus"},
 		"recent_application_log": {"journalctl", "-u", "can-intelligence", "-n", "35", "--no-pager", "--output=short-iso"},
-		"operating_mode":         {"cat", "/run/mileage-mode"},
+		"operating_mode":         {"sh", "-c", "if [ -e /etc/mileage-can-mode ]; then cat /etc/mileage-can-mode; else echo PHYSICAL; fi"},
 		"network_mode":           {"cat", "/run/mileage-network-mode"},
 	}
 	commandResults := make(map[string]diagnosticCommandResult, len(commands))
