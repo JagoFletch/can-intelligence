@@ -35,6 +35,7 @@ type researchStatus struct {
  LLMActivity string `json:"llm_activity"`
  LastPlanState string `json:"last_plan_state"`
  RequestsToday int `json:"requests_today"`
+ MaxExecutions int64 `json:"max_executions"`
 }
 
 func openResearch(path string, source *sql.DB) (*researchService,error) {
@@ -51,6 +52,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  id INTEGER PRIMARY KEY, first_frame INTEGER NOT NULL, last_frame INTEGER NOT NULL UNIQUE,
  physical_frames INTEGER NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL);
  `)
+ if err==nil{_,err=db.Exec("CREATE TABLE IF NOT EXISTS research_execution_policy (id INTEGER PRIMARY KEY CHECK(id=1), max_executions INTEGER NOT NULL CHECK(max_executions>=0)); INSERT OR IGNORE INTO research_execution_policy VALUES(1,3)")}
  if err==nil{err=initResearchJobs(db)}
  if err==nil{err=initResearchPlanner(db)}
  if err==nil{err=initResearchCatalogue(db)}
@@ -73,7 +75,7 @@ func (r *researchService) setEnabled(ctx context.Context, enabled bool) error {
 func (r *researchService) status(ctx context.Context)(researchStatus,error){
  r.mu.Lock();defer r.mu.Unlock()
  s:=researchStatus{Enabled:r.enabled,State:r.state}
- err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.Batches,&s.Frames)
+ err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
  s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")&&os.Getenv("CAN_RESEARCH_IMAGE")!=""
  s.LLMActive=r.enabled&&(r.state=="planning"||r.state=="reviewing")
@@ -172,10 +174,14 @@ func (r *researchService) handle(w http.ResponseWriter,req *http.Request){
  // JSON plus a custom header blocks ordinary cross-origin forms. The app
  // still relies on its existing trusted-LAN access boundary.
  if !strings.HasPrefix(req.Header.Get("Content-Type"),"application/json")||req.Header.Get("X-Research-Control")!="1"{writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
- var input struct{Enabled *bool `json:"enabled"`}
+ var input struct{Enabled *bool `json:"enabled"`; MaxExecutions *int64 `json:"max_executions"`}
  dec:=json.NewDecoder(http.MaxBytesReader(w,req.Body,1024));dec.DisallowUnknownFields()
- if dec.Decode(&input)!=nil||input.Enabled==nil||dec.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Expected enabled boolean"});return}
- if err:=r.setEnabled(ctx,*input.Enabled);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save setting"});return}
+ if dec.Decode(&input)!=nil||(input.Enabled==nil)==(input.MaxExecutions==nil)||dec.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Expected enabled boolean or max_executions integer (0 means unlimited)"});return}
+ if input.Enabled!=nil{if err:=r.setEnabled(ctx,*input.Enabled);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save setting"});return}}else{
+ if *input.MaxExecutions<0||*input.MaxExecutions>9007199254740991{writeJSON(w,400,map[string]string{"error":"Invalid execution limit"});return}
+ r.mu.Lock();_,err:=r.db.ExecContext(ctx,"UPDATE research_execution_policy SET max_executions=? WHERE id=1",*input.MaxExecutions);r.mu.Unlock()
+ if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save execution limit"});return}
+ }
  default:w.Header().Set("Allow","GET, POST");writeJSON(w,405,map[string]string{"error":"Method not allowed"});return
  }
  status,err:=r.status(ctx);if err!=nil{writeJSON(w,503,map[string]string{"error":"Research status unavailable"});return}
