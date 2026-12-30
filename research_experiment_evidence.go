@@ -34,12 +34,21 @@ func(r *researchService) collectExperiment(ctx context.Context,run int64)(string
  FROM research_runs v JOIN research_candidates c ON c.id=v.candidate_id WHERE v.id=? AND v.stage='completed'`,run).Scan(&c.Interface,&c.CANID,&c.Extended,&c.DLC,&c.StartBit,&c.BitLength,&c.Name,&c.Test,&a,&b,&d,&e)
  if err!=nil{return "",err}
  if err=c.validate();err!=nil{return "",err}
+ var objective,hypothesis int64
+ var definition string
+ linkErr:=r.db.QueryRowContext(ctx,`SELECT x.objective_id,x.hypothesis_id,h.definition
+ FROM research_objective_experiments x JOIN research_runs v ON v.candidate_id=x.candidate_id
+ JOIN research_objective_hypotheses h ON h.id=x.hypothesis_id AND h.objective_id=x.objective_id
+ WHERE v.id=?`,run).Scan(&objective,&hypothesis,&definition)
+ if linkErr==nil{return r.collectObjectiveExperiment(ctx,objective,hypothesis,definition,c.Test,[4]int64{a,b,d,e})}
+ if !errors.Is(linkErr,sql.ErrNoRows){return "",linkErr}
  if a<0||a>=b||b>=d||d>=e{return "",errors.New("Missing frames in one or more experiment windows")}
  windows:=make([]experimentWindow,0,3)
  var capture int64
  for i,rangeID:=range [][2]int64{{a,b},{b,d},{d,e}}{
+ if rangeID[1]-rangeID[0]>100000{return "",errors.New("experiment window exceeds bounded evidence limit")}
  w:=experimentWindow{Label:[]string{"baseline","action","settle"}[i]}
- rows,err:=r.source.QueryContext(ctx,`SELECT capture_id,data FROM can_frames WHERE id>? AND id<=?
+ rows,err:=r.source.QueryContext(ctx,`SELECT capture_id,data FROM can_frames NOT INDEXED WHERE id>? AND id<=?
  AND interface=? AND can_id=? AND is_extended=? AND dlc=? AND is_remote=0 AND is_error=0
  AND length(data)>=dlc ORDER BY id LIMIT 4097`,rangeID[0],rangeID[1],c.Interface,c.CANID,c.Extended,c.DLC)
  if err!=nil{return "",err}
