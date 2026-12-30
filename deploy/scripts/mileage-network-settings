@@ -1,0 +1,173 @@
+#!/usr/bin/env python3
+"""Local network settings helper. Requests arrive via stdin; never log secrets."""
+import configparser
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import tempfile
+import uuid
+
+DIR = Path("/etc/NetworkManager/system-connections")
+
+def nm(*args, timeout=12):
+    p = subprocess.run(["nmcli", "--wait", "8", *args], capture_output=True,
+                       text=True, timeout=timeout, env={**os.environ,"LC_ALL":"C","PAGER":"cat"})
+    if p.returncode:
+        raise ValueError("NetworkManager operation failed")
+    return p.stdout
+
+def split_nm(line):
+    fields, current, escaped = [], [], False
+    for c in line:
+        if escaped:
+            current.append(c); escaped=False
+        elif c == "\\":
+            escaped=True
+        elif c == ":":
+            fields.append("".join(current)); current=[]
+        else:
+            current.append(c)
+    return fields+["".join(current)]
+
+def details(identifier):
+    raw=nm("-t","-f","connection.id,connection.autoconnect,connection.autoconnect-priority,connection.interface-name,802-11-wireless.mode,802-11-wireless.ssid,802-11-wireless.hidden,802-11-wireless-security.key-mgmt","connection","show","uuid",identifier)
+    data={}
+    for line in raw.splitlines():
+        f=split_nm(line)
+        if len(f)==2: data[f[0]]=f[1]
+    return data
+
+def profiles():
+    result=[]
+    for line in nm("-t","-f","UUID,TYPE","connection","show").splitlines():
+        f=split_nm(line)
+        if len(f)!=2 or f[1] not in ("wifi","802-11-wireless"): continue
+        d=details(f[0])
+        if d.get("802-11-wireless.mode") not in ("infrastructure","--","",None): continue
+        if d.get("connection.interface-name") not in ("wlan0","--","",None): continue
+        security=d.get("802-11-wireless-security.key-mgmt","")
+        if security in ("","--"): security="open"
+        if security not in ("open","wpa-psk"): continue
+        result.append(dict(uuid=f[0],ssid=d.get("802-11-wireless.ssid",""),
+            priority=int(d.get("connection.autoconnect-priority","0")),
+            enabled=d.get("connection.autoconnect")=="yes",
+            hidden=d.get("802-11-wireless.hidden")=="yes",security=security))
+    return sorted(result,key=lambda p:(-p["priority"],p["ssid"]))
+
+def scan():
+    raw=nm("-t","-f","SSID,CHAN,SIGNAL,SECURITY","device","wifi","list","ifname","wlan0","--rescan","yes",timeout=20)
+    found={}
+    for line in raw.splitlines():
+        f=split_nm(line)
+        if len(f)!=4 or not f[0] or f[0]=="--": continue
+        try: channel,signal=int(f[1]),int(f[2])
+        except ValueError: continue
+        if not 1<=channel<=13: continue
+        sec=f[3]
+        supported=sec in ("","--") or ("WPA2" in sec and "802.1X" not in sec)
+        entry=dict(ssid=f[0],channel=channel,signal=signal,security="Open" if sec in ("","--") else sec,supported=supported)
+        key=(entry["ssid"],entry["security"])
+        if key not in found or found[key]["signal"]<signal: found[key]=entry
+    return sorted(found.values(),key=lambda n:-n["signal"])
+
+def valid_ssid(s):
+    return isinstance(s,str) and 1<=len(s.encode("utf-8"))<=32 and all(32<=ord(c)!=127 for c in s)
+
+def key_for(ssid,password):
+    if re.fullmatch(r"[a-fA-F0-9]{64}",password): return password.lower()
+    if not 8<=len(password)<=63 or not all(32<=ord(c)<=126 for c in password):
+        raise ValueError("Use 8–63 printable ASCII characters or a 64-digit hexadecimal key")
+    return hashlib.pbkdf2_hmac("sha1",password.encode(),ssid.encode(),4096,32).hex()
+
+def write_private(path,text):
+    fd,tmp=tempfile.mkstemp(dir=DIR)
+    try:
+        with os.fdopen(fd,"w") as f: f.write(text)
+        os.chmod(tmp,0o600)
+        os.replace(tmp,path)
+    finally:
+        if os.path.exists(tmp): os.unlink(tmp)
+
+def keyfile_for(identifier):
+    for path in DIR.glob("*.nmconnection"):
+        if path.is_symlink(): continue
+        p=configparser.ConfigParser(interpolation=None,strict=False)
+        try:
+            p.read(path)
+            if p.get("connection","uuid",fallback="")==identifier: return path,p
+        except (OSError,configparser.Error): continue
+    raise ValueError("Profile is not a locally editable NetworkManager keyfile")
+
+def manage(req):
+    action=req.get("action")
+    if action=="list": return {"profiles":profiles()}
+    if action=="scan": return {"networks":scan()}
+    if action not in ("add","edit","forget"): raise ValueError("Unknown operation")
+    identifier=req.get("uuid","")
+    existing=None
+    if action!="add":
+        try: identifier=str(uuid.UUID(identifier))
+        except (ValueError,TypeError): raise ValueError("Invalid profile")
+        existing=next((p for p in profiles() if p["uuid"]==identifier),None)
+        if not existing: raise ValueError("Profile not found")
+    if action=="forget":
+        nm("connection","delete","uuid",identifier)
+        return {"ok":True}
+    ssid=req.get("ssid","")
+    security=req.get("security","")
+    password=req.get("password","")
+    priority=req.get("priority",0)
+    hidden=req.get("hidden",False)
+    if not valid_ssid(ssid) or security not in ("open","wpa-psk") or type(priority)!=int or not -999<=priority<=999 or type(hidden)!=bool or not isinstance(password,str):
+        raise ValueError("Invalid network settings")
+    if existing and (ssid!=existing["ssid"] or security!=existing["security"]):
+        raise ValueError("SSID and security cannot be changed; add a new profile")
+    key=key_for(ssid,password) if security=="wpa-psk" and (password or not existing) else None
+    if existing:
+        path,p=keyfile_for(identifier)
+        original=path.read_text()
+    else:
+        identifier=str(uuid.uuid4())
+        path=DIR/("Mileage-WiFi-"+identifier+".nmconnection")
+        p=configparser.ConfigParser(interpolation=None)
+        p["connection"]={"id":"Mileage-WiFi-"+identifier[:8],"uuid":identifier,"type":"wifi","interface-name":"wlan0"}
+        p["wifi"]={"mode":"infrastructure","ssid":";".join(str(b) for b in ssid.encode())+";"}
+        p["ipv4"]={"method":"auto"}
+        p["ipv6"]={"method":"auto"}
+        original=None
+    p["connection"]["autoconnect"]="true"
+    p["connection"]["autoconnect-priority"]=str(priority)
+    p["connection"]["autoconnect-retries"]="0"
+    p["wifi"]["hidden"]="true" if hidden else "false"
+    if security=="wpa-psk" and key:
+        if not p.has_section("wifi-security"): p.add_section("wifi-security")
+        p["wifi-security"]["key-mgmt"]="wpa-psk"
+        p["wifi-security"]["psk"]=key
+        p["wifi-security"]["psk-flags"]="0"
+    from io import StringIO
+    out=StringIO();p.write(out,space_around_delimiters=False)
+    write_private(path,out.getvalue())
+    try: nm("connection","load",str(path))
+    except Exception:
+        if original is None: path.unlink(missing_ok=True)
+        else: write_private(path,original)
+        raise
+    return {"ok":True}
+
+def main():
+    try:
+        req=json.loads(sys.stdin.read(4097))
+        result=manage(req)
+    except ValueError as exc:
+        # Only controlled messages; JSON and parser exceptions can contain input.
+        msg=str(exc) if type(exc) is ValueError else "Invalid network request"
+        result={"error":msg}
+    except Exception:
+        result={"error":"Network operation failed"}
+    print(json.dumps(result,ensure_ascii=True))
+
+if __name__=="__main__": main()
