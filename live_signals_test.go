@@ -47,3 +47,41 @@ func TestGPSBookmarkPosition(t *testing.T){
  if _,ok:=m.freshGPSPosition(now);!ok{t.Fatal("rejected fresh position")}
  if _,ok:=m.freshGPSPosition(now.Add(4*time.Second));ok{t.Fatal("accepted stale position")}
 }
+
+func TestFuelSenderRaw(t *testing.T) {
+ for _,tc:=range []struct{iface string; id uint32; data []byte; want float64}{
+  {"can0",0x264,[]byte{0x80,3,7,0x8c,0,8,0,3},3},
+  {"can1",0x1ea,[]byte{0x90,0,0,6,0x30,0x4e,1,0x38},78},
+  {"can0",0x264,[]byte{0,3,7,0x8c,0,0,0,0x50},80},
+  {"can1",0x1ea,make([]byte,8),0},
+ }{
+  f:=parsedCANFrame{iface:tc.iface,canID:tc.id,dlc:8,data:tc.data}
+  if v,ok:=decodeFuelSenderRaw(f);!ok||v!=tc.want{t.Fatalf("fuel decode: %v %v, want %v",v,ok,tc.want)}
+  for _,bad:=range []parsedCANFrame{
+   {iface:"vcan0",canID:tc.id,dlc:8,data:tc.data},
+   {iface:tc.iface,canID:0x123,dlc:8,data:tc.data},
+   {iface:tc.iface,canID:tc.id,dlc:7,data:tc.data[:7]},
+   {iface:tc.iface,canID:tc.id,dlc:8,data:tc.data,extended:true},
+   {iface:tc.iface,canID:tc.id,dlc:8,data:tc.data,remote:true},
+   {iface:tc.iface,canID:tc.id,dlc:8,data:tc.data,error:true},
+  }{if _,ok:=decodeFuelSenderRaw(bad);ok{t.Fatalf("accepted invalid frame %+v",bad)}}
+ }
+}
+func TestFuelSenderLiveFallback(t *testing.T){
+ m:=NewCaptureManager(nil);now:=time.Now()
+ m.statuses["can0"]=CaptureStatus{Running:true,CaptureID:1}
+ m.statuses["can1"]=CaptureStatus{Running:true,CaptureID:2}
+ m.observeLiveSignalsLocked(parsedCANFrame{iface:"can0",canID:0x264,dlc:8,data:[]byte{0,0,0,0,0,0,0,80}},1,now)
+ m.observeLiveSignalsLocked(parsedCANFrame{iface:"can1",canID:0x1ea,dlc:8,data:[]byte{0,0,0,0,0,79,0,0}},2,now)
+ get:=func(at time.Time)liveSignalReading{
+  for _,r:=range m.liveSignalReadings(at){if r.ID=="fuel_sender_raw"{return r}}
+  t.Fatal("missing fuel catalogue entry");return liveSignalReading{}
+ }
+ r:=get(now)
+ if r.Value==nil||*r.Value!=80||r.Source!="can0"||r.Unit!="raw"{t.Fatalf("primary: %+v",r)}
+ m.statuses["can0"]=CaptureStatus{Running:false,CaptureID:1}
+ r=get(now)
+ if r.Value==nil||*r.Value!=79||r.Source!="can1"{t.Fatalf("fallback: %+v",r)}
+ r=get(now.Add(6*time.Second))
+ if r.Value!=nil||r.State!="stale"{t.Fatalf("stale: %+v",r)}
+}
