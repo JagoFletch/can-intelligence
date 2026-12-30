@@ -97,6 +97,7 @@ func main() {
 	app := &App{db: db, capture: captureManager, odometer: NewOdometerState(), odometerTest: NewOdometerDiscoveryState()}
 
 	receiverContext, receiverCancel := context.WithCancel(context.Background())
+ go captureManager.syncResearchRegistry(receiverContext)
 	receiverDone := make(chan struct{})
 	go func() {
 		defer close(receiverDone)
@@ -3068,7 +3069,7 @@ func (a *App) handleLiveSignalOverview(w http.ResponseWriter,r *http.Request){
  if r.Method==http.MethodPost {
   var req struct{Selected []string `json:"selected"`}
   if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,16384)).Decode(&req);err!=nil || req.Selected==nil {writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid selection"});return}
-  known:=map[string]bool{};for _,def:=range liveSignalCatalogue{known[def.ID]=true}
+  known:=map[string]bool{};for _,def:=range a.currentLiveSignals(){known[def.ID]=true}
   seen:=map[string]bool{};for _,id:=range req.Selected{if !known[id]||seen[id]{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Unknown or duplicate signal"});return};seen[id]=true}
   tx,err:=a.db.BeginTx(r.Context(),nil);if err!=nil{fail();return}
   defer tx.Rollback()
