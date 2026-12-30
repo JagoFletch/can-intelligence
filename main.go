@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
@@ -106,6 +107,7 @@ func main() {
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/signals/live", app.handleLiveSignals)
+	mux.HandleFunc("/api/interesting-places", app.handleInterestingPlaces)
 	mux.HandleFunc("/api/signals/overview", app.handleLiveSignalOverview)
 	mux.HandleFunc("/api/parking", app.handleParkingReading)
 	mux.HandleFunc("/api/parking/calibration", app.handleParkingCalibration)
@@ -322,6 +324,7 @@ func initialiseDatabase(db *sql.DB) error {
 	}
 	if err := initDiagnosticDiscoveries(db); err != nil { return err }
 	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS live_signal_overview (signal_id TEXT PRIMARY KEY, position INTEGER NOT NULL)"); err!=nil {return err}
+	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS interesting_places (id INTEGER PRIMARY KEY, saved_at TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL)");err!=nil{return err}
 	if err := initParkingCalibration(db); err != nil { return err }
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS vehicle_baselines (
@@ -1208,6 +1211,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   <button data-view="signal-activity" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg><span>Signal Activity</span></button>
   <button data-view="discoveries" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg><span>Discoveries</span></button>
   <button data-view="parking-calibration" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16v14H4zM8 5v5m4-5v3m4-3v5"/></svg><span>Parking</span></button>
+  <button data-view="interesting-places" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 9c0 6-8 12-8 12S4 15 4 9a8 8 0 1 1 16 0Z"/><circle cx="12" cy="9" r="2.5"/></svg><span>Places</span></button>
 </nav>
 <main>
   <section id="dashboard">
@@ -1321,6 +1325,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
     </details>
   </section>
 
+  <section id="interesting-places" hidden><h2>Interesting places</h2><p class="metric-note">Potential filming locations saved using B2. Coordinates stay on this Pi unless you open a map link.</p><button type="button" id="places-refresh">Refresh</button><div id="places-list" class="panel" style="margin-top:14px" aria-live="polite"></div></section>
   <section id="discoveries" hidden>
     
     <h2>Discoveries</h2>
@@ -1894,6 +1899,16 @@ async function saveLiveSignalSelection(selected){
 }
 $('live-signal-customise').onclick=()=>{const el=$('live-signal-options');el.hidden=!el.hidden;renderLiveSignals();};
 refreshLiveSignals();setInterval(refreshLiveSignals,2000);
+async function refreshPlaces(){
+ const root=$('places-list');
+ try{const res=await fetch('/api/interesting-places',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();root.replaceChildren();
+ if(!data.places.length){root.append(liveSignalNode('p','metric-note','No saved places yet. Press B2 when it is not needed by the mileage logger.'));return;}
+ for(const p of data.places){const row=liveSignalNode('div','status-row');row.style.padding='12px';const info=liveSignalNode('div');const coords=p.latitude.toFixed(6)+', '+p.longitude.toFixed(6);info.append(liveSignalNode('strong','','Place '+p.id),liveSignalNode('div','metric-note',new Date(p.saved_at).toLocaleString('en-GB')),liveSignalNode('div','',coords));const link=liveSignalNode('a','','Open map');link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(coords);link.target='_blank';link.rel='noopener noreferrer';row.append(info,link);root.append(row);}
+ }catch(e){root.textContent='Saved places unavailable';}
+}
+$('places-refresh').onclick=refreshPlaces;
+document.querySelector('nav [data-view="interesting-places"]').addEventListener('click',refreshPlaces);
+
 
 async function refresh() {
   if(overviewRefreshBusy)return;
@@ -2755,4 +2770,40 @@ func (a *App) handleLiveSignalOverview(w http.ResponseWriter,r *http.Request){
  for rows.Next(){var id string;if err=rows.Scan(&id);err!=nil{rows.Close();fail();return};selected=append(selected,id)}
  err=rows.Err();rows.Close();if err!=nil{fail();return}
  writeJSON(w,http.StatusOK,map[string]interface{}{"signals":a.currentLiveSignals(),"selected":selected})
+}
+
+type interestingPlace struct {
+ ID int64 `json:"id"`
+ SavedAt string `json:"saved_at"`
+ Latitude float64 `json:"latitude"`
+ Longitude float64 `json:"longitude"`
+}
+func(a *App) handleInterestingPlaces(w http.ResponseWriter,r *http.Request){
+ w.Header().Set("Cache-Control","no-store")
+ fail:=func(status int,msg string){writeJSON(w,status,map[string]string{"error":msg})}
+ switch r.Method{
+ case http.MethodPost:
+  // Only the local GPIO logger may create a bookmark. No client coordinates.
+  host,_,err:=net.SplitHostPort(r.RemoteAddr)
+  ip:=net.ParseIP(host)
+  if err!=nil||ip==nil||!ip.IsLoopback(){fail(http.StatusForbidden,"Local button only");return}
+  if a.capture==nil{fail(http.StatusServiceUnavailable,"GPS unavailable");return}
+  p,ok:=a.capture.freshGPSPosition(time.Now())
+  if !ok{fail(http.StatusServiceUnavailable,"No fresh GPS position");return}
+  place:=interestingPlace{SavedAt:time.Now().UTC().Format(time.RFC3339Nano),Latitude:p.latitude,Longitude:p.longitude}
+  result,err:=a.db.ExecContext(r.Context(),"INSERT INTO interesting_places(saved_at,latitude,longitude) VALUES(?,?,?)",place.SavedAt,place.Latitude,place.Longitude)
+  if err!=nil{fail(http.StatusInternalServerError,"Could not save place");return}
+  place.ID,_=result.LastInsertId()
+  writeJSON(w,http.StatusCreated,place)
+ case http.MethodGet:
+  rows,err:=a.db.QueryContext(r.Context(),"SELECT id,saved_at,latitude,longitude FROM interesting_places ORDER BY id DESC")
+  if err!=nil{fail(http.StatusInternalServerError,"Could not read places");return}
+  defer rows.Close()
+  places:=[]interestingPlace{}
+  for rows.Next(){var p interestingPlace;if err=rows.Scan(&p.ID,&p.SavedAt,&p.Latitude,&p.Longitude);err!=nil{fail(http.StatusInternalServerError,"Could not read places");return};places=append(places,p)}
+  if rows.Err()!=nil{fail(http.StatusInternalServerError,"Could not read places");return}
+  writeJSON(w,http.StatusOK,map[string]interface{}{"places":places})
+ default:
+  w.Header().Set("Allow","GET, POST");fail(http.StatusMethodNotAllowed,"GET or POST required")
+ }
 }
