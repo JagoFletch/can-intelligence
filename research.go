@@ -55,6 +55,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchPlanner(db)}
  if err==nil{err=initResearchCatalogue(db)}
  if err==nil{err=initResearchKnowledge(db)}
+ if err==nil{err=initResearchFeedback(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -75,10 +76,11 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
  s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")&&os.Getenv("CAN_RESEARCH_IMAGE")!=""
- s.LLMActive=r.enabled&&r.state=="planning"
- if err=r.db.QueryRowContext(ctx,"SELECT COALESCE((SELECT state FROM research_plans ORDER BY created_at DESC,batch_id DESC LIMIT 1),''),(SELECT COUNT(*) FROM research_plans WHERE day=?)",time.Now().UTC().Format("2006-01-02")).Scan(&s.LastPlanState,&s.RequestsToday);err!=nil{return s,err}
+ s.LLMActive=r.enabled&&(r.state=="planning"||r.state=="reviewing")
+ if err=r.db.QueryRowContext(ctx,"SELECT COALESCE((SELECT state FROM research_plans ORDER BY created_at DESC,batch_id DESC LIMIT 1),''),(SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)",time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02")).Scan(&s.LastPlanState,&s.RequestsToday);err!=nil{return s,err}
  switch {
  case !r.enabled:s.LLMActivity="Automatic research is disabled."
+ case r.state=="reviewing"&&s.LLMActive:s.LLMActivity="Evaluating analysis results and deciding whether further investigation is needed."
  case s.LLMActive:s.LLMActivity="Reviewing CAN message patterns and designing a local analysis script."
  case r.state=="analysing":s.LLMActivity="Running a generated analysis script locally on the Pi."
  case !s.LLMConfigured:s.LLMActivity="A free AI model and isolated analysis environment need configuring."
