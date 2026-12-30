@@ -186,9 +186,14 @@ class FakeElement {
   replaceChildren(...items) { this.children=[]; this._text=''; this.append(...items); }
   addEventListener(type, callback) { this.listeners[type]=callback; }
   setAttribute(name, value) { this[name]=String(value); }
-  querySelector(selector) { return new FakeElement(selector); }
-  querySelectorAll() { return []; }
+  getAttribute(name) { return this[name] ?? null; }
+  removeAttribute(name) { delete this[name]; }
+  querySelector(selector) { return this.children.find(c=>c.tagName===selector)||new FakeElement(selector); }
+  querySelectorAll(selector) { return selector==='[data-cal-arc]'?this.children.filter(c=>c.getAttribute&&c.getAttribute('data-cal-arc')!==null):[]; }
   cloneNode() { return new FakeElement(this.tagName,this.id); }
+  scrollTo(){}
+  checkValidity(){return true;}
+  reportValidity(){return true;}
 }
 const elements=new Map();
 const getElement=id=>{
@@ -203,6 +208,7 @@ const document={
   getElementById:getElement,
   createElement:tag=>new FakeElement(tag),
   createElementNS:(_ns,tag)=>new FakeElement(tag),
+  createTextNode:text=>({textContent:String(text)}),
   addEventListener(){},
   querySelector:selector=>navButtons.find(b=>selector===`nav [data-view="${b.dataset.view}"]`) || null,
   querySelectorAll:selector=>selector==='nav [data-view]'?navButtons:
