@@ -108,6 +108,7 @@ func main() {
 
 	mux := http.NewServeMux()
  mux.HandleFunc("/api/research/status",proxyResearchStatus)
+ mux.HandleFunc("/api/research/core-health",app.handleResearchCoreHealth)
  mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/settings", app.handleNetworkSettings)
