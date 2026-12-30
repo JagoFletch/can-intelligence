@@ -1020,6 +1020,23 @@ func decodeFuelSenderRaw(f parsedCANFrame) (float64, bool) {
  default:return 0,false
  }
 }
+// Steering magnitude and sign independently matched the controlled stationary
+// 30 December 2026 test. Scale is inferred from manually set wheel angles.
+func decodeSteeringAngle(f parsedCANFrame) (float64, bool) {
+ if f.extended || f.remote || f.error || f.dlc!=8 || len(f.data)!=8 {return 0,false}
+ var right bool
+ switch {
+ case f.iface=="can0" && f.canID==0x010: right=f.data[4]&0x80!=0
+ case f.iface=="can1" && f.canID==0x090: right=f.data[3]&0x01!=0
+ default:return 0,false
+ }
+ raw:=uint16(f.data[6])<<8|uint16(f.data[7])
+ if raw<0x8000 || raw==0xffff{return 0,false}
+ angle:=float64(raw-0x8000)*360/8192
+ if angle>1080{return 0,false}
+ if !right {angle=-angle}
+ return angle,true
+}
 var liveSignalCatalogue = []liveSignalDefinition{
  {ID:"ambient_temperature",Name:"Outside temperature",Unit:"°C",Precision:0,Confidence:"validated on recorded journey",Sources:[]liveSignalSource{
   {Interface:"can0",CANID:0x339,Decode:decodeAmbientTemperature},
@@ -1033,6 +1050,10 @@ var liveSignalCatalogue = []liveSignalDefinition{
   {Interface:"can0",CANID:0x25C},
   {Interface:"can0",CANID:0x22A},
   {Interface:"can0",CANID:0x253},
+ }},
+ {ID:"steering_angle",Name:"Steering wheel angle",Unit:"°",Precision:1,Confidence:"direction and magnitude validated in stationary test; scale estimated from manual angles",Sources:[]liveSignalSource{
+  {Interface:"can0",CANID:0x010,Decode:decodeSteeringAngle},
+  {Interface:"can1",CANID:0x090,Decode:decodeSteeringAngle},
  }},
 }
 func (m *CaptureManager) observeLiveSignalsLocked(f parsedCANFrame, captureID int64, now time.Time) {
