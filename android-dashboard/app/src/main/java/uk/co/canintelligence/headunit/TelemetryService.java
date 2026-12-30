@@ -14,14 +14,15 @@ import org.json.*;
 import java.util.concurrent.*;
 
 public class TelemetryService extends Service {
+ static volatile boolean settingsVisible=false;
  private final Handler ui=new Handler(Looper.getMainLooper());
  private final ExecutorService signalWorker=Executors.newSingleThreadExecutor(),parkingWorker=Executors.newSingleThreadExecutor(),calibrationWorker=Executors.newSingleThreadExecutor();
  private SharedPreferences prefs;
  private String base=""; private int generation; private boolean running,signalBusy,parkingBusy,calibrationBusy,loaded,expanded,autoParking;
  private long signalAt,parkingAt,nextSignal,nextParking,nextCalibration;
  private JSONObject signals=new JSONObject(),parking;private JSONArray curves=new JSONArray();
- private WebView bar;private WindowManager wm;private WindowManager.LayoutParams params;
- private final Runnable tick=new Runnable(){public void run(){if(!running)return;long now=SystemClock.elapsedRealtime();if(!Settings.canDrawOverlays(TelemetryService.this)){removeBar();}else{if(bar==null)createBar();resizeBar();}
+ private WebView bar;private WindowManager wm;private WindowManager.LayoutParams params;private int lastCompactDp=-1;private String cachedCatalogue="";
+ private final Runnable tick=new Runnable(){public void run(){if(!running)return;long now=SystemClock.elapsedRealtime();String configured=prefs.getString("base","");if(!configured.isEmpty()&&!configured.equals(base)){base=configured;generation++;signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();pushSignals();pushParking();}if(settingsVisible||!Settings.canDrawOverlays(TelemetryService.this)){removeBar();}else{if(bar==null)createBar();resizeBar();}
  if(signalAt>0&&now-signalAt>2000){signalAt=0;pushSignals();}
  if(parkingAt>0&&now-parkingAt>900){parkingAt=0;parking=null;pushParking();}
  if(!base.isEmpty()){if(!signalBusy&&now>=nextSignal){nextSignal=now+400;pollSignals();}if(!parkingBusy&&now>=nextParking){nextParking=now+250;pollParking();}if(!calibrationBusy&&now>=nextCalibration){nextCalibration=now+30000;pollCalibration();}}
@@ -35,7 +36,8 @@ public class TelemetryService extends Service {
   Notification n=new Notification.Builder(this,"telemetry").setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("CAN Intelligence").setContentText("Live telemetry bar · local Wi-Fi").setContentIntent(open).setOngoing(true).build();startForeground(8090,n);
   if(bar!=null){js("resetBar()");pushSignals();pushParking();}if(!running){running=true;ui.post(tick);}return START_NOT_STICKY;
  }
- private void pollSignals(){signalBusy=true;final int token=generation;final String target=base;signalWorker.execute(()->{try{JSONObject result=SignalClient.readSignals(target,500);ui.post(()->{if(running&&token==generation){signals=result;signalAt=SystemClock.elapsedRealtime();prefs.edit().putString("bar_catalogue",result.toString()).apply();pushSignals();}});}catch(Exception ignored){ui.post(()->{if(running&&token==generation){signalAt=0;pushSignals();}});}finally{ui.post(()->signalBusy=false);}});}
+ private void pollSignals(){signalBusy=true;final int token=generation;final String target=base;signalWorker.execute(()->{try{JSONObject result=SignalClient.readSignals(target,500);ui.post(()->{if(running&&token==generation){signals=result;signalAt=SystemClock.elapsedRealtime();cacheCatalogue(result);pushSignals();}});}catch(Exception ignored){ui.post(()->{if(running&&token==generation){signalAt=0;pushSignals();}});}finally{ui.post(()->signalBusy=false);}});}
+ private void cacheCatalogue(JSONObject result){try{JSONArray list=result.getJSONArray("signals"),metadata=new JSONArray();for(int i=0;i<list.length();i++){JSONObject source=list.optJSONObject(i);if(source==null)continue;JSONObject item=new JSONObject();for(String key:new String[]{"id","name","unit","precision","confidence"})if(source.has(key))item.put(key,source.get(key));item.put("state","unavailable");item.put("value",JSONObject.NULL);metadata.put(item);}String json=new JSONObject().put("signals",metadata).toString();if(!json.equals(cachedCatalogue)){cachedCatalogue=json;if(!json.equals(prefs.getString("bar_catalogue","")))prefs.edit().putString("bar_catalogue",json).apply();}}catch(JSONException ignored){}}
  private void pollParking(){parkingBusy=true;final int token=generation;final String target=base;parkingWorker.execute(()->{try{JSONObject result=SignalClient.read(target,"/api/parking",400);ui.post(()->{if(running&&token==generation){parking=result;parkingAt=SystemClock.elapsedRealtime();pushParking();}});}catch(Exception ignored){ui.post(()->{if(running&&token==generation){parking=null;parkingAt=0;pushParking();}});}finally{ui.post(()->parkingBusy=false);}});}
  private void pollCalibration(){calibrationBusy=true;final int token=generation;final String target=base;calibrationWorker.execute(()->{JSONArray result=new JSONArray();for(int i=0;i<4;i++){try{JSONArray k=SignalClient.read(target,"/api/parking/calibration?sensor="+i,500).optJSONArray("knots");result.put(k==null?JSONObject.NULL:k);}catch(Exception e){result.put(JSONObject.NULL);}}ui.post(()->{calibrationBusy=false;if(running&&token==generation){curves=result;pushParking();}});});}
  private void js(String code){if(loaded&&bar!=null)bar.evaluateJavascript(code,null);}
@@ -44,7 +46,7 @@ public class TelemetryService extends Service {
  private int clamp(int v,int low,int high){return Math.max(low,Math.min(high,v));}
  private int compactPixels(DisplayMetrics dm){return Math.max(1,dm.heightPixels*clamp(prefs.getInt("bar_height",10),7,25)/100);}
  private void resizeBar(){if(bar==null||params==null)return;DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);int compact=compactPixels(dm),width=dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,height=expanded?Math.max(compact,dm.heightPixels*clamp(prefs.getInt("bar_expanded",55),30,80)/100):compact;
-  boolean changed=params.width!=width||params.height!=height;if(changed){params.width=width;params.height=height;try{wm.updateViewLayout(bar,params);}catch(RuntimeException e){removeBar();return;}}if(changed||loaded)js("setCompactHeight("+Math.round(compact/dm.density)+")");
+  boolean changed=params.width!=width||params.height!=height;if(changed){params.width=width;params.height=height;try{wm.updateViewLayout(bar,params);}catch(RuntimeException e){removeBar();return;}}int dp=Math.round(compact/dm.density);if(loaded&&dp!=lastCompactDp){lastCompactDp=dp;js("setCompactHeight("+dp+")");}
  }
  private final class Host {
   @JavascriptInterface public void expand(boolean value){ui.post(()->{expanded=value;resizeBar();});}
@@ -61,7 +63,7 @@ public class TelemetryService extends Service {
   DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);params=new WindowManager.LayoutParams(dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,compactPixels(dm),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.OPAQUE);params.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
   wm.addView(view,params);view.loadUrl("file:///android_asset/telemetry-bar.html");
  }catch(RuntimeException e){removeBar();}}
- private void removeBar(){loaded=false;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
+ private void removeBar(){loaded=false;expanded=false;lastCompactDp=-1;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
  @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);resizeBar();}
  @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);removeBar();signalWorker.shutdownNow();parkingWorker.shutdownNow();calibrationWorker.shutdownNow();super.onDestroy();}
 }

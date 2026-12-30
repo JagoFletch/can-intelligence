@@ -1,0 +1,13 @@
+'use strict';
+const assert=require('node:assert/strict');
+const fs=require('node:fs');
+const path=require('node:path');
+const vm=require('node:vm');
+const file=path.join(__dirname,'app/src/main/assets/telemetry-bar.html');
+const html=fs.readFileSync(file,'utf8');
+const code=html.match(/<script>([\s\S]*?)<\/script>/);
+assert(code,'Missing bar script');
+new vm.Script(code[1],{filename:'telemetry-bar.js'});
+for(const id of ['bar','tiles','panel','parking-art','settings','link-text','parking-overview-graphic'])assert(html.includes('id="'+id+'"'),'Missing '+id);
+for(let i=0;i<4;i++)for(let k=0;k<(i===0||i===3?6:8);k++)assert(html.includes('id="park-bar-'+i+'-'+k+'"'),'Missing rear arc');
+console.log('Telemetry bar JS syntax and original parking art contract passed');
