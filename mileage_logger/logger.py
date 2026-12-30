@@ -224,3 +224,21 @@ class Logger:
 
     def close(self):
         self.db.close()
+
+
+def b2_reserved(state):
+    """True only where B2 has a defined mileage-logger action."""
+    return state in ("start_hour", "start_minute", "end_hour", "end_minute",
+                     "stop_count", "route_question", "route_duration")
+
+def save_interesting_place():
+    """Ask the local passive CAN receiver to save its current fresh position."""
+    import urllib.request
+    request = urllib.request.Request(
+        "http://127.0.0.1:8090/api/interesting-places",
+        data=b"", method="POST",
+    )
+    with urllib.request.urlopen(request, timeout=2) as response:
+        if response.status != 201:
+            raise ValueError("Place not saved")
+        return json.load(response)
