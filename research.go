@@ -70,6 +70,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initExperimentEvidence(db)}
  if err==nil{err=initResearchObjectives(db)}
  if err==nil{err=initResearchObservations(db)}
+ if err==nil{err=initObjectiveScripts(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -185,6 +186,8 @@ func (r *researchService) run(ctx context.Context){
  if !enabled||activeErr!=nil||active!=nil{return}
  // Preserve existing controlled experiments, but never start a blind historical scan.
  if handled,err:=r.processExperiment(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Experiment evidence: %v",err)};return}
+ // Execute a queued hypothesis-specific script before another planning request.
+ if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""{if handled,err:=r.runObjectiveScript(cycle,researchSandbox{image:image});handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Objective script: %v",err)};return}}
  // Only objective-led steps run automatically. Legacy scanning stays disconnected.
  if err:=r.objectiveStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Objective research: %v",err);r.mu.Lock();if r.enabled{r.state="worker_error"};r.mu.Unlock()}
 
