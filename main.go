@@ -1234,7 +1234,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 #research-ai-indicator[hidden]{display:none!important}
 @keyframes research-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#research-ai-indicator{animation:none;border-right-color:currentColor}}
-</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-indicator" hidden aria-hidden="true"></span><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p><details style="margin-top:16px"><summary>Research settings</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="research-unlimited" type="checkbox" disabled> Unlimited</label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></div><h3>Investigation objectives</h3><div id="research-objectives"></div><h3>Information needed</h3><div id="research-observations"></div><h3>Suggested experiments</h3><div id="research-experiments"><p class="metric-note">No experiments available.</p></div><h3>New discoveries</h3><p class="metric-note">No automatic discoveries yet.</p></section>
+</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-indicator" hidden aria-hidden="true"></span><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p><details style="margin-top:16px"><summary>Research settings</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="research-unlimited" type="checkbox" disabled> Unlimited</label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></div><h3>Investigation objectives</h3><div id="research-objectives"></div><h3>Information needed</h3><div id="research-observations"></div><h3>Local analysis results</h3><div id="research-script-reviews"></div><h3>Suggested experiments</h3><div id="research-experiments"><p class="metric-note">No experiments available.</p></div><h3>New discoveries</h3><p class="metric-note">No automatic discoveries yet.</p></section>
   <section id="dashboard">
     <div class="overview-top">
       <div><div class="eyebrow">Ford Transit · 2014</div><h2>Overview</h2></div>
@@ -1627,6 +1627,37 @@ function renderResearchObservations(items){
  root.append(form);
  }
 }
+let researchScriptReviewKey='';
+async function submitScriptReview(id,decision){
+ if(researchBusy)return;
+ if(decision==='share'&&!window.confirm('Share the exact displayed output with the configured external AI provider? Check that it does not contain private data. Previously transmitted information cannot be recalled.'))return;
+ researchBusy=true;
+ try{
+ const response=await fetch('/api/research/status',{method:'POST',headers:{'Content-Type':'application/json','X-Research-Control':'1'},body:JSON.stringify({script_id:id,script_review:decision})});
+ const data=await response.json();if(!response.ok)throw Error(data.error||'Could not save review');
+ researchScriptReviewKey='';
+ }catch(e){window.alert(e.message);}
+ finally{researchBusy=false;await refreshResearch();}
+}
+function renderResearchScriptReviews(items){
+ const list=Array.isArray(items)?items:[];
+ const key=JSON.stringify(list);if(key===researchScriptReviewKey)return;researchScriptReviewKey=key;
+ const root=$('research-script-reviews');
+ const opened=new Set(Array.from(root.querySelectorAll('details[open]')).map(x=>x.dataset.script));
+ root.replaceChildren();
+ if(!list.length){const p=document.createElement('p');p.className='metric-note';p.textContent='No completed script results to review.';root.append(p);return;}
+ for(const item of list){
+ const card=document.createElement('details');card.className='panel';card.dataset.script=String(item.id);card.style.padding='16px';card.style.margin='10px 0';card.open=opened.has(card.dataset.script);
+ const title=document.createElement('summary');title.textContent=item.signal+' · Analysis '+item.id;card.append(title);
+ const note=document.createElement('p');note.className='metric-note';note.textContent=item.share_state==='share'?'Approved for external sharing':item.share_state==='private'?'Private; future external sharing disabled':'Awaiting review; private by default';card.append(note);
+ const output=document.createElement('pre');output.style.whiteSpace='pre-wrap';output.style.overflowWrap='anywhere';output.style.maxHeight='280px';output.style.overflow='auto';output.textContent=item.output;card.append(output);
+ const warning=document.createElement('p');warning.className='metric-note';warning.textContent='Review the complete output. It is untrusted analytical evidence and may contain private vehicle data. Sharing is optional and does not validate a discovery.';card.append(warning);
+ for(const pair of [['share','Approve sharing'],['private','Keep private']]){
+ const b=document.createElement('button');b.type='button';b.textContent=pair[1];b.disabled=item.share_state===pair[0];b.addEventListener('click',()=>submitScriptReview(item.id,pair[0]));card.append(b);
+ }
+ root.append(card);
+ }
+}
 async function refreshResearch(){
  if(researchBusy)return;
  try{
@@ -1639,6 +1670,7 @@ async function refreshResearch(){
  renderResearchExperiments(s.experiments,s.active_run,s.enabled,s.server_time);
  renderResearchObjectives(s.objectives);
  renderResearchObservations(s.observations);
+ renderResearchScriptReviews(s.script_reviews);
  if(s.ready===false){$('research-enable').disabled=true;setText('research-title',s.state==='starting'?'Research starts shortly':'Research unavailable');setText('research-description',s.state==='starting'?'Automatic discovery starts after the main vehicle services, without delaying them.':'Research storage could not be opened.');setText('research-count','');return;}
  $('research-enable').checked=s.enabled;$('research-enable').disabled=false;
  setText('research-title',!s.enabled?'Automatic discovery disabled':s.state==='worker_error'?'Research temporarily unavailable':'Gathering information');
