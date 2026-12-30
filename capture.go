@@ -27,6 +27,7 @@ type CaptureManager struct {
 	gpsFaultCaptureID int64
 	gpsFault bool
 	liveSignals map[string]map[string]liveSignalSample
+ gear gearObservation
 	passiveOdometerKM uint32
 	passiveOdometerAt time.Time
 	passiveOdometerCaptureID int64
@@ -1020,6 +1021,11 @@ func decodeFuelSenderRaw(f parsedCANFrame) (float64, bool) {
  }
 }
 var liveSignalCatalogue = []liveSignalDefinition{
+ {ID:"current_gear",Name:"Current gear",Unit:"",Precision:0,Confidence:"provisional transmission ratio; 1–5 matched recorded driving; sixth and reverse require live validation",Sources:[]liveSignalSource{
+  {Interface:"can0",CANID:0x25C},
+  {Interface:"can0",CANID:0x22A},
+  {Interface:"can0",CANID:0x253},
+ }},
  {ID:"ambient_temperature",Name:"Outside temperature",Unit:"°C",Precision:0,Confidence:"validated on recorded journey",Sources:[]liveSignalSource{
   {Interface:"can0",CANID:0x339,Decode:decodeAmbientTemperature},
   {Interface:"can1",CANID:0x321,Decode:decodeAmbientTemperature},
@@ -1030,9 +1036,10 @@ var liveSignalCatalogue = []liveSignalDefinition{
  }},
 }
 func (m *CaptureManager) observeLiveSignalsLocked(f parsedCANFrame, captureID int64, now time.Time) {
+ m.gear.observe(f,captureID,now)
  for _,def := range liveSignalCatalogue {
   for _,source := range def.Sources {
-   if f.iface!=source.Interface || f.canID!=source.CANID { continue }
+   if source.Decode==nil || f.iface!=source.Interface || f.canID!=source.CANID { continue }
    if m.liveSignals==nil { m.liveSignals=make(map[string]map[string]liveSignalSample) }
    if m.liveSignals[def.ID]==nil { m.liveSignals[def.ID]=make(map[string]liveSignalSample) }
    if value,ok:=source.Decode(f); ok {
@@ -1047,6 +1054,7 @@ func (m *CaptureManager) liveSignalReadings(now time.Time) []liveSignalReading {
  readings:=make([]liveSignalReading,0,len(liveSignalCatalogue))
  for _,def:=range liveSignalCatalogue {
   reading:=liveSignalReading{liveSignalDefinition:def,State:"unavailable"}
+  if def.ID=="current_gear" { readings=append(readings,m.gear.reading(def,m.statuses["can0"],now));continue }
   for _,source:=range def.Sources {
    sample,ok:=m.liveSignals[def.ID][source.Interface]
    if !ok { continue }
