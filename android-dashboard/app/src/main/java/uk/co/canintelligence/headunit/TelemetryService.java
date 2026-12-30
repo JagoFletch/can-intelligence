@@ -21,7 +21,7 @@ public class TelemetryService extends Service {
  private JSONArray curves=new JSONArray();
  private WebView overlay;
  private WindowManager wm;
- private JSONObject latestTelemetry;
+ private JSONObject latestTelemetry; private WindowManager.LayoutParams overlayParams;
  private final Runnable tick=new Runnable(){public void run(){if(!running)return;if(SystemClock.elapsedRealtime()-lastGood>1000)hide();if(!busy&&!base.isEmpty())poll();ui.postDelayed(this,250);}};
  @Override public IBinder onBind(Intent i){return null;}
  @Override public int onStartCommand(Intent intent,int flags,int id){
@@ -46,9 +46,10 @@ public class TelemetryService extends Service {
  });}
  @android.annotation.SuppressLint("SetJavaScriptEnabled")
  private void show(JSONObject p){
-  if(overlay==null){try{wm=getSystemService(WindowManager.class);overlay=new WebView(this);overlay.getSettings().setJavaScriptEnabled(true);overlay.getSettings().setAllowFileAccess(false);overlay.getSettings().setAllowContentAccess(false);overlay.setWebViewClient(new android.webkit.WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,android.webkit.WebResourceRequest r){return true;}@Override public void onPageFinished(WebView v,String u){loaded=true;v.evaluateJavascript("show('parking');document.querySelector('nav').style.display='none';",null);}});overlay.loadUrl("file:///android_asset/parking.html");int width=(int)(getResources().getDisplayMetrics().widthPixels*0.42),height=(int)(getResources().getDisplayMetrics().heightPixels*0.8);WindowManager.LayoutParams params=new WindowManager.LayoutParams(width,height,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE,android.graphics.PixelFormat.TRANSLUCENT);params.gravity=Gravity.TOP|Gravity.END;wm.addView(overlay,params);}catch(Exception e){hide();return;}}
-  if(loaded)overlay.evaluateJavascript("render(JSON.parse("+JSONObject.quote(p.toString())+"),JSON.parse("+JSONObject.quote(curves.toString())+"))",null);
+  if(overlay==null){try{wm=getSystemService(WindowManager.class);overlay=new WebView(this);overlay.getSettings().setJavaScriptEnabled(true);overlay.getSettings().setAllowFileAccess(false);overlay.getSettings().setAllowContentAccess(false);overlay.setWebViewClient(new android.webkit.WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,android.webkit.WebResourceRequest r){return true;}@Override public void onPageFinished(WebView v,String u){loaded=true;v.evaluateJavascript("show('parking');document.querySelector('nav').style.display='none';",null);}});overlay.loadUrl("file:///android_asset/parking.html");overlayParams=new WindowManager.LayoutParams(1,1,WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE,android.graphics.PixelFormat.TRANSLUCENT);configureOverlay();wm.addView(overlay,overlayParams);}catch(Exception e){hide();return;}}
+  if(overlay!=null&&overlayParams!=null){try{if(configureOverlay())wm.updateViewLayout(overlay,overlayParams);}catch(Exception e){hide();return;}}if(loaded)overlay.evaluateJavascript("render(JSON.parse("+JSONObject.quote(p.toString())+"),JSON.parse("+JSONObject.quote(curves.toString())+"))",null);
  }
- private void hide(){if(overlay!=null){try{if(wm!=null)wm.removeView(overlay);}catch(Exception ignored){}overlay.destroy();overlay=null;loaded=false;}}
+ private boolean configureOverlay(){SharedPreferences p=getSharedPreferences("headunit",MODE_PRIVATE);android.util.DisplayMetrics dm=getResources().getDisplayMetrics();int width=dm.widthPixels*Math.max(25,Math.min(75,p.getInt("overlay_width",42)))/100,height=dm.heightPixels*Math.max(35,Math.min(95,p.getInt("overlay_height",80)))/100;float alpha=Math.max(65,Math.min(100,p.getInt("overlay_opacity",100)))/100f;int pos=p.getInt("overlay_position",0);int gravity=(pos>=2?Gravity.BOTTOM:Gravity.TOP)|((pos&1)==1?Gravity.START:Gravity.END);boolean changed=overlayParams.width!=width||overlayParams.height!=height||overlayParams.alpha!=alpha||overlayParams.gravity!=gravity;overlayParams.width=width;overlayParams.height=height;overlayParams.alpha=alpha;overlayParams.gravity=gravity;return changed;}
+ private void hide(){if(overlay!=null){try{if(wm!=null)wm.removeView(overlay);}catch(Exception ignored){}overlay.destroy();overlay=null;overlayParams=null;loaded=false;}}
  @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);hide();pool.shutdownNow();super.onDestroy();}
 }
