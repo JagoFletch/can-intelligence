@@ -91,7 +91,7 @@ def discover():
         if len(fields) != 2 or fields[1] not in ("wifi", "802-11-wireless"):
             continue
         uuid = fields[0]
-        ok, values = nm("-t", "-f", "connection.autoconnect,connection.autoconnect-priority,connection.interface-name,802-11-wireless.mode,802-11-wireless.ssid", "connection", "show", "uuid", uuid)
+        ok, values = nm("-t", "-f", "connection.autoconnect,connection.autoconnect-priority,connection.interface-name,802-11-wireless.mode,802-11-wireless.ssid,802-11-wireless.hidden", "connection", "show", "uuid", uuid)
         if not ok:
             continue
         data = {}
@@ -109,7 +109,7 @@ def discover():
         except ValueError:
             continue
         if ssid:
-            profiles.append({"uuid": uuid, "ssid": ssid, "priority": priority})
+            profiles.append({"uuid": uuid, "ssid": ssid, "priority": priority, "hidden": data.get("802-11-wireless.hidden") == "yes"})
     networks = []
     ok, output = nm("-t", "-f", "SSID,BSSID,CHAN,SIGNAL", "device", "wifi", "list", "ifname", "wlan0", "--rescan", "no")
     if ok:
@@ -177,7 +177,12 @@ def start_ap(channel):
     atomic_write(AP_CONFIG, ap_config(AP_BASE.read_text(), channel), 0o600)
     if not run("systemctl", "start", AP_SERVICE, timeout=12)[0]:
         return False
-    return run("systemctl", "start", DHCP_SERVICE, timeout=12)[0]
+    for _ in range(20):
+        status = ap_status()
+        if status.get("state") == "ENABLED" and status.get("channel") == str(channel):
+            return run("systemctl", "start", DHCP_SERVICE, timeout=12)[0]
+        time.sleep(0.25)
+    return False
 
 def switch_mode():
     ok, value = run("gpioget", "--chip", "gpiochip0", "--bias", "pull-up", "--numeric", "26")
@@ -195,7 +200,7 @@ def main():
     failed_until = {}
     activation = None
     target = None
-    wifi_state = "searching"
+    ap_failed = False
     # Disable unmanaged automatic association attempts: the supervisor chooses
     # the channel first, then activates a saved profile explicitly.
     while True:
@@ -210,8 +215,12 @@ def main():
             scan_pending = False
             failed_until.clear()
             if activation is not None:
-                activation.terminate()
-                activation.wait(timeout=5)
+                if activation.poll() is None:
+                    activation.terminate()
+                    try: activation.wait(timeout=5)
+                    except subprocess.TimeoutExpired:
+                        activation.kill()
+                        activation.wait()
                 activation = None
                 target = None
             if mode == "hotspot_only":
@@ -242,14 +251,20 @@ def main():
             publish(mode, "connected" if link else ("disabled" if mode == "hotspot_only" else "searching"),
                     link[0] if link else "", "starting", channel=channel)
             try:
-                start_ap(channel)
+                ap_failed = not start_ap(channel)
             except (OSError, ValueError):
-                pass
+                ap_failed = True
             next_ap = time.monotonic() + 5
             status = ap_status()
         if mode == "automatic" and not link and activation is None and now >= next_scan:
             if not scan_pending:
-                nm("device", "wifi", "rescan", "ifname", "wlan0")
+                # Include directed probes for configured hidden SSIDs.
+                profiles, _ = discover()
+                hidden = list(dict.fromkeys(p["ssid"] for p in profiles if p["hidden"]))[:10]
+                args = ["device", "wifi", "rescan", "ifname", "wlan0"]
+                for name in hidden:
+                    args.extend(["ssid", name])
+                nm(*args)
                 scan_pending = True
                 next_scan = now + 3
             else:
@@ -283,7 +298,7 @@ def main():
             if not nm("-g", "GENERAL.STATE", "device", "show", "wlan0")[1].startswith("100") or not run("ip", "-4", "-o", "addr", "show", "dev", "wlan0", "scope", "global")[1]:
                 wifi_state = "connecting"
         publish(mode, wifi_state, link[0] if link and wifi_state == "connected" else "",
-                "ready" if ready else "error" if status.get("state") not in ("ENABLED", "COUNTRY_UPDATE", "") else "starting",
+                "ready" if ready else "error" if ap_failed or status.get("state") not in ("ENABLED", "COUNTRY_UPDATE", "") else "starting",
                 status.get("ssid[0]", ""), channel)
         time.sleep(0.5)
 
