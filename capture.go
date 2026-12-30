@@ -1009,10 +1009,24 @@ func decodeAmbientTemperature(f parsedCANFrame) (float64, bool) {
  // Reserved/implausible values must not become dashboard readings.
  return v, v>=-60 && v<=85
 }
+// decodeFuelSenderRaw reports the observed fuel-related byte, without
+// assuming volume, percentage, resistance or a calibrated transfer function.
+func decodeFuelSenderRaw(f parsedCANFrame) (float64, bool) {
+ if f.extended || f.remote || f.error || f.dlc != 8 || len(f.data)!=8 {return 0,false}
+ switch {
+ case f.iface=="can0" && f.canID==0x264: return float64(f.data[7]),true
+ case f.iface=="can1" && f.canID==0x1EA: return float64(f.data[5]),true
+ default:return 0,false
+ }
+}
 var liveSignalCatalogue = []liveSignalDefinition{
  {ID:"ambient_temperature",Name:"Outside temperature",Unit:"°C",Precision:0,Confidence:"validated on recorded journey",Sources:[]liveSignalSource{
   {Interface:"can0",CANID:0x339,Decode:decodeAmbientTemperature},
   {Interface:"can1",CANID:0x321,Decode:decodeAmbientTemperature},
+ }},
+ {ID:"fuel_sender_raw",Name:"Fuel sender (uncalibrated)",Unit:"raw",Precision:0,Confidence:"provisional fuel-related field; scaling and units unverified",Sources:[]liveSignalSource{
+  {Interface:"can0",CANID:0x264,Decode:decodeFuelSenderRaw},
+  {Interface:"can1",CANID:0x1EA,Decode:decodeFuelSenderRaw},
  }},
 }
 func (m *CaptureManager) observeLiveSignalsLocked(f parsedCANFrame, captureID int64, now time.Time) {
