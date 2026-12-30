@@ -1,0 +1,23 @@
+# Autonomous research agent: primary product direction
+
+The research agent is a persistent background investigator, not primarily a chatbot. The existing read-only CLI bridge is a provider/tool-loop prototype, not the production interface.
+
+## Architecture
+- Go scheduler with durable SQLite research state (separate from capture writes), restart recovery, deduplication, cancellation, one analysis job at a time, CPU/temperature/load-aware backoff and daily provider request budget. Disabled until configured; no automatic paid fallback.
+- Provider adapter with structured tool calls; preserve raw provider errors, pause on quota or loss of connectivity. Never send keys, unrestricted logs, or full capture databases to providers.
+- Research records: hypotheses, evidence references (interface, capture/session ID, frame bounds), scripts and hashes, execution results, candidate tests, validation results, decoder proposals and publication history.
+- Local worker: agent authors Python or SQL analysis. Export bounded read-only capture slices to an isolated worker; no live DB mount, network, CAN devices, host credentials, unrestricted shell or writable host paths. Enforce wall-clock timeout, memory/CPU/process/output/disk limits outside the generated script. Fail closed if isolation cannot be established. SQL must use read-only authorisation and progress/time limits; no ATTACH, extensions or writes. Do not rely on prompt instructions or source inspection for isolation.
+- Local computations produce compact structured summaries for the LLM. Store scripts, inputs, results and provenance for reproducibility. Never give generated code the privileges of the main application.
+- Research queue: rank hypotheses by expected information gain, cost and available evidence. Candidate user tests specify stationary vehicle prerequisites, instructions, baseline and experiment windows, expected changes, duration, safety constraints and success criteria. Human starts/cancels physical tests; use existing passive activity session controller, never transmit CAN frames.
+- Research dashboard: agent state, pause/resume, budget, outstanding physical tests, active investigation, evidence, failed hypotheses, completed discoveries, optional chat.
+- Automatic publication: only declarative passive decoders, after deterministic validation on independent captures or controlled tests. Validate interface, CAN ID, DLC, byte/bit bounds, endian/sign/scale, plausible range, freshness, multiplexing and conflicts. Keep unverified candidates separate. Use existing discovery registry and reusable GUI widget catalogue; no generated application code executed for publication. Record provenance and support rollback. Label provisional and verified signals distinctly; never treat inferred signals as authoritative for safety-critical vehicle control.
+
+## Milestones
+1. Persistent queue/state and deterministic bounded read-only data exports, unit tests.
+2. Isolated script execution with adversarial tests (network, filesystem, resource limits and device access).
+3. Background scheduler and free-provider budget, checkpoint/recovery tests.
+4. Candidate physical-test UI and passive capture orchestration.
+5. Validation and automatic discovery registration with widget selection.
+6. Optional chat and MCP over the same restricted tools.
+
+No milestone should require the user to copy terminal output for normal research. Existing capture and mileage functions must continue when the agent is offline or paused. Test on HOME/vcan before VAN. No automatic modification of core Go source, deployment, diagnostic transmission, or vehicle actuation.
