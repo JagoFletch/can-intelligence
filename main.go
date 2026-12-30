@@ -65,7 +65,12 @@ func main() {
 		dbPath = defaultDB
 	}
 
-	if err := os.MkdirAll("/var/lib/can-intelligence", 0750); err != nil {
+	if len(os.Args)==2 && os.Args[1]=="--research-daemon" {
+ if err:=runResearchDaemon(dbPath);err!=nil{log.Fatalf("Research daemon: %v",err)}
+ return
+ }
+
+ if err := os.MkdirAll("/var/lib/can-intelligence", 0750); err != nil {
 		log.Fatalf("Cannot create database directory: %v", err)
 	}
 
@@ -101,11 +106,8 @@ func main() {
 	fuelDone := make(chan struct{})
 	go func(){defer close(fuelDone);app.runFuelCalibration(receiverContext)}()
 
-	research := &deferredResearch{}
- researchDone := make(chan struct{})
- go func(){defer close(researchDone);research.run(receiverContext,dbPath,researchStartupDelay)}()
- mux := http.NewServeMux()
- mux.HandleFunc("/api/research/status",research.handle)
+	mux := http.NewServeMux()
+ mux.HandleFunc("/api/research/status",proxyResearchStatus)
  mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/settings", app.handleNetworkSettings)
@@ -158,7 +160,7 @@ func main() {
 	shutdown := func(reason string) {
 		log.Printf("Shutting down CAN Intelligence: %s", reason)
 		receiverCancel()
-		select {case <-researchDone: case <-time.After(5*time.Second):log.Printf("Research worker did not stop within five seconds")}
+
 		select {case <-fuelDone: case <-time.After(6*time.Second):log.Printf("Fuel calibration worker did not stop within six seconds")}
 		select {
 		case <-receiverDone:
