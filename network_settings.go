@@ -68,8 +68,26 @@ func (a *App) handleNetworkStatus(w http.ResponseWriter,r *http.Request) {
  if !hotspotRequest(r) { // No SSIDs exposed to unrelated upstream clients.
   writeJSON(w,200,map[string]interface{}{"mode":s.Mode,"wifi":map[string]string{"state":s.WiFi.State},"hotspot":map[string]string{"state":s.Hotspot.State}});return
  }
- w.Header().Set("Content-Type","application/json")
- _,_=w.Write(raw)
+ var result map[string]interface{}
+ if json.Unmarshal(raw,&result)!=nil {writeJSON(w,503,map[string]string{"error":"Network status unavailable"});return}
+ result["addresses"]=map[string][]string{"wifi":guiAddresses("wlan0"),"hotspot":guiAddresses("wlan1")}
+ writeJSON(w,200,result)
+}
+
+// Return current IPv4 interface addresses, never a guessed DHCP address.
+func guiAddresses(name string) []string {
+ urls:=[]string{}
+ iface,err:=net.InterfaceByName(name)
+ if err!=nil || iface.Flags&net.FlagUp==0 {return urls}
+ addresses,err:=iface.Addrs()
+ if err!=nil {return urls}
+ for _,address:=range addresses {
+  ip,_,err:=net.ParseCIDR(address.String())
+  if err==nil && ip.To4()!=nil && ip.IsGlobalUnicast() && !ip.IsLinkLocalUnicast() {
+   urls=append(urls,"http://"+net.JoinHostPort(ip.String(),"8090")+"/")
+  }
+ }
+ return urls
 }
 
 type networkRequest struct {
