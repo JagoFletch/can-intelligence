@@ -33,6 +33,7 @@ func runResearchDaemon(sourcePath string)error{
  defer listener.Close()
  if err=os.Chmod(researchSocket,0600);err!=nil{return err}
  mux:=http.NewServeMux();mux.HandleFunc("/api/research/status",r.handle)
+ mux.HandleFunc("/internal/validated-decoders",r.handleRegisteredDecoders)
  server:=&http.Server{Handler:mux,ReadHeaderTimeout:2*time.Second,ReadTimeout:5*time.Second,WriteTimeout:6*time.Second,IdleTimeout:5*time.Second,MaxHeaderBytes:8192}
  done:=make(chan struct{})
  go func(){defer close(done);r.run(ctx)}()
