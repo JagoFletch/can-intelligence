@@ -51,6 +51,20 @@ func(r *researchService) changeRun(ctx context.Context,id int64,action,expectedS
  if err=r.source.QueryRowContext(ctx,"SELECT COALESCE(MAX(id),0) FROM can_frames").Scan(&frame);err!=nil{return err}
  switch active.Stage{
  case "prepare":
+ // Require fresh physical traffic on the candidate bus before starting a
+ // baseline. Bound the lookup to recent primary keys, even if the bus is quiet.
+ var bus string
+ if err=r.db.QueryRowContext(ctx,"SELECT interface FROM research_candidates WHERE id=?",active.CandidateID).Scan(&bus);err!=nil{return err}
+ if bus!="can0"&&bus!="can1"{return errors.New("physical capture required")}
+ var timestamp string
+ var captureID int64
+ if err=r.source.QueryRowContext(ctx,`SELECT timestamp,capture_id FROM can_frames NOT INDEXED
+ WHERE id>? AND id<=? AND interface=? AND is_remote=0 AND is_error=0 AND capture_id IS NOT NULL ORDER BY id DESC LIMIT 1`,frame-10000,frame,bus).Scan(&timestamp,&captureID);err!=nil{return errors.New("No recent physical CAN capture on the required bus")}
+ seen,parseErr:=time.Parse(time.RFC3339Nano,timestamp)
+ age:=time.Since(seen)
+ if parseErr!=nil||captureID<=0||age<0||age>5*time.Second{return errors.New("CAN capture is not fresh; check the receiver before starting")}
+ var open bool
+ if err=r.source.QueryRowContext(ctx,"SELECT ended_at IS NULL FROM captures WHERE id=? AND interface=?",captureID,bus).Scan(&open);err!=nil||!open{return errors.New("Active capture required before starting the baseline")}
  _,err=r.db.ExecContext(ctx,"UPDATE research_runs SET stage='baseline',since=?,baseline_start=? WHERE id=?",now,frame,id)
  case "baseline":
  if now-active.Since<10{return errors.New("baseline requires ten seconds")}
