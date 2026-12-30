@@ -20,6 +20,7 @@ type CaptureManager struct {
 	mu       sync.Mutex
 	sessions map[string]*captureSession
 	statuses map[string]CaptureStatus
+	liveSignals map[string]map[string]liveSignalSample
 	passiveOdometerKM uint32
 	passiveOdometerAt time.Time
 	passiveOdometerCaptureID int64
@@ -621,6 +622,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				m.passiveOdometerAt = time.Now()
 				m.passiveOdometerCaptureID = session.id
 			}
+			m.observeLiveSignalsLocked(frame, session.id, time.Now())
 			if reading, ok := decodeParkingReading(frame); ok {
 				now:=time.Now()
 				for i:=range reading.Raw {
@@ -958,4 +960,88 @@ func (m *CaptureManager) receiveTotals() (int64, bool) {
   if status.Running { received += status.FramesReceived; recording = recording || m.recording[name] }
  }
  return received,recording
+}
+
+// Passive signal catalogue. Add validated decoders here; the Overview and API
+// enumerate this same catalogue. No diagnostic requests are sent.
+type liveSignalSource struct {
+ Interface string `json:"interface"`
+ CANID uint32 `json:"can_id"`
+ Decode func(parsedCANFrame) (float64, bool) `json:"-"`
+}
+type liveSignalDefinition struct {
+ ID string `json:"id"`
+ Name string `json:"name"`
+ Unit string `json:"unit"`
+ Precision int `json:"precision"`
+ Confidence string `json:"confidence"`
+ Sources []liveSignalSource `json:"sources"`
+}
+type liveSignalSample struct {
+ value float64
+ at time.Time
+ captureID int64
+}
+type liveSignalReading struct {
+ liveSignalDefinition
+ Value *float64 `json:"value"`
+ Source string `json:"source,omitempty"`
+ UpdatedAt string `json:"updated_at,omitempty"`
+ State string `json:"state"`
+}
+func decodeAmbientTemperature(f parsedCANFrame) (float64, bool) {
+ if f.extended || f.remote || f.error || f.dlc != 8 || len(f.data) != 8 { return 0,false }
+ pos := 0
+ switch {
+ case f.iface=="can0" && f.canID==0x339: pos=6
+ case f.iface=="can1" && f.canID==0x321: pos=5
+ default: return 0,false
+ }
+ raw := (uint16(f.data[pos])<<8 | uint16(f.data[pos+1])) & 0x03ff
+ v := float64(raw)*0.25-128
+ // Reserved/implausible values must not become dashboard readings.
+ return v, v>=-60 && v<=85
+}
+var liveSignalCatalogue = []liveSignalDefinition{
+ {ID:"ambient_temperature",Name:"Outside temperature",Unit:"°C",Precision:0,Confidence:"validated on recorded journey",Sources:[]liveSignalSource{
+  {Interface:"can0",CANID:0x339,Decode:decodeAmbientTemperature},
+  {Interface:"can1",CANID:0x321,Decode:decodeAmbientTemperature},
+ }},
+}
+func (m *CaptureManager) observeLiveSignalsLocked(f parsedCANFrame, captureID int64, now time.Time) {
+ for _,def := range liveSignalCatalogue {
+  for _,source := range def.Sources {
+   if f.iface!=source.Interface || f.canID!=source.CANID { continue }
+   if m.liveSignals==nil { m.liveSignals=make(map[string]map[string]liveSignalSample) }
+   if m.liveSignals[def.ID]==nil { m.liveSignals[def.ID]=make(map[string]liveSignalSample) }
+   if value,ok:=source.Decode(f); ok {
+    m.liveSignals[def.ID][f.iface]=liveSignalSample{value:value,at:now,captureID:captureID}
+   } else { delete(m.liveSignals[def.ID],f.iface) }
+  }
+ }
+}
+func (m *CaptureManager) liveSignalReadings(now time.Time) []liveSignalReading {
+ m.mu.Lock()
+ defer m.mu.Unlock()
+ readings:=make([]liveSignalReading,0,len(liveSignalCatalogue))
+ for _,def:=range liveSignalCatalogue {
+  reading:=liveSignalReading{liveSignalDefinition:def,State:"unavailable"}
+  for _,source:=range def.Sources {
+   sample,ok:=m.liveSignals[def.ID][source.Interface]
+   if !ok { continue }
+   status:=m.statuses[source.Interface]
+   if !status.Running || status.CaptureID!=sample.captureID || now.Sub(sample.at)>5*time.Second || now.Before(sample.at) {
+    reading.State="stale"
+    continue
+   }
+   value:=sample.value
+   reading.Value=&value
+   reading.Source=source.Interface
+   reading.UpdatedAt=sample.at.UTC().Format(time.RFC3339Nano)
+   reading.State="live"
+   break
+  }
+  readings=append(readings,reading)
+ }
+ return readings
 }
