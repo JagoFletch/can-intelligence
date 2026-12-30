@@ -21,35 +21,46 @@ JagoFletch/can-intelligence and run:
     sudo bash install.sh
 
 The installer prompts for hostname, administrator account,
-HOME Wi-Fi networks, VAN hotspot credentials and an optional
+known Wi-Fi networks, hotspot credentials and an optional
 verified database backup.
 
 It refuses to overwrite existing application installations
 or databases.
 
-Reboot manually with the physical switch in HOME mode.
+Reboot manually with the physical switch in automatic mode.
 
-## Operating modes
+## Networking
 
-HOME:
-- NetworkManager starts on demand.
-- Provisioned HOME networks connect automatically.
-- CAN simulation uses vcan0.
+GPIO26 high: automatic, with a continuously available local hotspot and periodic
+upstream Wi-Fi discovery. GPIO26 low: forced hotspot-only mode. The switch is
+monitored at runtime and does not change CAN mode.
 
-VAN:
-- NetworkManager is not required for normal startup.
-- Secure WPA2 hotspot and local DHCP are started.
-- Web interface: http://192.168.50.1:8090
-- DHCP does not advertise a default gateway.
-- Phones can retain their mobile internet connection.
-- Physical CAN interfaces remain listen-only by default.
+NetworkManager owns wlan0. Hostapd and DHCP own the secondary wlan1 interface.
+Both share the Pi's 2.4 GHz radio and must use the same operating channel.
+Same-channel upstream connections can preserve hotspot associations. Cross-channel
+connections require a brief hotspot restart because the tested firmware rejects CSA.
+The hotspot retains its last channel when upstream connectivity is lost.
 
-Physical operating mode is recorded in /run/mileage-mode.
-Verified networking is recorded in /run/mileage-network-mode.
+The web interface and SSH are available at 192.168.50.1 on MileagePi. DHCP does
+not advertise a default gateway; no internet forwarding is provided.
+The cog opens /settings. Network administration is restricted to direct requests
+to 192.168.50.1:8090 from the hotspot DHCP range, with same-origin JSON checks.
+Use only trusted hotspot clients: this local HTTP interface has no separate
+administrator login or TLS. Do not forward port 8090 to the internet.
+Open and WPA/WPA2 Personal profiles are supported. WPA3-only and enterprise
+profiles are not editable through the form. Hidden SSIDs use directed scans;
+their discovery on this firmware requires acceptance testing.
 
-Network fallback does not change the physical operating mode.
+The supervisor publishes /run/mileage-network-status.json atomically.
+The idle OLED displays independent Wi-Fi and hotspot readiness, SSIDs,
+animated progress and errors. A button wakes it for five seconds.
 
 ## CAN configuration
+
+Physical CAN is the default, independent of the network switch. For explicit
+bench testing, write VIRTUAL to /etc/mileage-can-mode and restart the application
+with the vehicle disconnected. PHYSICAL restores normal operation. A missing
+file defaults to PHYSICAL; an invalid value fails closed.
 
 HS-CAN: can0, 500000 bit/s.
 MS-CAN: can1, 125000 bit/s on the existing vehicle.
@@ -63,7 +74,7 @@ Historical captures and discovery sessions are preserved.
 ## Boot optimisations
 
 - Parallel CAN and OLED application startup.
-- Conditional NetworkManager startup.
+- NetworkManager and hotspot supervisor independent of CAN startup.
 - ZRAM swap.
 - Early GPIO and RTC initialisation.
 - Headless firmware settings.
@@ -103,6 +114,15 @@ Review and test repository updates before deployment.
 A Git update alone does not rebuild the executable or
 install changed systemd services.
 
+## Existing installation upgrade
+
+After CI and bench tests pass, review the development branch and run
+sudo bash deploy/upgrade-networking.sh from the installed checkout only with
+explicit deployment approval. This builds and tests before staging changes,
+backs up the executable and affected network service files, and does not reboot.
+Record the printed backup path. Keep physical SD-card recovery available before
+rebooting; a remote connection alone is not a guaranteed recovery path.
+
 ## Recovery
 
 Original boot configuration files are retained with the
@@ -115,7 +135,7 @@ options. Keep a separate working SD card available.
 
 Before replacing the working SD card, verify:
 
-- HOME and VAN networking, including fallback.
+- Automatic and forced hotspot-only networking, reconnection and cross-channel recovery.
 - SSH and web interface in both modes.
 - RTC time retention.
 - OLED and all physical buttons.
@@ -126,5 +146,5 @@ Before replacing the working SD card, verify:
 - Database backup and restoration.
 - Boot performance.
 
-Fresh installation and network fallback acceptance tests
-remain outstanding.
+Fresh installation, cross-channel recovery, web profile management and OLED
+acceptance tests remain outstanding.
