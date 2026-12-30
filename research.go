@@ -22,6 +22,7 @@ type researchService struct {
  cancel context.CancelFunc
  enabled bool
  state string
+ protection string
 }
 
 type researchStatus struct {
@@ -39,6 +40,7 @@ type researchStatus struct {
  Experiments []researchExperiment `json:"experiments"`
  ActiveRun *researchRun `json:"active_run"`
  ServerTime int64 `json:"server_time"`
+ ProtectionReason string `json:"protection_reason,omitempty"`
 }
 
 func openResearch(path string, source *sql.DB) (*researchService,error) {
@@ -80,7 +82,7 @@ func (r *researchService) setEnabled(ctx context.Context, enabled bool) error {
 
 func (r *researchService) status(ctx context.Context)(researchStatus,error){
  r.mu.Lock();defer r.mu.Unlock()
- s:=researchStatus{Enabled:r.enabled,State:r.state,ServerTime:time.Now().Unix()}
+ s:=researchStatus{Enabled:r.enabled,State:r.state,ServerTime:time.Now().Unix(),ProtectionReason:r.protection}
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
  s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}
@@ -91,6 +93,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  switch {
  case !r.enabled:s.LLMActivity="Automatic research is disabled."
  case s.ActiveRun!=nil:s.LLMActive=false;s.LLMActivity="Waiting for the controlled experiment to finish."
+ case s.ProtectionReason!="":s.LLMActive=false;s.LLMActivity="Research paused to protect normal vehicle operation: "+s.ProtectionReason
  case r.state=="experiment_analysis":s.LLMActivity="Comparing baseline, action and settling data from your experiment."
  case r.state=="experiment_review"&&s.LLMActive:s.LLMActivity="Reviewing the evidence from your controlled experiment."
  case r.state=="reviewing"&&s.LLMActive:s.LLMActivity="Evaluating analysis results and deciding whether further investigation is needed."
@@ -167,15 +170,18 @@ func (r *researchService) analyseBatch(parent context.Context) error {
 func (r *researchService) run(ctx context.Context){
  ticker:=time.NewTicker(30*time.Second);defer ticker.Stop()
  for {
- r.mu.Lock();active,activeErr:=r.activeRun(ctx);r.mu.Unlock()
- if activeErr!=nil||active!=nil{select{case <-ctx.Done():return;case <-ticker.C:continue}}
- if handled,err:=r.processExperiment(ctx);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Experiment evidence: %v",err)};select{case <-ctx.Done():return;case <-ticker.C:continue}}
- if err:=r.analyseBatch(ctx);err!=nil&&!errors.Is(err,context.Canceled){
+ if ctx.Err()!=nil{return}
+ r.guardedCycle(ctx,func(cycle context.Context){
+ r.mu.Lock();enabled:=r.enabled;active,activeErr:=r.activeRun(cycle);r.mu.Unlock()
+ if !enabled||activeErr!=nil||active!=nil{return}
+ if handled,err:=r.processExperiment(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Experiment evidence: %v",err)};return}
+ if err:=r.analyseBatch(cycle);err!=nil&&!errors.Is(err,context.Canceled){
  r.mu.Lock();if r.enabled{r.state="worker_error"};r.mu.Unlock()
  log.Printf("Research batch: %v",err)
  }
- if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""&&ctx.Err()==nil{if err:=r.runScriptJob(ctx,researchSandbox{image:image});err!=nil{log.Printf("Research job: %v",err)}}
- if ctx.Err()==nil{if err:=r.planNext(ctx);err!=nil{log.Printf("Research planner: %v",err)}}
+ if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""&&cycle.Err()==nil{if err:=r.runScriptJob(cycle,researchSandbox{image:image});err!=nil{log.Printf("Research job: %v",err)}}
+ if cycle.Err()==nil{if err:=r.planNext(cycle);err!=nil{log.Printf("Research planner: %v",err)}}
+ })
  select{case <-ctx.Done():return;case <-ticker.C:}
  }
 }
