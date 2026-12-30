@@ -9,13 +9,7 @@ import (
  "time"
 )
 
-// Conservative default: do not run automatic research in VAN mode, even
-// when stationary. A missing mode or resource reading fails closed.
-func researchPauseReason() string {
- mode,err:=readMileageMode()
- if err!=nil||mode!="HOME"{return "Vehicle mode or unknown operating mode"}
- return researchResourceReason()
-}
+func researchPauseReason() string { return researchResourceReason() }
 func researchResourceReason()string{
  b,err:=os.ReadFile("/proc/meminfo");if err!=nil{return "Memory monitoring unavailable"}
  available:=int64(-1)
