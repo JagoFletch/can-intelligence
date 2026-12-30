@@ -13,6 +13,8 @@ func(fakeResearchExecutor)execute(ctx context.Context,script string,input json.R
 
 func TestResearchJobLifecycle(t *testing.T){
  source,err:=sql.Open("sqlite3",":memory:");if err!=nil{t.Fatal(err)};defer source.Close()
+ source.SetMaxOpenConns(1)
+ _,err=source.Exec(`CREATE TABLE can_frames(id INTEGER PRIMARY KEY,capture_id INTEGER,timestamp TEXT,interface TEXT,can_id INTEGER,is_extended INTEGER,dlc INTEGER,data BLOB,is_remote INTEGER,is_error INTEGER); INSERT INTO can_frames VALUES(1,1,'2026-01-01T00:00:00Z','can0',256,0,1,X'01',0,0),(2,1,'2026-01-01T00:00:01Z','can0',256,0,1,X'02',0,0);`);if err!=nil{t.Fatal(err)}
  r,err:=openResearch(filepath.Join(t.TempDir(),"research.db"),source);if err!=nil{t.Fatal(err)};defer r.db.Close()
  ctx:=context.Background()
  if err=r.setEnabled(ctx,true);err!=nil{t.Fatal(err)}
