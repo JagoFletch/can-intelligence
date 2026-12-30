@@ -21,6 +21,11 @@ type CaptureManager struct {
 	sessions map[string]*captureSession
 	statuses map[string]CaptureStatus
 	gpsPosition gpsPositionSample
+	gpsFixAt time.Time
+	gpsFixCaptureID int64
+	gpsFaultAt time.Time
+	gpsFaultCaptureID int64
+	gpsFault bool
 	liveSignals map[string]map[string]liveSignalSample
 	passiveOdometerKM uint32
 	passiveOdometerAt time.Time
@@ -1063,7 +1068,7 @@ func decodeGPSPosition(f parsedCANFrame)(float64,float64,bool){
  lonMin:=float64((d[5]>>1)&63)+float64((uint16(d[6])<<8|uint16(d[7]))>>2)/10000
  // The observed northern/western hemisphere codes are 2/0. Reject
  // ambiguous zero-degree cases until hemisphere codes are fully validated.
- if latDeg < -90 || latDeg >90 || lonDeg < -180 || lonDeg >180 || latMin>=60 || lonMin>=60 || latDeg==0 || lonDeg==0{return 0,0,false}
+ if latDeg < -90 || latDeg >90 || lonDeg < -180 || lonDeg >180 || latMin>=60 || lonMin>=60 || (uint16(d[2])<<8|uint16(d[3]))>>2>=10000 || (uint16(d[6])<<8|uint16(d[7]))>>2>=10000 || latDeg==0 || lonDeg==0{return 0,0,false}
  lat,lon:=float64(latDeg),float64(lonDeg)
  if latDeg<0{lat-=latMin/60}else{lat+=latMin/60}
  if lonDeg<0{lon-=lonMin/60}else{lon+=lonMin/60}
@@ -1071,11 +1076,24 @@ func decodeGPSPosition(f parsedCANFrame)(float64,float64,bool){
  return lat,lon,true
 }
 func(m *CaptureManager) observeGPSLocked(f parsedCANFrame,captureID int64,now time.Time){
- if f.iface!="can1"||f.canID!=0x465{return}
+ if f.iface!="can1"||f.extended||f.remote||f.error||f.dlc!=8||len(f.data)!=8{return}
+ switch f.canID {
+ case 0x466:
+  m.gpsFault=f.data[0]&4!=0
+  m.gpsFaultAt=now
+  m.gpsFaultCaptureID=captureID
+  return
+ case 0x467:
+  // Require the locally observed dimension code and at least three satellites.
+  if f.data[0]&7==2 && f.data[0]>>3>=3 {m.gpsFixAt=now;m.gpsFixCaptureID=captureID}else{m.gpsFixAt=time.Time{}}
+  return
+ case 0x465:
+ default:return
+ }
  if lat,lon,ok:=decodeGPSPosition(f);ok{m.gpsPosition=gpsPositionSample{latitude:lat,longitude:lon,at:now,captureID:captureID}}else{m.gpsPosition=gpsPositionSample{}}
 }
 func(m *CaptureManager) freshGPSPosition(now time.Time)(gpsPositionSample,bool){
  m.mu.Lock();defer m.mu.Unlock()
  p:=m.gpsPosition;s:=m.statuses["can1"]
- return p,s.Running&&p.captureID==s.CaptureID&&!p.at.IsZero()&&!now.Before(p.at)&&now.Sub(p.at)<=3*time.Second
+ return p,s.Running&&p.captureID==s.CaptureID&&!p.at.IsZero()&&!now.Before(p.at)&&now.Sub(p.at)<=3*time.Second && m.gpsFixCaptureID==s.CaptureID && !m.gpsFixAt.IsZero() && now.Sub(m.gpsFixAt)<=3*time.Second && m.gpsFaultCaptureID==s.CaptureID && !m.gpsFaultAt.IsZero() && now.Sub(m.gpsFaultAt)<=3*time.Second && !m.gpsFault
 }
