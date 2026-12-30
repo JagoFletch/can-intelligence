@@ -106,7 +106,11 @@ const domReferences=[
   ...[...main.matchAll(/\$\('([^']+)'/g)].map(match=>match[1]),
   ...[...main.matchAll(/setText\('([^']+)'/g)].map(match=>match[1])
 ];
-for(const id of domReferences)assert.ok(htmlIDs.has(id), 'JavaScript references missing HTML id: '+id);
+const dynamicIDGroups = {'park-sim-': [0,1,2,3].map(i=>'park-sim-'+i)};
+for(const id of domReferences) {
+  const targets = dynamicIDGroups[id] || [id];
+  for(const target of targets) assert.ok(htmlIDs.has(target), 'JavaScript references missing HTML id: '+target);
+}
 
 const viewTargets=[...main.matchAll(/data-view="([^"]+)"/g)].map(match=>match[1]);
 for(const view of viewTargets)assert.ok(htmlIDs.has(view), 'Navigation target has no section: '+view);
