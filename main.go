@@ -101,7 +101,11 @@ func main() {
 	fuelDone := make(chan struct{})
 	go func(){defer close(fuelDone);app.runFuelCalibration(receiverContext)}()
 
+	research, researchErr := openResearch(dbPath+".research.db", db)
+	researchDone := make(chan struct{})
+	if researchErr != nil { log.Printf("Research unavailable: %v", researchErr); close(researchDone) } else { defer research.db.Close(); go func(){defer close(researchDone); research.run(receiverContext)}() }
 	mux := http.NewServeMux()
+	mux.HandleFunc("/api/research/status", func(w http.ResponseWriter,r *http.Request){if researchErr!=nil{writeJSON(w,503,map[string]string{"error":"Research storage unavailable"});return};research.handle(w,r)})
 	mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/settings", app.handleNetworkSettings)
@@ -154,6 +158,7 @@ func main() {
 	shutdown := func(reason string) {
 		log.Printf("Shutting down CAN Intelligence: %s", reason)
 		receiverCancel()
+		select {case <-researchDone: case <-time.After(5*time.Second):log.Printf("Research worker did not stop within five seconds")}
 		select {case <-fuelDone: case <-time.After(6*time.Second):log.Printf("Fuel calibration worker did not stop within six seconds")}
 		select {
 		case <-receiverDone:
@@ -1218,8 +1223,10 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   <button data-view="discoveries" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg><span>Discoveries</span></button>
   <button data-view="parking-calibration" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16v14H4zM8 5v5m4-5v3m4-3v5"/></svg><span>Parking</span></button>
   <button data-view="interesting-places" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 9c0 6-8 12-8 12S4 15 4 9a8 8 0 1 1 16 0Z"/><circle cx="12" cy="9" r="2.5"/></svg><span>Places</span></button>
+  <button data-view="research" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m14 14 6 6"/></svg><span>Research</span></button>
 </nav>
 <main>
+  <section id="research" hidden><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><h3>Suggested experiments</h3><p class="metric-note">No experiments available.</p><h3>New discoveries</h3><p class="metric-note">No automatic discoveries yet.</p></section>
   <section id="dashboard">
     <div class="overview-top">
       <div><div class="eyebrow">Ford Transit · 2014</div><h2>Overview</h2></div>
@@ -1495,6 +1502,28 @@ document.querySelectorAll('nav [data-view]').forEach(button => {
     window.scrollTo({top:0,behavior:'instant'});
   });
 });
+let researchBusy=false;
+async function refreshResearch(){
+ if(researchBusy)return;
+ try{
+ const response=await fetch('/api/research/status',{cache:'no-store'});
+ if(!response.ok)throw Error('Research storage unavailable');
+ const s=await response.json();
+ if(researchBusy)return;
+ $('research-enable').checked=s.enabled;$('research-enable').disabled=false;
+ setText('research-title',!s.enabled?'Automatic discovery disabled':s.state==='worker_error'?'Research temporarily unavailable':'Gathering information');
+ setText('research-description',!s.enabled?'Background research is paused. Existing discoveries and normal CAN capture remain available.':s.state==='worker_error'?'Local analysis encountered an error. The service will retry.':'This service automatically gathers and analyses vehicle data in the background. Once enough information has been collected, it will quietly investigate potential signals and add new discoveries here. Occasionally, suggested tests may appear here to help verify new discoveries.');
+ setText('research-count',s.frames.toLocaleString('en-GB')+' physical frames profiled · Local profiling only; AI analysis not yet connected');
+ }catch(e){$('research-enable').disabled=true;setText('research-title','Research unavailable');setText('research-description',e.message);}
+}
+$('research-enable').addEventListener('change',async function(){
+ researchBusy=true;this.disabled=true;
+ try{const response=await fetch('/api/research/status',{method:'POST',headers:{'Content-Type':'application/json','X-Research-Control':'1'},body:JSON.stringify({enabled:this.checked})});if(!response.ok)throw Error('Could not save setting');}
+ catch(e){window.alert(e.message);}
+ finally{researchBusy=false;await refreshResearch();}
+});
+document.querySelector('nav [data-view="research"]').addEventListener('click',refreshResearch);
+setInterval(()=>{if(!$('research').hidden)refreshResearch();},5000);
 $('manual-message-search').addEventListener('input',event=>{manualMessageFilter=event.target.value.trim().toLowerCase();renderManualActivity();});
 $('manual-discovery-search').addEventListener('input',event=>{manualDiscoveryFilter=event.target.value.trim().toLowerCase();renderManualDiscoveries();});
 
