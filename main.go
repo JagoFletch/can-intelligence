@@ -1234,7 +1234,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 #research-ai-indicator[hidden]{display:none!important}
 @keyframes research-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#research-ai-indicator{animation:none;border-right-color:currentColor}}
-</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-indicator" hidden aria-hidden="true"></span><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p><details style="margin-top:16px"><summary>Research settings</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="research-unlimited" type="checkbox" disabled> Unlimited</label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></div><h3>Investigation objectives</h3><div id="research-objectives"></div><h3>Information needed</h3><div id="research-observations"></div><h3>Local analysis results</h3><div id="research-script-reviews"></div><h3>Suggested experiments</h3><div id="research-experiments"><p class="metric-note">No experiments available.</p></div><h3>New discoveries</h3><p class="metric-note">No automatic discoveries yet.</p></section>
+</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-indicator" hidden aria-hidden="true"></span><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p><details style="margin-top:16px"><summary>Research settings</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="research-unlimited" type="checkbox" disabled> Unlimited</label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></div><h3>Investigation objectives</h3><div id="research-objectives"></div><h3>Information needed</h3><div id="research-observations"></div><h3>Local analysis results</h3><div id="research-script-reviews"></div><h3>Suggested experiments</h3><div id="research-experiments"><p class="metric-note">No experiments available.</p></div><h3>Independent validation</h3><div id="research-validation"></div><h3>New discoveries</h3><div id="research-registered"></div></section>
   <section id="dashboard">
     <div class="overview-top">
       <div><div class="eyebrow">Ford Transit · 2014</div><h2>Overview</h2></div>
@@ -1658,6 +1658,43 @@ function renderResearchScriptReviews(items){
  root.append(card);
  }
 }
+let researchValidationKey='';
+async function submitResearchValidation(payload){
+ if(researchBusy)return;
+ researchBusy=true;
+ try{
+ const response=await fetch('/api/research/status',{method:'POST',headers:{'Content-Type':'application/json','X-Research-Control':'1'},body:JSON.stringify(payload)});
+ const data=await response.json();if(!response.ok)throw Error(data.error||'Validation request failed');
+ researchValidationKey='';
+ }catch(e){window.alert(e.message);}
+ finally{researchBusy=false;await refreshResearch();}
+}
+function renderResearchValidation(candidates,registered,enabled){
+ const list=Array.isArray(candidates)?candidates:[];
+ const discoveries=Array.isArray(registered)?registered:[];
+ const key=JSON.stringify([list,discoveries,enabled]);if(key===researchValidationKey)return;researchValidationKey=key;
+ const root=$('research-validation');root.replaceChildren();
+ if(!list.length){const p=document.createElement('p');p.className='metric-note';p.textContent='No candidates ready for independent reference measurements.';root.append(p);}
+ for(const item of list){
+ const v=item.validation;const h=item.definition;
+ const form=document.createElement('form');form.className='panel';form.style.padding='16px';form.style.margin='10px 0';
+ const title=document.createElement('strong');title.textContent=item.name+' · hypothesis '+v.hypothesis_id;form.append(title);
+ const detail=document.createElement('p');detail.className='metric-note';detail.textContent=h.interface+' · 0x'+Number(h.can_id).toString(16).toUpperCase()+' · '+h.byte_order+' · '+h.bit_length+' bits from '+h.start_bit;form.append(detail);
+ const progress=document.createElement('p');progress.textContent=v.measurements+' measurements (minimum 3) · '+v.captures+' captures (minimum 2) · '+Number(v.reference_span).toFixed(2)+' V variation (minimum 0.50 V) · '+v.passed+'/'+v.measurements+' passed';form.append(progress);
+ const note=document.createElement('p');note.className='metric-note';note.textContent=v.note;form.append(note);
+ if(!item.registered){
+ const instruction=document.createElement('p');instruction.textContent='Only while safely parked, with a stable independent voltage measurement and active CAN recording, enter the current measurement in volts. Do not use the CAN candidate itself as the reference.';form.append(instruction);
+ const field=document.createElement('input');field.type='number';field.min='9';field.max='16';field.step='0.01';field.required=true;field.placeholder='Independent voltage (V)';field.disabled=!enabled;field.setAttribute('aria-label','Independent voltage in volts');form.append(field);
+ const save=document.createElement('button');save.type='submit';save.textContent='Record reference measurement';save.disabled=!enabled;form.append(save);
+ form.addEventListener('submit',e=>{e.preventDefault();submitResearchValidation({validation_hypothesis_id:v.hypothesis_id,validation_voltage:Number(field.value)});});
+ const register=document.createElement('button');register.type='button';register.textContent='Register validated discovery';register.disabled=!enabled||!v.eligible;register.addEventListener('click',()=>submitResearchValidation({register_hypothesis_id:v.hypothesis_id}));form.append(register);
+ }else{const p=document.createElement('p');p.textContent='Registered';form.append(p);}
+ root.append(form);
+ }
+ const dest=$('research-registered');dest.replaceChildren();
+ for(const item of discoveries){const p=document.createElement('p');p.textContent=item.name+' · independently validated · '+item.id;dest.append(p);}
+ if(!discoveries.length){const p=document.createElement('p');p.className='metric-note';p.textContent='No registered discoveries yet.';dest.append(p);}
+}
 async function refreshResearch(){
  if(researchBusy)return;
  try{
@@ -1671,6 +1708,7 @@ async function refreshResearch(){
  renderResearchObjectives(s.objectives);
  renderResearchObservations(s.observations);
  renderResearchScriptReviews(s.script_reviews);
+ renderResearchValidation(s.validation_candidates,s.registered_decoders,s.enabled);
  if(s.ready===false){$('research-enable').disabled=true;setText('research-title',s.state==='starting'?'Research starts shortly':'Research unavailable');setText('research-description',s.state==='starting'?'Automatic discovery starts after the main vehicle services, without delaying them.':'Research storage could not be opened.');setText('research-count','');return;}
  $('research-enable').checked=s.enabled;$('research-enable').disabled=false;
  setText('research-title',!s.enabled?'Automatic discovery disabled':s.state==='worker_error'?'Research temporarily unavailable':'Gathering information');
