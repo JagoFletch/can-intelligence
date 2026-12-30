@@ -1226,7 +1226,12 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   <button data-view="research" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m14 14 6 6"/></svg><span>Research</span></button>
 </nav>
 <main>
-  <section id="research" hidden><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><h3>Suggested experiments</h3><p class="metric-note">No experiments available.</p><h3>New discoveries</h3><p class="metric-note">No automatic discoveries yet.</p></section>
+  <section id="research" hidden><style>
+#research-ai-indicator{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:middle;animation:research-spin 1.2s linear infinite;color:var(--accent)}
+#research-ai-indicator[hidden]{display:none!important}
+@keyframes research-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){#research-ai-indicator{animation:none;border-right-color:currentColor}}
+</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-indicator" hidden aria-hidden="true"></span><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p></div><h3>Suggested experiments</h3><p class="metric-note">No experiments available.</p><h3>New discoveries</h3><p class="metric-note">No automatic discoveries yet.</p></section>
   <section id="dashboard">
     <div class="overview-top">
       <div><div class="eyebrow">Ford Transit · 2014</div><h2>Overview</h2></div>
@@ -1503,6 +1508,14 @@ document.querySelectorAll('nav [data-view]').forEach(button => {
   });
 });
 let researchBusy=false;
+function renderResearchAgent(s){
+ const active=s.llm_active===true;
+ $('research-ai-indicator').hidden=!active;
+ const label=active?'Thinking':s.ready===false?(s.state==='starting'?'Starting':'Unavailable'):!s.enabled?'Disabled':s.state==='analysing'?'Local analysis':!s.llm_configured?'Setup required':s.requests_today>=10?'Allowance reached':'Waiting';
+ setText('research-ai-state',label);
+ setText('research-ai-activity',s.llm_activity||(label==='Starting'?'Waiting for the deferred research service.':'Research service unavailable.'));
+ setText('research-ai-budget',s.llm_configured&&typeof s.requests_today==='number'?'Daily AI requests: '+s.requests_today+' / 10 (UTC)':'');
+}
 async function refreshResearch(){
  if(researchBusy)return;
  try{
@@ -1510,12 +1523,13 @@ async function refreshResearch(){
  if(!response.ok)throw Error('Research storage unavailable');
  const s=await response.json();
  if(researchBusy)return;
+ renderResearchAgent(s);
  if(s.ready===false){$('research-enable').disabled=true;setText('research-title',s.state==='starting'?'Research starts shortly':'Research unavailable');setText('research-description',s.state==='starting'?'Automatic discovery starts after the main vehicle services, without delaying them.':'Research storage could not be opened.');setText('research-count','');return;}
  $('research-enable').checked=s.enabled;$('research-enable').disabled=false;
  setText('research-title',!s.enabled?'Automatic discovery disabled':s.state==='worker_error'?'Research temporarily unavailable':'Gathering information');
  setText('research-description',!s.enabled?'Background research is paused. Existing discoveries and normal CAN capture remain available.':s.state==='worker_error'?'Local analysis encountered an error. The service will retry.':'This service automatically gathers and analyses vehicle data in the background. Once enough information has been collected, it will quietly investigate potential signals and add new discoveries here. Occasionally, suggested tests may appear here to help verify new discoveries.');
- setText('research-count',s.frames.toLocaleString('en-GB')+' physical frames profiled · Local profiling only; AI analysis not yet connected');
- }catch(e){$('research-enable').disabled=true;setText('research-title','Research unavailable');setText('research-description',e.message);}
+ setText('research-count',s.frames.toLocaleString('en-GB')+' physical frames profiled');
+ }catch(e){renderResearchAgent({ready:false,state:'worker_error'});$('research-enable').disabled=true;setText('research-title','Research unavailable');setText('research-description',e.message);}
 }
 $('research-enable').addEventListener('change',async function(){
  researchBusy=true;this.disabled=true;
