@@ -54,6 +54,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchJobs(db)}
  if err==nil{err=initResearchPlanner(db)}
  if err==nil{err=initResearchCatalogue(db)}
+ if err==nil{err=initResearchKnowledge(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -140,6 +141,7 @@ func (r *researchService) analyseBatch(parent context.Context) error {
  data,err:=json.Marshal(summary);if err!=nil{return err}
  tx,err:=r.db.BeginTx(ctx,nil);if err!=nil{return err};defer tx.Rollback()
  if count>0{if _,err=tx.ExecContext(ctx,"INSERT INTO research_batches(first_frame,last_frame,physical_frames,summary,created_at) VALUES(?,?,?,?,?)",first,last,count,string(data),time.Now().UTC().Format(time.RFC3339));err!=nil{return err}}
+ for _,p:=range summary{if err=persistResearchProfile(ctx,tx,p,first,last);err!=nil{return err}}
  if _,err=tx.ExecContext(ctx,"UPDATE research_settings SET watermark=? WHERE id=1",last);err!=nil{return err}
  if err=tx.Commit();err!=nil{return err}
  r.state="gathering"
