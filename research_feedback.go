@@ -41,6 +41,7 @@ func initResearchFeedback(db *sql.DB)error{
 func(r *researchService) reviewNext(parent context.Context,model,key string)(bool,error){
  r.mu.Lock()
  if !r.enabled{r.mu.Unlock();return false,nil}
+ if active,err:=r.activeRun(parent);err!=nil||active!=nil{r.mu.Unlock();return false,err}
  ctx,cancel:=context.WithTimeout(parent,30*time.Second)
  var id,batch int64
  var script,result,state string
@@ -49,9 +50,9 @@ func(r *researchService) reviewNext(parent context.Context,model,key string)(boo
  CASE WHEN j.state='failed' THEN j.error ELSE j.result END,j.state
  FROM research_jobs j WHERE j.state IN ('completed','failed')
  AND NOT EXISTS(SELECT 1 FROM research_feedback f WHERE f.job_id=j.id)
- AND (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)<10
+ AND (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)<10
  AND (SELECT COUNT(*) FROM research_jobs WHERE state IN ('queued','running'))=0
- ORDER BY j.id ASC LIMIT 1`,day,day).Scan(&id,&batch,&script,&result,&state)
+ ORDER BY j.id ASC LIMIT 1`,day,day,day).Scan(&id,&batch,&script,&result,&state)
  if err!=nil{cancel();r.mu.Unlock();if errors.Is(err,sql.ErrNoRows){return false,nil};return true,err}
  _,err=r.db.ExecContext(ctx,"INSERT INTO research_feedback(job_id,day,state,created_at) VALUES(?,?,'requested',datetime('now'))",id,day)
  if err!=nil{cancel();r.mu.Unlock();return true,err}
