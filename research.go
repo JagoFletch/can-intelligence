@@ -53,6 +53,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  `)
  if err==nil{err=initResearchJobs(db)}
  if err==nil{err=initResearchPlanner(db)}
+ if err==nil{err=initResearchCatalogue(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
