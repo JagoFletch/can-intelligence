@@ -1,0 +1,88 @@
+package main
+
+import (
+ "context"
+ "database/sql"
+ "encoding/json"
+ "errors"
+ "time"
+)
+
+type experimentWindow struct {
+ Label string `json:"label"`
+ Samples int `json:"samples"`
+ Changes int `json:"changes"`
+ Minimum uint64 `json:"minimum"`
+ Maximum uint64 `json:"maximum"`
+ Truncated bool `json:"truncated"`
+}
+func initExperimentEvidence(db *sql.DB)error{
+ _,err:=db.Exec(`CREATE TABLE IF NOT EXISTS research_run_evidence(
+ run_id INTEGER PRIMARY KEY, state TEXT NOT NULL, evidence TEXT NOT NULL DEFAULT '',
+ detail TEXT NOT NULL DEFAULT '', day TEXT NOT NULL DEFAULT '');
+ UPDATE research_run_evidence SET state='interrupted' WHERE state='requested';
+ CREATE INDEX IF NOT EXISTS research_run_evidence_day ON research_run_evidence(day);`)
+ return err
+}
+func(r *researchService) collectExperiment(ctx context.Context,run int64)(string,error){
+ var c researchCandidate
+ var a,b,d,e int64
+ err:=r.db.QueryRowContext(ctx,`SELECT c.interface,c.can_id,c.extended,c.dlc,c.start_bit,c.bit_length,c.name,c.test,
+ v.baseline_start,v.action_start,v.action_end,v.finish_frame
+ FROM research_runs v JOIN research_candidates c ON c.id=v.candidate_id WHERE v.id=? AND v.stage='completed'`,run).Scan(&c.Interface,&c.CANID,&c.Extended,&c.DLC,&c.StartBit,&c.BitLength,&c.Name,&c.Test,&a,&b,&d,&e)
+ if err!=nil{return "",err}
+ if err=c.validate();err!=nil{return "",err}
+ if a<0||a>=b||b>=d||d>=e{return "",errors.New("Missing frames in one or more experiment windows")}
+ windows:=make([]experimentWindow,0,3)
+ var capture int64
+ for i,rangeID:=range [][2]int64{{a,b},{b,d},{d,e}}{
+ w:=experimentWindow{Label:[]string{"baseline","action","settle"}[i]}
+ rows,err:=r.source.QueryContext(ctx,`SELECT capture_id,data FROM can_frames WHERE id>? AND id<=?
+ AND interface=? AND can_id=? AND is_extended=? AND dlc=? AND is_remote=0 AND is_error=0
+ AND length(data)>=dlc ORDER BY id LIMIT 4097`,rangeID[0],rangeID[1],c.Interface,c.CANID,c.Extended,c.DLC)
+ if err!=nil{return "",err}
+ var previous uint64
+ for rows.Next(){
+ var capID sql.NullInt64;var data []byte
+ if err=rows.Scan(&capID,&data);err!=nil{rows.Close();return "",err}
+ if !capID.Valid||capID.Int64<=0||(capture!=0&&capture!=capID.Int64){rows.Close();return "",errors.New("Capture changed or is unidentified")}
+ capture=capID.Int64
+ if w.Samples==4096{w.Truncated=true;break}
+ value,ok:=extractLittleEndianRaw(data,c.StartBit,c.BitLength);if !ok{rows.Close();return "",errors.New("Invalid field")}
+ if w.Samples==0{w.Minimum=value;w.Maximum=value}else if value!=previous{w.Changes++}
+ if value<w.Minimum{w.Minimum=value};if value>w.Maximum{w.Maximum=value}
+ previous=value;w.Samples++
+ }
+ err=rows.Err();rows.Close();if err!=nil{return "",err}
+ if w.Samples<2{return "",errors.New("Insufficient target message samples in experiment window")}
+ windows=append(windows,w)
+ }
+ data,err:=json.Marshal(map[string]any{"candidate":c,"windows":windows,"interpretation":"User-labelled windows, sampled target field only; no independent proof of signal identity"})
+ return string(data),err
+}
+// Return true while experimental evidence is handled. Only one worker calls this.
+func(r *researchService) processExperiment(parent context.Context)(bool,error){
+ r.mu.Lock()
+ if !r.enabled{r.mu.Unlock();return false,nil}
+ active,err:=r.activeRun(parent);if err!=nil||active!=nil{r.mu.Unlock();return true,err}
+ var id int64
+ var state,evidence string
+ err=r.db.QueryRowContext(parent,`SELECT v.id,COALESCE(e.state,''),COALESCE(e.evidence,'')
+ FROM research_runs v LEFT JOIN research_run_evidence e ON e.run_id=v.id
+ WHERE v.stage='completed' AND (e.run_id IS NULL OR e.state='ready')
+ ORDER BY v.id LIMIT 1`).Scan(&id,&state,&evidence)
+ if errors.Is(err,sql.ErrNoRows){r.mu.Unlock();return false,nil};if err!=nil{r.mu.Unlock();return true,err}
+ ctx,cancel:=context.WithTimeout(parent,5*time.Second)
+ r.cancel=cancel;r.state="experiment_analysis";r.mu.Unlock()
+ defer func(){cancel();r.mu.Lock();r.cancel=nil;if r.enabled{r.state="gathering"};r.mu.Unlock()}()
+ if state==""{
+ evidence,err=r.collectExperiment(ctx,id)
+ r.mu.Lock();defer r.mu.Unlock()
+ if !r.enabled||ctx.Err()!=nil{return true,ctx.Err()}
+ detail:="";state="ready"
+ if err!=nil{state="invalid";detail="Insufficient or interrupted capture evidence; repeat the experiment."}
+ _,err=r.db.ExecContext(ctx,"INSERT INTO research_run_evidence(run_id,state,evidence,detail) VALUES(?,?,?,?)",id,state,evidence,detail)
+ return true,err
+ }
+ return r.reviewExperiment(ctx,id,evidence)
+}
