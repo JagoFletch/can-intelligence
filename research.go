@@ -47,6 +47,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  physical_frames INTEGER NOT NULL, summary TEXT NOT NULL, created_at TEXT NOT NULL);
  `)
  if err==nil{err=initResearchJobs(db)}
+ if err==nil{err=initResearchPlanner(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -132,6 +133,7 @@ func (r *researchService) run(ctx context.Context){
  log.Printf("Research batch: %v",err)
  }
  if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""&&ctx.Err()==nil{if err:=r.runScriptJob(ctx,researchSandbox{image:image});err!=nil{log.Printf("Research job: %v",err)}}
+ if ctx.Err()==nil{if err:=r.planNext(ctx);err!=nil{log.Printf("Research planner: %v",err)}}
  select{case <-ctx.Done():return;case <-ticker.C:}
  }
 }
