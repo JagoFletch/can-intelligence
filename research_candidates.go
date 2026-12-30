@@ -33,6 +33,7 @@ type researchExperiment struct {
 }
 
 var researchTestTemplates=map[string][]string{
+ "cruise_switch":{"Park safely, select neutral, apply the parking brake and keep the engine off.","With ignition on, leave cruise control buttons untouched during baseline.","While stationary, press and release the cruise control on/off button three times, if fitted. Do not start the engine or drive.","Leave controls unchanged during settling."},
  "stationary_baseline":{"Park safely, select neutral, apply the parking brake and switch off the engine.","Keep all controls unchanged for 30 seconds."},
  "clutch":{"Park safely, select neutral, apply the parking brake and keep the engine off.","With ignition on, leave the clutch untouched for 10 seconds.","Press and release the clutch three times, slowly.","Leave all controls untouched for 10 seconds."},
  "driver_door":{"Park safely, switch off the engine and apply the parking brake.","Leave the driver's door closed for 10 seconds.","If safe to do so, open and close the driver's door three times.","Leave the door closed for 10 seconds."},
