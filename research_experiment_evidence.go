@@ -96,7 +96,7 @@ func(r *researchService) reviewExperiment(ctx context.Context,id int64,evidence 
  r.mu.Lock()
  if !r.enabled||ctx.Err()!=nil{r.mu.Unlock();return true,ctx.Err()}
  var count int
- err:=r.db.QueryRowContext(ctx,"SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)",day,day,day).Scan(&count)
+ err:=r.db.QueryRowContext(ctx,"SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)",day,day,day,day).Scan(&count)
  if err!=nil||count>=10{r.mu.Unlock();return false,err}
  _,err=r.db.ExecContext(ctx,"UPDATE research_run_evidence SET state='requested',day=? WHERE run_id=? AND state='ready'",day,id)
  if err!=nil{r.mu.Unlock();return true,err}
