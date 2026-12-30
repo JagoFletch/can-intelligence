@@ -25,6 +25,9 @@ type objectiveDecision struct{
  Hypothesis *passiveHypothesis `json:"hypothesis,omitempty"`
  HypothesisID int64 `json:"hypothesis_id,omitempty"`
  Expected string `json:"expected,omitempty"`
+ Reference string `json:"reference,omitempty"`
+ ReferenceQuery *investigationQuery `json:"reference_query,omitempty"`
+ Observation string `json:"observation,omitempty"`
 }
 func(r *researchService) objectiveStep(parent context.Context)error{
  model,key:=os.Getenv("CAN_RESEARCH_MODEL"),os.Getenv("CAN_RESEARCH_KEY")
@@ -72,7 +75,9 @@ find: source_id, term (literal document search).
 hypothesis: source_id, hypothesis object {interface,can_id,extended,dlc,start_bit,bit_length,byte_order:"little_endian" or "big_endian" (DBC Motorola LSB0),signed,scale,offset,unit,expected_min,expected_max}, expected (falsifiable observation, max 500 chars). Cite actual retrieved evidence; applicability remains uncertain.
 captures: bus ("can0" or "can1"), optional before capture ID.
 sample: hypothesis_id and query {interface,can_id,extended,capture_id,first_frame,last_frame,limit}. Must match hypothesis, limit 512, range 100000 IDs, use listed capture boundaries. Prefer distinct experimental conditions; aggregate range agreement is not validation.
-park: explain insufficient evidence, existing coverage or need for an independent observation. Do not repeat completed actions. Never request arbitrary URLs, SQL, CAN transmission, private information or broad chronological scans. Never assert validation or publish a signal.`,string(input))
+correlate: hypothesis_id, query (candidate), reference (existing passive signal ID), reference_query (same query structure for the reference, using an overlapping time window). Use existing reference definitions and retain their limitations.
+ask: hypothesis_id and observation ("battery_voltage", "cruise_equipped", or "dpf_equipped"). Request only when that independent information will change the next test.
+park: explain insufficient evidence or existing coverage. Do not repeat completed actions. Never request arbitrary URLs, SQL, CAN transmission, private information or broad chronological scans. Never assert validation or publish a signal.`,string(input))
  var decision objectiveDecision
  if err==nil{err=json.Unmarshal([]byte(raw),&decision)}
  kind,result,state:="decision","","failed"
@@ -105,6 +110,13 @@ park: explain insufficient evidence, existing coverage or need for an independen
  kind="sample";next="testing"
  if decision.Query==nil||decision.HypothesisID<=0{err=errors.New("target query and hypothesis required");break}
  output,err=r.testPassiveHypothesis(ctx,o.ID,decision.HypothesisID,*decision.Query)
+ case "correlate":
+ kind="correlate";next="testing"
+ if decision.Query==nil||decision.ReferenceQuery==nil||decision.HypothesisID<=0{err=errors.New("hypothesis and both queries required");break}
+ output,err=r.correlation(ctx,o.ID,decision.HypothesisID,*decision.Query,decision.Reference,*decision.ReferenceQuery)
+ case "ask":
+ kind="ask";next="waiting_user"
+ output,err=r.requestObservation(ctx,o.ID,decision.HypothesisID,decision.Observation)
  case "park":
  kind="park";next="parked";output=map[string]string{"reason":decision.Reason}
  default:err=errors.New("unsupported objective action")
