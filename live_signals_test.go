@@ -33,3 +33,17 @@ func TestLiveSignalFallbackAndFreshness(t *testing.T){
  r=m.liveSignalReadings(now.Add(6*time.Second))[0]
  if r.Value!=nil||r.State!="stale"{t.Fatalf("stale: %+v",r)}
 }
+
+func TestGPSBookmarkPosition(t *testing.T){
+ // Synthetic 51 degrees 30.5 minutes north, 2 degrees 15.25 minutes west.
+ f:=parsedCANFrame{iface:"can1",canID:0x465,dlc:8,data:[]byte{140,120,0x4e,0x22,88,0x9e,0x27,0x10}}
+ lat,lon,ok:=decodeGPSPosition(f)
+ if !ok || lat<51.50832||lat>51.50835||lon > -2.25415||lon < -2.25418{t.Fatalf("position: %v %v %v",lat,lon,ok)}
+ m:=NewCaptureManager(nil);now:=time.Now();m.statuses["can1"]=CaptureStatus{Running:true,CaptureID:1}
+ m.observeGPSLocked(f,1,now)
+ if _,ok:=m.freshGPSPosition(now);ok{t.Fatal("accepted position without status")}
+ m.observeGPSLocked(parsedCANFrame{iface:"can1",canID:0x466,dlc:8,data:make([]byte,8)},1,now)
+ m.observeGPSLocked(parsedCANFrame{iface:"can1",canID:0x467,dlc:8,data:[]byte{0x52,0,0,0,0,0,0,0}},1,now)
+ if _,ok:=m.freshGPSPosition(now);!ok{t.Fatal("rejected fresh position")}
+ if _,ok:=m.freshGPSPosition(now.Add(4*time.Second));ok{t.Fatal("accepted stale position")}
+}
