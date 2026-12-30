@@ -414,7 +414,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 		status.InterfaceState = "Not present"
 	}
 
-	// Selected capture source: vcan0 in HOME, can0 in VAN.
+	// Selected capture source: explicit virtual mode or physical CAN (default).
 	source, sourceErr := selectedCaptureSource()
 	if sourceErr != nil {
 		status.Mode = "Unavailable"
@@ -463,7 +463,7 @@ func (a *App) handleStatus(w http.ResponseWriter, r *http.Request) {
 	}
 	status.OdometerStatus = "Waiting for live HS-CAN 0x342"
 	if sourceErr != nil || source.networkType != "physical" || source.interfaceName != "can0" {
-		status.OdometerStatus = "Waiting for VAN"
+		status.OdometerStatus = "Waiting for physical CAN"
 	} else if a.capture != nil {
 		if km, ok := a.capture.passiveOdometer(); ok {
 			status.OdometerReady = true
@@ -1241,7 +1241,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
     </div>
     <div class="parking-panel glass" id="parking-panel">
       <div class="parking-head"><h3>Parking aid</h3><span class="metric-note" id="parking-state">Waiting for data</span></div>
-      <div id="parking-preview" hidden><p class="metric-note">HOME only · simulated readings, not vehicle data.</p><label><input type="checkbox" id="parking-simulate"> Enable preview</label><div id="parking-preview-controls" hidden class="parking-values"><label>Outer L<input id="park-sim-0" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Inner L<input id="park-sim-1" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Inner R<input id="park-sim-2" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Outer R<input id="park-sim-3" type="range" min="0" max="31" value="0" style="width:100%"></label></div></div>
+      <div id="parking-preview" hidden><p class="metric-note">Virtual CAN only · simulated readings, not vehicle data.</p><label><input type="checkbox" id="parking-simulate"> Enable preview</label><div id="parking-preview-controls" hidden class="parking-values"><label>Outer L<input id="park-sim-0" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Inner L<input id="park-sim-1" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Inner R<input id="park-sim-2" type="range" min="0" max="31" value="0" style="width:100%"></label><label>Outer R<input id="park-sim-3" type="range" min="0" max="31" value="0" style="width:100%"></label></div></div>
       <div class="parking-body">
         <svg id="parking-overview-graphic" viewBox="0 0 320 590" role="img" aria-label="Transit front and rear parking proximity">
 <path id="front-bar-0-0" d="M83.796 131.921 A112 112 0 0 1 116.012 111.000" fill="none" stroke="#8692a0" stroke-opacity=".30" stroke-width="6"/>
@@ -1857,13 +1857,13 @@ async function refresh() {
     const odoMiles = s.odometer_ready ? Math.floor(s.odometer_miles).toLocaleString('en-GB') + ' mi' : '—';
     setText('live-odometer', odoMiles);
     setText('live-odometer-note', s.odometer_ready ? s.odometer_km.toLocaleString('en-GB') + ' km · HS-CAN 0x342 · provisional' : s.odometer_status);
-    setText('odometer-header', s.network_type==='virtual'?'HOME':s.receiver_running?'VAN · receiver on':'Receiver waiting');
+    setText('odometer-header', s.network_type==='virtual'?'Virtual CAN':s.receiver_running?'CAN receiver on':'Receiver waiting');
     updateTraffic(s);
 
     if($('manual-vcan-panel'))$('manual-vcan-panel').hidden=s.network_type!=='virtual';
     if($('manual-hscan-panel'))$('manual-hscan-panel').hidden=s.network_type==='virtual';
     if($('manual-mscan-panel'))$('manual-mscan-panel').hidden=s.network_type==='virtual';
-    setText('selected-mode',s.network_type==='virtual'?'HOME':s.network_type==='physical'?'VAN':'Unavailable');
+    setText('selected-mode',s.network_type==='virtual'?'Virtual CAN':s.network_type==='physical'?'Physical CAN':'Unavailable');
     setText('selected-capture-source',s.capture_interface||'Unavailable');
     setText('adapter', s.network_type==='virtual'?'Not needed':s.adapter_connected ? 'Detected' : 'Missing');
     setText('adapter-note', s.network_type==='virtual'?'Home mode':s.adapter_connected ? 'CANable V2' : 'USB adapter not detected');
