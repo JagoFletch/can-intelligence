@@ -6,7 +6,19 @@ import (
 	"strings"
 )
 
-const mileageModeFile = "/run/mileage-mode"
+// CAN selection is independent of the physical network switch.
+const mileageModeFile = "/etc/mileage-can-mode"
+
+// Keep legacy internal mode labels for existing API and capture contracts.
+// A missing configuration selects physical CAN; malformed configuration fails closed.
+func parseCANMode(data []byte) (string, error) {
+	switch strings.TrimSpace(string(data)) {
+	case "PHYSICAL": return "VAN", nil
+	case "VIRTUAL": return "HOME", nil
+	default: return "", fmt.Errorf("invalid CAN mode; expected PHYSICAL or VIRTUAL")
+	}
+}
+
 
 type captureSource struct {
 	mode          string
@@ -89,23 +101,20 @@ func physicalCaptureSources() []captureSource {
 }
 
 func selectedCaptureSource() (captureSource, error) {
-	data, err := os.ReadFile(mileageModeFile)
-	if err != nil {
-		return captureSource{}, fmt.Errorf("cannot read verified mileage mode: %w", err)
-	}
-
-	return resolveCaptureSource(string(data))
+	mode, err := readMileageMode()
+	if err != nil { return captureSource{}, err }
+	return resolveCaptureSource(mode)
 }
 
 // requireVANMode prevents physical CAN controls being used in HOME mode.
 func requireVANMode() error {
 	source, err := selectedCaptureSource()
 	if err != nil {
-		return fmt.Errorf("cannot verify the selected network mode: %w", err)
+		return fmt.Errorf("cannot verify the selected CAN mode: %w", err)
 	}
 
 	if source.interfaceName != "can0" || source.networkType != "physical" {
-		return fmt.Errorf("physical CAN controls are disabled in HOME mode")
+		return fmt.Errorf("physical CAN controls are disabled in virtual CAN mode")
 	}
 
 	return nil
