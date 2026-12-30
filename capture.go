@@ -27,6 +27,8 @@ type CaptureManager struct {
 	gpsFaultCaptureID int64
 	gpsFault bool
 	liveSignals map[string]map[string]liveSignalSample
+ researchEntries []researchLiveEntry
+ researchByKey map[researchLiveKey][]researchLiveEntry
  gear gearObservation
 	passiveOdometerKM uint32
 	passiveOdometerAt time.Time
@@ -1058,6 +1060,7 @@ var liveSignalCatalogue = []liveSignalDefinition{
 }
 func (m *CaptureManager) observeLiveSignalsLocked(f parsedCANFrame, captureID int64, now time.Time) {
  m.gear.observe(f,captureID,now)
+ m.observeResearchLocked(f,captureID,now)
  for _,def := range liveSignalCatalogue {
   for _,source := range def.Sources {
    if source.Decode==nil || f.iface!=source.Interface || f.canID!=source.CANID { continue }
@@ -1093,7 +1096,7 @@ func (m *CaptureManager) liveSignalReadings(now time.Time) []liveSignalReading {
   }
   readings=append(readings,reading)
  }
- return readings
+ return append(readings,m.researchReadingsLocked(now)...)
 }
 
 type gpsPositionSample struct {
