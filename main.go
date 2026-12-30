@@ -1196,8 +1196,8 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
     <div class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M3 18h7l5-10 5 16 4-8h5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
-  <a href="/settings" aria-label="General settings" title="General settings" style="color:inherit;display:inline-flex;padding:8px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z"/><circle cx="12" cy="12" r="3"/></svg></a>
-  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span><span id="odometer-header">Waiting</span><span id="clock">Connecting…</span></div>
+  <a href="/settings" aria-label="General settings" title="General settings" style="color:inherit;display:inline-flex;padding:8px;margin-left:auto"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z"/><circle cx="12" cy="12" r="3"/></svg></a>
+  <div class="header-status" role="status"><span id="clock">Connecting…</span></div>
 </header>
 </div>
 <nav aria-label="Primary navigation">
@@ -1857,7 +1857,6 @@ async function refresh() {
     const odoMiles = s.odometer_ready ? Math.floor(s.odometer_miles).toLocaleString('en-GB') + ' mi' : '—';
     setText('live-odometer', odoMiles);
     setText('live-odometer-note', s.odometer_ready ? s.odometer_km.toLocaleString('en-GB') + ' km · HS-CAN 0x342 · provisional' : s.odometer_status);
-    setText('odometer-header', s.network_type==='virtual'?'Virtual CAN':s.receiver_running?'CAN receiver on':'Receiver waiting');
     updateTraffic(s);
 
     if($('manual-vcan-panel'))$('manual-vcan-panel').hidden=s.network_type!=='virtual';
@@ -1874,8 +1873,6 @@ async function refresh() {
     setText('messages', s.database_messages.toLocaleString());
     setText('receiver-status',s.receiver_running?'Running':'Waiting');
     setText('recording-state',s.recording_active?'Discovery recording active':'Recording paused · live listening');
-    const statusDot=$('system-status-dot');
-    if(statusDot)statusDot.className='dot '+(s.receiver_running?'good':'warn');
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
     setText('can-detail', s.capture_interface_exists ? s.capture_interface_state : 'Not present');
     setText('clock',new Date(s.server_time).toLocaleTimeString());
@@ -1886,12 +1883,9 @@ async function refresh() {
     setText('refresh-state', 'Connection lost');
     setText('live-odometer', '—');
     setText('live-odometer-note', 'Connection lost');
-    setText('odometer-header', 'Offline');
     resetTraffic();
     $('overview-mode-dot').className='dot bad';
     setText('clock', 'Offline');
-    const statusDot=$('system-status-dot');
-    if(statusDot)statusDot.className='dot bad';
   } finally { overviewRefreshBusy=false; }
 }
 
