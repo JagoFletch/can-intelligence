@@ -47,6 +47,7 @@ type researchExecutor interface{
 func (r *researchService) runScriptJob(parent context.Context,executor researchExecutor)error{
  r.mu.Lock()
  if !r.enabled{r.mu.Unlock();return nil}
+ if active,err:=r.activeRun(parent);err!=nil||active!=nil{r.mu.Unlock();return err}
  ctx,cancel:=context.WithTimeout(parent,30*time.Second)
  r.cancel=cancel
  var id,batchID int64
