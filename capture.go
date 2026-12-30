@@ -20,6 +20,7 @@ type CaptureManager struct {
 	mu       sync.Mutex
 	sessions map[string]*captureSession
 	statuses map[string]CaptureStatus
+	gpsPosition gpsPositionSample
 	liveSignals map[string]map[string]liveSignalSample
 	passiveOdometerKM uint32
 	passiveOdometerAt time.Time
@@ -623,6 +624,7 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				m.passiveOdometerCaptureID = session.id
 			}
 			m.observeLiveSignalsLocked(frame, session.id, time.Now())
+			m.observeGPSLocked(frame,session.id,time.Now())
 			if reading, ok := decodeParkingReading(frame); ok {
 				now:=time.Now()
 				for i:=range reading.Raw {
@@ -1044,4 +1046,36 @@ func (m *CaptureManager) liveSignalReadings(now time.Time) []liveSignalReading {
   readings=append(readings,reading)
  }
  return readings
+}
+
+type gpsPositionSample struct {
+ latitude, longitude float64
+ at time.Time
+ captureID int64
+}
+func decodeGPSPosition(f parsedCANFrame)(float64,float64,bool){
+ if f.iface!="can1"||f.canID!=0x465||f.extended||f.remote||f.error||f.dlc!=8||len(f.data)!=8{return 0,0,false}
+ d:=f.data
+ // Ford CGEA 1.2 GPS_Data_Nav_1. Motorola degrees/minutes/fraction.
+ latDeg:=int(d[0])-89
+ lonDeg:=int(uint16(d[4])<<1|uint16(d[5]>>7))-179
+ latMin:=float64(d[1]>>2)+float64((uint16(d[2])<<8|uint16(d[3]))>>2)/10000
+ lonMin:=float64((d[5]>>1)&63)+float64((uint16(d[6])<<8|uint16(d[7]))>>2)/10000
+ // The observed northern/western hemisphere codes are 2/0. Reject
+ // ambiguous zero-degree cases until hemisphere codes are fully validated.
+ if latDeg < -90 || latDeg >90 || lonDeg < -180 || lonDeg >180 || latMin>=60 || lonMin>=60 || latDeg==0 || lonDeg==0{return 0,0,false}
+ lat,lon:=float64(latDeg),float64(lonDeg)
+ if latDeg<0{lat-=latMin/60}else{lat+=latMin/60}
+ if lonDeg<0{lon-=lonMin/60}else{lon+=lonMin/60}
+ if lat < -90 || lat>90 || lon < -180 || lon>180{return 0,0,false}
+ return lat,lon,true
+}
+func(m *CaptureManager) observeGPSLocked(f parsedCANFrame,captureID int64,now time.Time){
+ if f.iface!="can1"||f.canID!=0x465{return}
+ if lat,lon,ok:=decodeGPSPosition(f);ok{m.gpsPosition=gpsPositionSample{latitude:lat,longitude:lon,at:now,captureID:captureID}}else{m.gpsPosition=gpsPositionSample{}}
+}
+func(m *CaptureManager) freshGPSPosition(now time.Time)(gpsPositionSample,bool){
+ m.mu.Lock();defer m.mu.Unlock()
+ p:=m.gpsPosition;s:=m.statuses["can1"]
+ return p,s.Running&&p.captureID==s.CaptureID&&!p.at.IsZero()&&!now.Before(p.at)&&now.Sub(p.at)<=3*time.Second
 }
