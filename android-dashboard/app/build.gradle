@@ -1,0 +1,2 @@
+plugins { id 'com.android.application' }
+android { namespace 'uk.co.canintelligence.headunit'; compileSdk 35; defaultConfig { applicationId 'uk.co.canintelligence.headunit'; minSdk 29; targetSdk 32; versionCode 1; versionName '0.1.0' } }
