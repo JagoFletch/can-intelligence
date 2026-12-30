@@ -1,0 +1,37 @@
+[Unit]
+Description=CAN Intelligence optional research worker
+After=can-intelligence.service
+ConditionPathExists=/var/lib/can-intelligence/can-intelligence.db
+
+[Service]
+Type=simple
+User=can-research
+Group=can-research
+WorkingDirectory=/var/lib/can-research
+StateDirectory=can-research
+StateDirectoryMode=0700
+RuntimeDirectory=can-research
+RuntimeDirectoryMode=0700
+Environment=HOME=/var/lib/can-research
+EnvironmentFile=-/etc/can-research.env
+ExecStart=/opt/can-intelligence/can-intelligence --research-daemon
+Restart=on-failure
+RestartSec=60
+TimeoutStopSec=15
+Nice=19
+CPUWeight=1
+CPUQuota=25%
+IOWeight=1
+IOSchedulingClass=idle
+MemoryHigh=128M
+MemoryMax=256M
+MemorySwapMax=0
+TasksMax=64
+OOMScoreAdjust=800
+UMask=0077
+Delegate=yes
+ReadOnlyPaths=/var/lib/can-intelligence
+PrivateTmp=true
+
+[Install]
+WantedBy=multi-user.target
