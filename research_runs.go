@@ -36,14 +36,14 @@ func(r *researchService) changeRun(ctx context.Context,id int64,action,expectedS
  active,err:=r.activeRun(ctx);if err!=nil{return err}
  if action=="start"{
  if active!=nil{return errors.New("experiment already active")}
- mode,err:=readMileageMode();if err!=nil||mode!="VAN"{return errors.New("verified VAN mode required")}
+ if why:=researchResourceReason();why!=""{return errors.New(why)}
  res,err:=r.db.ExecContext(ctx,"INSERT INTO research_runs(candidate_id,stage,since) SELECT id,'prepare',? FROM research_candidates WHERE id=? AND test<>''",now,id)
  if err!=nil{return err};if n,_:=res.RowsAffected();n!=1{return errors.New("experiment not found")}
  if r.cancel!=nil{r.cancel()};return nil
  }
  if active==nil||active.ID!=id{return errors.New("experiment not active")}
  if action=="cancel"{_,err=r.db.ExecContext(ctx,"UPDATE research_runs SET stage='cancelled' WHERE id=?",id);return err}
- mode,err:=readMileageMode();if err!=nil||mode!="VAN"{return errors.New("verified VAN mode required")}
+ if why:=researchResourceReason();why!=""{return errors.New(why)}
  if expectedStage!=active.Stage{return errors.New("experiment stage changed; refresh and try again")}
  if now-active.Since>300{return errors.New("experiment stage expired; cancel and restart")}
  if action!="next"{return errors.New("invalid action")}
