@@ -106,7 +106,12 @@ const domReferences=[
   ...[...main.matchAll(/\$\('([^']+)'/g)].map(match=>match[1]),
   ...[...main.matchAll(/setText\('([^']+)'/g)].map(match=>match[1])
 ];
-const dynamicIDGroups = {'park-sim-': [0,1,2,3].map(i=>'park-sim-'+i)};
+const dynamicIDGroups = {
+  'park-sim-': [0,1,2,3].map(i=>'park-sim-'+i),
+  'park-distance-': [0,1,2,3].map(i=>'park-distance-'+i),
+  'park-raw-': [0,1,2,3].map(i=>'park-raw-'+i),
+  'park-bar-': [0,1,2,3].flatMap(i=>Array.from({length:i===0||i===3?6:8},(_,k)=>'park-bar-'+i+'-'+k))
+};
 for(const id of domReferences) {
   const targets = dynamicIDGroups[id] || [id];
   for(const target of targets) assert.ok(htmlIDs.has(target), 'JavaScript references missing HTML id: '+target);
