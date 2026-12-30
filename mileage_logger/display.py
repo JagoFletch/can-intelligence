@@ -10,7 +10,7 @@ from network_display import read_status, draw_network
 import lgpio
 from luma.core.interface.serial import i2c
 from luma.oled.device import ssd1306
-from logger import Logger, EVENTS, LABELS, short_date, remaining_time, route_stats, MILEAGE_STATES
+from logger import Logger, EVENTS, LABELS, short_date, remaining_time, route_stats, MILEAGE_STATES, b2_reserved, save_interesting_place
 
 def display_time(value):
     if not value:
@@ -51,6 +51,16 @@ def main():
     sync_requested = False
     previous_wifi = None
     sync_events = queue.Queue()
+    place_events = queue.Queue()
+    place_notice = None
+    place_until = 0.0
+
+    def bookmark_worker():
+        try:
+            save_interesting_place()
+            place_events.put('Place saved')
+        except Exception:
+            place_events.put('Place not saved')
 
     def begin_export(manual=True):
         nonlocal export_busy, export_started
@@ -148,6 +158,8 @@ def main():
         if message:
             for i,s in enumerate(message):
                 centre(12+i*12,s)
+        elif place_notice and time.monotonic() < place_until and not export_busy and not b2_reserved(state):
+            centre(24,place_notice,prompt_font)
         elif b3_started is not None and not export_busy:
             elapsed = max(0,min(3,time.monotonic()-b3_started))
             centre(8,"Hold to export",prompt_font)
@@ -311,6 +323,19 @@ def main():
                         export_result = value
                 n = None
 
+            # B2 is a bookmark shortcut unless the mileage UI needs it.
+            # Handle before screensaver wake and export event suppression.
+            if n == 2 and (export_busy or not b2_reserved(logger.state)):
+                threading.Thread(target=bookmark_worker, daemon=True).start()
+                n = None
+                last_input = time.monotonic()
+            while True:
+                try:
+                    place_notice = place_events.get_nowait()
+                except queue.Empty:
+                    break
+                place_until = time.monotonic() + 2
+                print(place_notice, flush=True)
             if export_busy:
                 stamp = time.monotonic()
 
