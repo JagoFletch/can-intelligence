@@ -69,15 +69,11 @@ requireText(main, 'requestToken!==manualGridInspectorRequest', 'message inspecto
 requireText(main, 'network!==manualGridInspectorNetwork', 'message inspector rejects responses from a previously selected network');
 
 requireText(main, "status.network_type==='physical'?['can0','can1']:['vcan0']", 'VAN starts both physical networks and HOME keeps its virtual network');
-requireText(main, 'id="ms-bitrate-discover"', 'overview exposes passive MS-CAN bitrate discovery');
-requireText(main, "window.confirm('Confirm the vehicle is stationary", 'bitrate discovery requires explicit stationary-vehicle confirmation');
-requireText(main, "fetch('/api/can/ms-bitrate-discovery'", 'overview control calls the passive MS-CAN discovery endpoint');
-requireText(main, 'mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)', 'passive MS-CAN discovery endpoint is registered');
-requireText(main, 'id="ms-bitrate-confirm"', 'detected MS-CAN bitrate requires an explicit confirmation control');
-requireText(main, "fetch('/api/can/ms-bitrate-discovery'", 'passive MS-CAN discovery is requested from the UI');
-requireText(main, "manualJSON('/api/can/ms-bitrate'", 'confirmed MS-CAN bitrate is sent to the configuration endpoint');
 requireText(main, 'mux.HandleFunc("/api/can/ms-bitrate", app.handleMSCANConfiguration)', 'MS-CAN configuration endpoint is registered');
 requireText(bitrateDiscovery, 'saveMSCANCandidate(a.db, result.DetectedBitrate)', 'only successful passive candidates are persisted');
+assert.ok(!main.includes('id="ms-bitrate-discover"'), 'retired bitrate discovery UI stays removed');
+requireText(main, 'href="/settings"', 'network settings cog is available');
+requireText(main, 'mux.HandleFunc("/api/network/manage", app.handleNetworkManagement)', 'network management endpoint registered');
 const mscanConfig=fs.readFileSync('mscan_config.go','utf8');
 requireText(mscanConfig, 'msCANConfirmedBitratePreference', 'confirmed MS-CAN bitrate is stored persistently');
 requireText(mscanConfig, 'candidateText != strconv.Itoa(request.Bitrate)', 'confirmation must match the latest detected candidate');
