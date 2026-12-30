@@ -1,11 +1,20 @@
 name: Android head unit
 on:
   push:
-    paths: ['android-dashboard/**', '.github/workflows/android-head-unit.yml']
+    paths: ['android-dashboard/**', '.github/workflows/android-head-unit.yml', '**.go', 'go.mod', 'go.sum']
   pull_request:
     paths: ['android-dashboard/**', '.github/workflows/android-head-unit.yml']
   workflow_dispatch:
 jobs:
+  backend:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./...
+      - run: go vet ./...
   build:
     runs-on: ubuntu-latest
     steps:
