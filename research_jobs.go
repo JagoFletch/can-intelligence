@@ -57,10 +57,9 @@ func (r *researchService) runScriptJob(parent context.Context,executor researchE
  r.state="analysing"
  r.mu.Unlock()
  defer func(){cancel();r.mu.Lock();r.cancel=nil;r.mu.Unlock()}()
- var summary string
- err=r.db.QueryRowContext(ctx,"SELECT summary FROM research_batches WHERE id=?",batchID).Scan(&summary)
+ input,err:=r.exportBatch(ctx,batchID)
  var output json.RawMessage
- if err==nil{output,err=executor.execute(ctx,script,json.RawMessage(summary))}
+ if err==nil{output,err=executor.execute(ctx,script,input)}
  if err==nil&&!json.Valid(output){err=errors.New("invalid analysis output")}
  r.mu.Lock();defer r.mu.Unlock()
  finish,c:=context.WithTimeout(context.Background(),2*time.Second);defer c()
