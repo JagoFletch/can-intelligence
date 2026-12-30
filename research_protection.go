@@ -37,6 +37,7 @@ func researchResourceReasonWithRecovery(recovering bool)string{
 func(r *researchService) guardedCycle(parent context.Context,work func(context.Context)){
  ctx,cancel:=context.WithCancel(parent);defer cancel()
  reason:=researchPauseReason()
+ if reason==""{_,reason=probeResearchCore(ctx,false)}
  if reason!=""{r.setProtection(reason);return}
  r.mu.Lock();recovering:=r.protection!="";r.mu.Unlock()
  if recovering{
@@ -44,7 +45,8 @@ func(r *researchService) guardedCycle(parent context.Context,work func(context.C
  tick:=time.NewTicker(time.Second);defer tick.Stop()
  healthySince:=time.Time{}
  for healthySince.IsZero()||time.Since(healthySince)<30*time.Second{
- if why:=researchResourceReasonWithRecovery(true);why!=""{r.setProtection(why);return}
+ why:=researchResourceReasonWithRecovery(true);if why==""{_,why=probeResearchCore(ctx,true)}
+ if why!=""{r.setProtection(why);return}
  if healthySince.IsZero(){healthySince=time.Now()}
  select{case <-ctx.Done():return;case <-tick.C:}
  }
@@ -57,7 +59,8 @@ func(r *researchService) guardedCycle(parent context.Context,work func(context.C
  for{select{
  case <-ctx.Done():return
  case <-tick.C:
- if why:=researchPauseReason();why!=""{cancel();r.setProtection(why);return}
+ why:=researchPauseReason();if why==""{_,why=probeResearchCore(ctx,false)}
+ if why!=""{cancel();r.setProtection(why);return}
  }}
  }()
  work(ctx)
