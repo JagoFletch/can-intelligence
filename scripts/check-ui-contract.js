@@ -186,19 +186,25 @@ class FakeElement {
   replaceChildren(...items) { this.children=[]; this._text=''; this.append(...items); }
   addEventListener(type, callback) { this.listeners[type]=callback; }
   setAttribute(name, value) { this[name]=String(value); }
+  querySelector(selector) { return new FakeElement(selector); }
+  querySelectorAll() { return []; }
+  cloneNode() { return new FakeElement(this.tagName,this.id); }
 }
 const elements=new Map();
 const getElement=id=>{
   if(!elements.has(id))elements.set(id,new FakeElement('div',id));
   return elements.get(id);
 };
-const navButtons=['dashboard','signal-activity','discoveries'].map(view=>{
+const navButtons=['dashboard','signal-activity','discoveries','parking-calibration'].map(view=>{
   const item=new FakeElement('button');item.dataset.view=view;return item;
 });
-const sections=['dashboard','signal-activity','discoveries'].map(id=>getElement(id));
+const sections=['dashboard','signal-activity','discoveries','parking-calibration'].map(id=>getElement(id));
 const document={
   getElementById:getElement,
   createElement:tag=>new FakeElement(tag),
+  createElementNS:(_ns,tag)=>new FakeElement(tag),
+  addEventListener(){},
+  querySelector:selector=>navButtons.find(b=>selector===`nav [data-view="${b.dataset.view}"]`) || null,
   querySelectorAll:selector=>selector==='nav [data-view]'?navButtons:
     selector==='main > section'?sections:[]
 };
@@ -214,6 +220,8 @@ const apiData={
     database_frames:2,database_captures:1,database_messages:1,receiver_running:true,
     server_time:'2026-12-11T12:00:00Z',interface_exists:false,interface_state:'Not present'
   },
+  '/api/parking':{ready:false},
+  ...Object.fromEntries([0,1,2,3].map(i=>['/api/parking/calibration?sensor='+i,{samples:[],knots:[],saved_at:''}])),
   '/api/activity-preferences':{default_mode:'control'},
   '/api/activity-sessions':{sessions:[
     {id:1,status:'active',analysis_mode:'grid',interface:'can0',start_frame_id:1,started_at:'2026-12-11T12:00:00Z'},
@@ -256,7 +264,7 @@ const fakeFetch=async url=>{
 };
 const scriptMatch=main.match(/<script>\s*([\s\S]*?)\s*<\/script>/);
 assert.ok(scriptMatch,'Could not extract the page JavaScript');
-const context={document,fetch:fakeFetch,setInterval(){return 1;},clearInterval(){},performance:{now:()=>Date.now()},console,Date};
+const context={document,fetch:fakeFetch,setInterval(){return 1;},clearInterval(){},setTimeout,clearTimeout,AbortController,performance:{now:()=>Date.now()},console,Date};
 vm.runInNewContext(scriptMatch[1],context,{timeout:2000});
 const wait=()=>new Promise(resolve=>setTimeout(resolve,0));
 (async()=>{
