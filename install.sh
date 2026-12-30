@@ -77,15 +77,16 @@ systemctl disable --now hostapd.service 2>/dev/null || true
 systemctl mask hostapd.service
 systemctl daemon-reload
 systemd-analyze verify /etc/systemd/system/mileage-*.service /etc/systemd/system/can-intelligence.service
-# HOME mode starts NetworkManager on demand.
-systemctl disable NetworkManager.service NetworkManager-wait-online.service wpa_supplicant.service
+# The network supervisor manages the client and hotspot independently.
+systemctl disable NetworkManager-wait-online.service
+systemctl enable NetworkManager.service wpa_supplicant.service
 systemctl disable bluetooth.service sshswitch.service rpi-eeprom-update.service 2>/dev/null || true
 systemctl mask keyboard-setup.service systemd-binfmt.service
 systemctl enable ssh.service avahi-daemon.service
-systemctl enable mileage-network-verify.service mileage-network-select.service mileage-mode-publish.service mileage-can-interface-setup.service can-intelligence.service mileage-logger.service
+systemctl enable mileage-network-select.service mileage-can-interface-setup.service can-intelligence.service mileage-logger.service
 # Do not switch the network underneath the interactive installer.
-echo "Installation staged successfully. Reboot with the physical mode switch in HOME."
+echo "Installation staged successfully. Reboot with the physical switch in automatic mode."
 echo "Use the administrator account you configured. Web interface: http://$(hostname):8090"
-echo "VAN web interface: http://192.168.50.1:8090"
+echo "Hotspot web interface: http://192.168.50.1:8090"
 echo "Existing adapter identity checks are retained; fresh MS-CAN needs confirmation."
 echo "Reboot manually with sudo reboot when ready."
