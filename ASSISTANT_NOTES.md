@@ -6,12 +6,14 @@ Keep these notes concise and aligned with the current project design. Do not res
 
 The application is a **manual CAN investigation tool**. Automatic interpretation and analysis have been retired.
 
-The only navigation sections are:
+The CAN navigation sections are:
 1. Overview
 2. Signal Activity
 3. Discoveries
 
-Automatic CAN reception, interface preparation and raw-frame storage remain active. The receiver is independent of activity sessions and must not be started or stopped by the Signal Activity controls.
+Parking and the general settings cog are additional controls.
+
+Automatic CAN reception and interface preparation remain active; raw-frame storage is session-only. The receiver is independent of activity sessions and must not be started or stopped by the Signal Activity controls.
 
 ### Signal Activity modes
 
@@ -56,7 +58,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 ## Repository and operating boundaries
 
 - Work only in `JagoFletch/can-intelligence`.
-- Implementation branch: `feature/dual-signal-activity-modes`; pull request #21 is a draft against `feature/unified-capture-controller`.
+- Concurrent networking development branch: `feature/concurrent-networking`, based on `feature/unified-capture-controller` at 447a1a3.
 - Inspect committed/pushed GitHub source rather than asking the user to paste source code.
 - Do not start physical CAN capture or perform vehicle tests during code changes. Never transmit CAN unless the user has explicitly authorised the specific test. The user has explicitly authorised bounded, read-only UDS odometer reads, including IPC DID `0x6180`; do not broaden this authorisation to other diagnostic or control requests.
 - Do not deploy to the Raspberry Pi without explicit user approval.
@@ -69,14 +71,16 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 - Service: `can-intelligence`; HTTP port 8090; health endpoint `/api/health`.
 - Database: `/var/lib/can-intelligence/can-intelligence.db`.
 - Pi: Raspberry Pi 3, Debian 13/Trixie arm64, Go 1.24.4.
-- The Pi has **not** received the current manual-workflow redesign. Do not assume its checkout or schema is current.
+- Last verified deployed checkout: `feature/unified-capture-controller` at 447a1a3. The concurrent networking branch is not deployed until explicitly approved.
 - Before deployment, verify branch, local commit, upstream commit and clean worktree. Back up the live executable only; do not back up the large SQLite database during routine updates. Verify the executable backup, deploy, restart and verify health/capture/session endpoints.
-- Preserve the existing automatic HOME/VAN network selection and receive-only HS-CAN setup.
+- Preserve receive-only HS-CAN and MS-CAN safeguards. Networking is now designed to be independent of CAN selection.
 
 ### SSH testing and CAN mode
 
-- The user can SSH to the Raspberry Pi through its own Wi-Fi hotspot while the Pi is in VAN mode, with the physical CANable adapters connected. Do not assume SSH requires HOME mode or ask the user to switch modes for SSH diagnostics.
-- HOME mode uses `vcan0`; VAN mode uses the physical Transit CAN interfaces. Interpret the reported mode in context and do not mistake a deliberate mode selection for a fault.
+- GPIO26 high selects automatic Wi-Fi plus hotspot; low selects forced hotspot only. Both allow physical CAN. Legacy API labels HOME/VAN refer only to virtual/physical CAN, not networking.
+- Physical CAN is default; /etc/mileage-can-mode may explicitly select VIRTUAL for bench testing. Do not infer CAN mode from Wi-Fi connectivity.
+- Hardware tests on 30 December confirmed concurrent wlan0 client and wlan1 hotspot, DHCP, web access, scanning across channels and explicit reconnection. Firmware rejects CSA; cross-channel restart remains an acceptance test.
+- Network settings are restricted to the direct hotspot address; do not expose the local HTTP application publicly. Never log Wi-Fi credentials.
 - For physical Transit CAN tests, keep both interfaces listen-only unless the user explicitly authorises a specific transmission.
 
 ## Confirmed Transit CAN adapter mapping and odometer testing
@@ -87,7 +91,7 @@ For the user's 2014 Ford Transit Mk8/V363, the confirmed physical assignments ar
 
 Keep pin pair, measured bitrate, adapter identity and logical interface distinct. These measured assignments supersede earlier test assumptions and any older notes that reverse the two bitrates. Both interfaces must be listen-only outside a specifically authorised diagnostic test.
 
-The odometer discovery report's current explanatory notes state the correct mapping above. Historical JSON reports are immutable evidence of the test as it ran: an older report may still contain the previously reversed explanatory note and must not be rewritten to make it appear that the old test used the corrected documentation. The 21 December 2026 report returned by `/api/odometer/report` was generated at 16:49, before the dedicated HS-CAN IPC DID `0x6180` discovery was deployed; it therefore cannot contain an `hs_ipc_6180` result. The new test must be explicitly run in VAN mode with both correctly identified adapters connected before drawing conclusions from that DID.
+The odometer discovery report's current explanatory notes state the correct mapping above. Historical JSON reports are immutable evidence of the test as it ran: an older report may still contain the previously reversed explanatory note and must not be rewritten to make it appear that the old test used the corrected documentation. The 21 December 2026 report returned by `/api/odometer/report` was generated at 16:49, before the dedicated HS-CAN IPC DID `0x6180` discovery was deployed; it therefore cannot contain an `hs_ipc_6180` result. The new test must be explicitly run in physical CAN mode with both correctly identified adapters connected before drawing conclusions from that DID.
 
 ## SSH session safety
 
