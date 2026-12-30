@@ -36,6 +36,7 @@ type researchStatus struct {
  LastPlanState string `json:"last_plan_state"`
  RequestsToday int `json:"requests_today"`
  MaxExecutions int64 `json:"max_executions"`
+ Experiments []researchExperiment `json:"experiments"`
 }
 
 func openResearch(path string, source *sql.DB) (*researchService,error) {
@@ -58,6 +59,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchCatalogue(db)}
  if err==nil{err=initResearchKnowledge(db)}
  if err==nil{err=initResearchFeedback(db)}
+ if err==nil{err=initResearchCandidates(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -77,6 +79,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s:=researchStatus{Enabled:r.enabled,State:r.state}
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
+ s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}
  s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")&&os.Getenv("CAN_RESEARCH_IMAGE")!=""
  s.LLMActive=r.enabled&&(r.state=="planning"||r.state=="reviewing")
  if err=r.db.QueryRowContext(ctx,"SELECT COALESCE((SELECT state FROM research_plans ORDER BY created_at DESC,batch_id DESC LIMIT 1),''),(SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)",time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02")).Scan(&s.LastPlanState,&s.RequestsToday);err!=nil{return s,err}
