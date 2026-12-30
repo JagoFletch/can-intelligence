@@ -1866,6 +1866,21 @@ $('diagnostic-lab').addEventListener('toggle',()=>{if($('diagnostic-lab').open&&
 loadDiagnosticEntries();
 let liveSignalState=null,liveSignalBusy=false,liveSignalSaving=false;
 function liveSignalNode(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=value;return el;}
+function gearGateWidget(signal){
+ const ns='http://www.w3.org/2000/svg';
+ const make=(name,attrs)=>{const el=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));return el;};
+ const active=signal.state==='live'&&signal.value!==null?(signal.value===-1?'R':String(signal.value)):'';
+ const svg=make('svg',{viewBox:'0 0 200 160',role:'img','aria-label':active?'Current gear '+active:'Current gear unknown'});
+ svg.style.cssText='display:block;width:100%;max-width:200px;height:auto;margin:6px auto;color:inherit';
+ svg.append(make('path',{d:'M25 48 V80 H175 M75 48 V112 M125 48 V112 M175 48 V112',fill:'none',stroke:'currentColor','stroke-opacity':'.55','stroke-width':7,'stroke-linecap':'square','stroke-linejoin':'miter'}));
+ for(const [label,x,y] of [['R',25,30],['1',75,30],['3',125,30],['5',175,30],['2',75,148],['4',125,148],['6',175,148]]){
+  const selected=label===active;
+  if(selected)svg.append(make('rect',{x:x-19,y:y-26,width:38,height:34,rx:7,fill:'#2675bc'}));
+  const text=make('text',{x,y,'text-anchor':'middle','font-size':28,'font-weight':800,fill:selected?'#ffffff':'currentColor',opacity:selected?1:.62});
+  text.textContent=label;svg.append(text);
+ }
+ return svg;
+}
 function renderLiveSignals(){
  const state=liveSignalState;if(!state)return;
  const widgets=$('live-signal-widgets'),options=$('live-signal-options'),discoveries=$('live-signal-discoveries');
@@ -1873,7 +1888,13 @@ function renderLiveSignals(){
  const byId=new Map(state.signals.map(s=>[s.id,s]));
  for(const id of state.selected){const s=byId.get(id);if(!s)continue;
   const cell=liveSignalNode('div');
-  cell.append(liveSignalNode('div','metric-label',s.name),liveSignalNode('div','diagnostic-overview-value',s.value===null?'—':Number(s.value).toFixed(s.precision)+' '+s.unit),liveSignalNode('div','metric-note',s.state==='live'?'Live · '+s.source:s.state));widgets.append(cell);
+  cell.append(liveSignalNode('div','metric-label',s.name));
+  if(s.id==='current_gear'){
+   cell.append(gearGateWidget(s),liveSignalNode('div','metric-note',s.state==='live'?'Inferred gear · '+s.source:'Gear unknown / stationary'));
+  }else{
+   cell.append(liveSignalNode('div','diagnostic-overview-value',s.value===null?'—':Number(s.value).toFixed(s.precision)+' '+s.unit),liveSignalNode('div','metric-note',s.state==='live'?'Live · '+s.source:s.state));
+  }
+  widgets.append(cell);
  }
  if(!widgets.children.length)widgets.append(liveSignalNode('div','metric-note','Choose which live discoveries to show.'));
  for(const s of state.signals){
