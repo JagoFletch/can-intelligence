@@ -45,7 +45,7 @@ func(r *researchService) objectiveStep(parent context.Context)error{
  defer func(){cancel();r.mu.Lock();r.cancel=nil;if r.enabled{r.state="gathering"};r.mu.Unlock()}()
  var o investigationObjective
  err:=r.db.QueryRowContext(ctx,`SELECT id,signal,goal,state,priority FROM research_objectives
- WHERE state IN ('queued','researching','testing')
+ WHERE id=(SELECT objective_id FROM research_selection WHERE id=1) AND state IN ('queued','researching','testing')
  ORDER BY CASE WHEN state='queued' THEN 0 ELSE 1 END,priority DESC,updated_at,id LIMIT 1`).Scan(&o.ID,&o.Signal,&o.Goal,&o.State,&o.Priority)
  if errors.Is(err,sql.ErrNoRows){return nil};if err!=nil{return err}
  decoders,err:=r.installedDecoders(ctx);if err!=nil{return err}
