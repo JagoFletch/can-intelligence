@@ -3,6 +3,7 @@ name: Go tests
 on:
   push:
     branches:
+      - feature/ai-bridge
       - feature/automatic-mileage-sync
       - feature/concurrent-networking
       - feature/message-discovery
