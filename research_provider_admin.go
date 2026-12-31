@@ -87,7 +87,7 @@ func(r *researchService) startProviderTest(w http.ResponseWriter,req *http.Reque
  var count int
  err=r.db.QueryRowContext(req.Context(),`SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day).Scan(&count)
  if err!=nil{writeJSON(w,503,map[string]string{"error":"Request allowance unavailable"});return}
- if count>=config.DailyLimit{writeJSON(w,409,map[string]string{"error":"Daily AI request allowance reached"});return}
+ if config.allowanceReached(count){writeJSON(w,409,map[string]string{"error":"Daily AI request allowance reached"});return}
  result,err:=r.db.ExecContext(req.Context(),"INSERT INTO research_objective_steps(objective_id,kind,request,state,day) VALUES(0,'provider_test','{}','running',?)",day)
  if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not reserve test request"});return}
  id,err:=result.LastInsertId();if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not reserve test request"});return}
