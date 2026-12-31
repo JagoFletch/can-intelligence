@@ -2,6 +2,10 @@ package main
 
 import (
  "context"
+ "crypto/rand"
+ "crypto/subtle"
+ "sync"
+ "time"
  "crypto/sha256"
  "database/sql"
  "encoding/hex"
@@ -88,4 +92,27 @@ func revokeTransmissionApproval(ctx context.Context,db *sql.DB,digest string)err
  n,err:=result.RowsAffected();if err!=nil{return err};if n!=1{return errors.New("active approval not found")}
  if _,err=tx.ExecContext(ctx,"INSERT INTO transmission_audit(scope_digest,action,reason) VALUES(?,'revoked','Approval withdrawn')",digest);err!=nil{return err}
  return tx.Commit()
+}
+
+// An operator's explicit one-use acknowledgement is necessary but not
+// sufficient for authorisation. Never persist or reuse a test challenge.
+type transmissionConfirmation struct {
+ mu sync.Mutex
+ token [32]byte
+ scope string
+ expires time.Time
+}
+func(c *transmissionConfirmation) issue(scope string,now time.Time)(string,error){
+ c.mu.Lock();defer c.mu.Unlock()
+ c.scope="";c.expires=time.Time{}
+ if _,err:=rand.Read(c.token[:]);err!=nil{return "",err}
+ c.scope=scope;c.expires=now.Add(45*time.Second)
+ return hex.EncodeToString(c.token[:]),nil
+}
+func(c *transmissionConfirmation) consume(scope,token string,now time.Time)bool{
+ c.mu.Lock();defer c.mu.Unlock()
+ decoded,err:=hex.DecodeString(token)
+ if err!=nil||len(decoded)!=32||c.scope==""||c.scope!=scope||!now.Before(c.expires)||subtle.ConstantTimeCompare(c.token[:],decoded)!=1{return false}
+ c.scope="";c.expires=time.Time{};c.token=[32]byte{}
+ return true
 }
