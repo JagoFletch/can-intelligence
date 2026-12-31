@@ -39,3 +39,20 @@ func TestResearchFallbackRespectsDailyBudget(t *testing.T){
  _,err=r.requestWithFallbackUsing(ctx,"recursive/flint-v1.1:free","test-key","system","input",func(context.Context,string,string,string,string)(string,error){calls++;return "",&researchProviderError{Status:429}})
  if err==nil||calls!=1{t.Fatalf("budget exceeded: calls=%d err=%v",calls,err)}
 }
+
+func TestResearchFreeDailyAllowance(t *testing.T){
+ c:=researchProviderConfig{Provider:"openrouter",Model:"recursive/flint-v1.1:free",Key:"synthetic-test-key"}
+ for _,limit:=range []int{1,10,20,50,100}{
+ c.DailyLimit=limit
+ if err:=validateResearchProviderConfig(c);err!=nil{t.Fatalf("free allowance %d rejected: %v",limit,err)}
+ }
+ for _,limit:=range []int{0,101}{
+ c.DailyLimit=limit
+ if err:=validateResearchProviderConfig(c);err==nil{t.Fatalf("invalid allowance %d accepted",limit)}
+ }
+ c.DailyLimit=100
+ for _,model:=range []string{"paid-model","openrouter/auto","openrouter/free"}{
+ c.Model=model
+ if err:=validateResearchProviderConfig(c);err==nil{t.Fatalf("unapproved model %s accepted",model)}
+ }
+}
