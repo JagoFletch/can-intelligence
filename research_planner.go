@@ -11,6 +11,7 @@ import (
  "net/http"
  "os"
  "strings"
+ "strconv"
  "time"
 )
 
@@ -89,7 +90,7 @@ func requestResearchScript(ctx context.Context,model,key,summary string)(string,
 
 func requestResearchJSON(ctx context.Context,model,key,system,summary string)(string,error){
  payload,err:=json.Marshal(map[string]any{
- "model":model,"max_tokens":1200,
+ "model":model,"max_tokens":2200,
  "messages":[]map[string]string{
  {"role":"system","content":system},
  {"role":"user","content":summary}},
@@ -98,11 +99,15 @@ func requestResearchJSON(ctx context.Context,model,key,system,summary string)(st
  if err!=nil{return "",err}
  req,err:=http.NewRequestWithContext(ctx,"POST","https://openrouter.ai/api/v1/chat/completions",bytes.NewReader(payload));if err!=nil{return "",err}
  req.Header.Set("Authorization","Bearer "+key);req.Header.Set("Content-Type","application/json")
- client:=&http.Client{Timeout:25*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
- res,err:=client.Do(req);if err!=nil{return "",errors.New("Provider connection failed")};defer res.Body.Close()
- if res.StatusCode!=200{return "",fmt.Errorf("Provider HTTP %d",res.StatusCode)}
+ client:=&http.Client{Timeout:30*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+ res,err:=client.Do(req);if err!=nil{if errors.Is(err,context.DeadlineExceeded){return "",errors.New("Provider response timed out")};return "",errors.New("Provider connection failed")};defer res.Body.Close()
+ if res.StatusCode!=200{var retry time.Duration;header:=res.Header.Get("Retry-After");if n,e:=strconv.Atoi(header);e==nil&&n>0&&n<=86400{retry=time.Duration(n)*time.Second}else if t,e:=http.ParseTime(header);e==nil{retry=time.Until(t)};return "",&researchProviderError{Status:res.StatusCode,RetryAfter:retry}}
  b,err:=io.ReadAll(io.LimitReader(res.Body,65537));if err!=nil||len(b)>65536{return "",errors.New("Invalid provider response size")}
- var response struct{Choices []struct{Message struct{Content string `json:"content"`} `json:"message"`} `json:"choices"`}
+ var response struct{Choices []struct{FinishReason string `json:"finish_reason"`;Message struct{Content string `json:"content"`} `json:"message"`} `json:"choices"`}
  if json.Unmarshal(b,&response)!=nil||len(response.Choices)==0{return "",errors.New("Invalid provider response")}
- return response.Choices[0].Message.Content,nil
+ choice:=response.Choices[0]
+ if choice.FinishReason=="length"{return "",errors.New("Provider returned truncated content")}
+ if strings.TrimSpace(choice.Message.Content)==""{return "",errors.New("Provider returned empty content")}
+ if !json.Valid([]byte(choice.Message.Content)){return "",errors.New("Provider returned invalid JSON")}
+ return choice.Message.Content,nil
 }
