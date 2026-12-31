@@ -24,7 +24,8 @@ const researchSocket="/run/can-research/control.sock"
 func runResearchDaemon(sourcePath string)error{
  if os.Geteuid()==0{return errors.New("research daemon must not run as root")}
  ctx,stop:=signal.NotifyContext(context.Background(),syscall.SIGINT,syscall.SIGTERM);defer stop()
- readyAt:=time.Now().Add(researchStartupDelay)
+ var startup atomic.Value
+ startup.Store(researchStartupStatus{Reason:"Initialising research database"})
  source,err:=sql.Open("sqlite3",sourcePath+"?mode=ro&_query_only=1&_busy_timeout=500");if err!=nil{return err}
  defer source.Close();source.SetMaxOpenConns(1)
  path:=os.Getenv("CAN_RESEARCH_DB");if path==""{path="/var/lib/can-research/research.db"}
@@ -36,24 +37,37 @@ func runResearchDaemon(sourcePath string)error{
  var ready atomic.Bool
  mux:=http.NewServeMux();mux.HandleFunc("/api/research/status",func(w http.ResponseWriter,req *http.Request){
  if ready.Load(){r.handle(w,req);return}
- r.handleResearchWarmup(w,req,readyAt)
+ state:=startup.Load().(researchStartupStatus)
+ r.handleResearchWarmupStatus(w,req,state)
  })
  mux.HandleFunc("/internal/validated-decoders",r.handleRegisteredDecoders)
- mux.HandleFunc("/internal/provider-admin",r.handleProviderAdmin)
+ mux.HandleFunc("/internal/provider-admin",func(w http.ResponseWriter,req *http.Request){if !ready.Load(){writeJSON(w,503,map[string]string{"error":"Research waiting for startup checks"});return};r.handleProviderAdmin(w,req)})
  mux.HandleFunc("/internal/exchange",func(w http.ResponseWriter,req *http.Request){if !ready.Load(){writeJSON(w,503,map[string]string{"error":"Research warming up"});return};r.handleResearchExchange(w,req)})
  mux.HandleFunc("/internal/notifications",func(w http.ResponseWriter,req *http.Request){if !ready.Load(){writeJSON(w,503,map[string]string{"error":"Research warming up"});return};r.handleResearchNotifications(w,req)})
  server:=&http.Server{Handler:mux,ReadHeaderTimeout:2*time.Second,ReadTimeout:5*time.Second,WriteTimeout:6*time.Second,IdleTimeout:5*time.Second,MaxHeaderBytes:8192}
  done:=make(chan struct{})
- startupError:=make(chan error,1)
  go func(){defer close(done)
- timer:=time.NewTimer(time.Until(readyAt));defer timer.Stop()
- select{case <-ctx.Done():return;case <-timer.C:}
- if err:=source.PingContext(ctx);err!=nil{startupError<-err;return}
+ ticker:=time.NewTicker(time.Second);defer ticker.Stop()
+ var gate researchStartupGate
+ for {
+ if ctx.Err()!=nil{return}
+ reason:=researchResourceReasonWithRecovery(true)
+ if reason==""{_,reason=probeResearchCore(ctx,true)}
+ if reason==""{
+ check,cancel:=context.WithTimeout(ctx,750*time.Millisecond)
+ if err:=source.PingContext(check);err!=nil{reason="Waiting for source database"}
+ cancel()
+ }
+ state,healthy:=gate.observe(time.Now(),reason)
+ startup.Store(state)
+ if healthy{break}
+ select{case <-ctx.Done():return;case <-ticker.C:}
+ }
  ready.Store(true)
  r.run(ctx)
  }()
  served:=make(chan error,1);go func(){served<-server.Serve(listener)}()
- select{case <-ctx.Done():case err=<-served:stop();case err=<-startupError:stop()}
+ select{case <-ctx.Done():case err=<-served:stop();}
  shutdown,cancel:=context.WithTimeout(context.Background(),8*time.Second);defer cancel()
  _=server.Shutdown(shutdown)
  select{case <-done:case <-shutdown.Done():return shutdown.Err()}
@@ -89,7 +103,26 @@ func proxyResearchStatus(w http.ResponseWriter,r *http.Request){
 
 // Warmup exposes only the persistent enable preference. No investigation,
 // source query, experiment, or script may run before the startup deadline.
+type researchStartupStatus struct {
+ Reason string
+ Seconds int64
+ Checking bool
+}
+const researchStartupStable=5*time.Second
+type researchStartupGate struct{since time.Time}
+func(g *researchStartupGate) observe(now time.Time,reason string)(researchStartupStatus,bool){
+ if reason!=""{g.since=time.Time{};return researchStartupStatus{Reason:reason},false}
+ if g.since.IsZero(){g.since=now}
+ remaining:=researchStartupStable-now.Sub(g.since)
+ if remaining<=0{return researchStartupStatus{Checking:true},true}
+ return researchStartupStatus{Checking:true,Seconds:int64((remaining+time.Second-1)/time.Second)},false
+}
+// Retain the deadline helper for existing isolated control tests.
 func(r *researchService) handleResearchWarmup(w http.ResponseWriter,req *http.Request,readyAt time.Time){
+ remaining:=int64(time.Until(readyAt).Seconds()+0.999);if remaining<0{remaining=0}
+ r.handleResearchWarmupStatus(w,req,researchStartupStatus{Seconds:remaining,Checking:true})
+}
+func(r *researchService) handleResearchWarmupStatus(w http.ResponseWriter,req *http.Request,state researchStartupStatus){
  w.Header().Set("Cache-Control","no-store")
  if req.Method==http.MethodPost{
  if !strings.HasPrefix(req.Header.Get("Content-Type"),"application/json")||req.Header.Get("X-Research-Control")!="1"{writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
@@ -100,6 +133,5 @@ func(r *researchService) handleResearchWarmup(w http.ResponseWriter,req *http.Re
  if err:=r.setEnabled(ctx,*input.Enabled);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save setting"});return}
  }else if req.Method!=http.MethodGet{writeJSON(w,405,map[string]string{"error":"Method not allowed"});return}
  r.mu.Lock();enabled:=r.enabled;r.mu.Unlock()
- remaining:=int64(time.Until(readyAt).Seconds()+0.999);if remaining<0{remaining=0}
- writeJSON(w,200,map[string]any{"state":"starting","ready":false,"control_ready":true,"enabled":enabled,"startup_seconds":remaining,"server_time":time.Now().Unix(),"llm_activity":"Research is warming up; your preference is saved."})
+ writeJSON(w,200,map[string]any{"state":"starting","ready":false,"control_ready":true,"enabled":enabled,"startup_seconds":state.Seconds,"startup_checking":state.Checking,"startup_reason":state.Reason,"server_time":time.Now().Unix(),"llm_activity":"Research is checking startup readiness; your preference is saved."})
 }
