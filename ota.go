@@ -37,6 +37,12 @@ func otaStatus()map[string]any{
  s["busy"]=otaActive()
  return s
 }
+func handleOTAMaintenance(w http.ResponseWriter,r *http.Request){
+ if r.Method!=http.MethodGet{writeJSON(w,405,map[string]string{"error":"GET required"});return}
+ active:=false
+ if raw,e:=os.ReadFile(filepath.Join(otaStateDir,"status.json"));e==nil&&len(raw)<8192{var s struct{State string};if json.Unmarshal(raw,&s)==nil{active=s.State=="installing"&&otaActive()}}
+ writeJSON(w,200,map[string]bool{"installing":active})
+}
 func otaAccess(r *http.Request)bool{
  // Only an authenticated SSH tunnel can authorise executable changes.
  return researchAdminLoopback(r)
