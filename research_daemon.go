@@ -39,6 +39,7 @@ func runResearchDaemon(sourcePath string)error{
  r.handleResearchWarmup(w,req,readyAt)
  })
  mux.HandleFunc("/internal/validated-decoders",r.handleRegisteredDecoders)
+ mux.HandleFunc("/internal/provider-admin",r.handleProviderAdmin)
  server:=&http.Server{Handler:mux,ReadHeaderTimeout:2*time.Second,ReadTimeout:5*time.Second,WriteTimeout:6*time.Second,IdleTimeout:5*time.Second,MaxHeaderBytes:8192}
  done:=make(chan struct{})
  startupError:=make(chan error,1)
