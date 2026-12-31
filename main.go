@@ -125,6 +125,7 @@ func main() {
 	mux.HandleFunc("/api/signals/live", app.handleLiveSignals)
 	mux.HandleFunc("/api/fuel/calibration", app.handleFuelCalibration)
 	mux.HandleFunc("/api/interesting-places", app.handleInterestingPlaces)
+	mux.HandleFunc("/api/interesting-places/draft", app.handlePlaceDraft)
 	mux.HandleFunc("/api/signals/overview", app.handleLiveSignalOverview)
 	mux.HandleFunc("/api/parking", app.handleParkingReading)
 	mux.HandleFunc("/api/parking/calibration", app.handleParkingCalibration)
