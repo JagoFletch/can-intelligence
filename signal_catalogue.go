@@ -106,13 +106,14 @@ func(p *catalogueProfile) observe(f catalogueFrame,epoch uint64){
  if f.timestamp<p.FirstNS{p.FirstNS=f.timestamp}
  if f.timestamp>p.LastNS{p.LastNS=f.timestamp}
  delta:=f.timestamp-p.lastNS
- continuous:=!first&&p.session==f.session&&p.epoch==epoch&&p.lastNS>0&&delta>0&&delta<=catalogueGapNS
- if continuous{
- p.Comparisons++
+ sameStream:=!first&&p.session==f.session&&p.epoch==epoch&&p.lastNS>0&&delta>0
+ continuous:=sameStream&&delta<=catalogueGapNS
+ if sameStream{
  ns:=uint64(delta);p.Intervals++;p.IntervalTotalNS+=ns
  if p.IntervalMinNS==0||ns<p.IntervalMinNS{p.IntervalMinNS=ns}
  if ns>p.IntervalMaxNS{p.IntervalMaxNS=ns}
- }else{p.highStart=[64]int64{}}
+ }
+ if continuous{p.Comparisons++}else{p.highStart=[64]int64{}}
  changed:=false
  for i:=0;i<f.key.DLC;i++{
  v:=f.data[i];b:=&p.Bytes[i]
@@ -232,8 +233,8 @@ func(c *signalCatalogue) handle(w http.ResponseWriter,r *http.Request){
  for i:=range d.Profiles{p:=&d.Profiles[i];if bus==""||bus==p.Key.Bus{profiles=append(profiles,p)}}
  // Cheap deterministic prioritisation. This is not signal identification.
  score:=func(p *catalogueProfile)float64{
- if p.Observations<10||p.Comparisons<5{return -1}
- if mode=="rare"{best:=0.0;for _,b:=range p.Bits[:p.Key.DLC*8]{if b.CompletedHigh==0||b.Changes==0{continue};f:=float64(b.Ones)/float64(p.Observations);if f<0.1{v:=float64(b.CompletedHigh)/(1+float64(b.Changes));if v>best{best=v}}};return best}
+ if p.Observations<10{return -1}
+ if mode=="rare"{best:=0.0;for _,b:=range p.Bits[:p.Key.DLC*8]{if b.CompletedHigh==0||b.Changes==0{continue};f:=float64(b.Ones)/float64(p.Observations);if f<0.1{v:=float64(b.CompletedHigh)/(1+float64(b.Changes));if v>best{best=v}}};if best==0&&p.Intervals>0&&p.IntervalMaxNS>=uint64(5*time.Second){return 0.01};return best}
  var mask uint64;for i,b:=range p.Bits[:p.Key.DLC*8]{if b.Ones>0&&b.Ones<p.Observations{mask|=1<<uint(i)}};return float64(bits.OnesCount64(mask))
  }
  scores:=make(map[*catalogueProfile]float64,len(profiles));for _,p:=range profiles{scores[p]=score(p)}
