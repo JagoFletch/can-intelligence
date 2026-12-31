@@ -16,6 +16,9 @@ type researchProviderConfig struct{
  Key string
  Paid bool
  DailyLimit int
+ DailyBudgetPence int64
+ MonthlyBudgetPence int64
+ ReservePence int64
 }
 
 func loadResearchProviderConfig()(researchProviderConfig,error){
@@ -30,11 +33,14 @@ func loadResearchProviderConfig()(researchProviderConfig,error){
  if v:=os.Getenv("CAN_RESEARCH_DAILY_LIMIT");v!=""{
  n,e:=strconv.Atoi(v);if e!=nil||n<1||n>100{return c,errors.New("Invalid daily request limit")};c.DailyLimit=n
  }
+ for name,target:=range map[string]*int64{"CAN_RESEARCH_DAILY_BUDGET_PENCE":&c.DailyBudgetPence,"CAN_RESEARCH_MONTHLY_BUDGET_PENCE":&c.MonthlyBudgetPence,"CAN_RESEARCH_RESERVE_PENCE":&c.ReservePence}{if v:=os.Getenv(name);v!=""{n,e:=strconv.ParseInt(v,10,64);if e!=nil{return c,errors.New("Invalid GBP budget")};*target=n}}
  if path:=researchProviderConfigPath();path!=""{if saved,err:=readResearchProviderConfig(path);err==nil{return saved,validateResearchProviderConfig(saved)}else if !os.IsNotExist(err){return researchProviderConfig{},errors.New("Saved provider configuration unavailable")}}
  return c,validateResearchProviderConfig(c)
 }
 
 func validateResearchProviderConfig(c researchProviderConfig)error{
+ if c.DailyBudgetPence<0||c.DailyBudgetPence>10000000||c.MonthlyBudgetPence<0||c.MonthlyBudgetPence>10000000||c.ReservePence<0||c.ReservePence>10000000{return errors.New("Invalid GBP budget")}
+ if researchPaidCall(c.Provider,c.Model)&&c.Paid&&(c.ReservePence<1||c.DailyBudgetPence<c.ReservePence||c.MonthlyBudgetPence<c.ReservePence){return errors.New("Set a daily and monthly GBP budget and per-request reservation")}
  if c.DailyLimit<1||c.DailyLimit>100{return errors.New("Invalid daily request limit")}
  if c.Provider=="openrouter"&&!c.Paid&&c.DailyLimit>10{return errors.New("Free research limit must not exceed 10")}
  if c.Key==""||len(c.Key)>2048||!validResearchModel(c.Model){return errors.New("Provider credentials or model missing or invalid")}
@@ -58,12 +64,15 @@ type researchProviderSettings struct{
  Model string `json:"model"`
  Paid bool `json:"paid_authorised"`
  DailyLimit int `json:"daily_limit"`
+ DailyBudgetPence int64 `json:"daily_budget_pence"`
+ MonthlyBudgetPence int64 `json:"monthly_budget_pence"`
+ ReservePence int64 `json:"reserve_pence"`
  Configured bool `json:"configured"`
  Note string `json:"note"`
 }
 func researchProviderPublicSettings()researchProviderSettings{
  c,err:=loadResearchProviderConfig()
- s:=researchProviderSettings{Provider:c.Provider,Model:c.Model,Paid:c.Paid,DailyLimit:c.DailyLimit,Configured:err==nil}
+ s:=researchProviderSettings{Provider:c.Provider,Model:c.Model,Paid:c.Paid,DailyLimit:c.DailyLimit,DailyBudgetPence:c.DailyBudgetPence,MonthlyBudgetPence:c.MonthlyBudgetPence,ReservePence:c.ReservePence,Configured:err==nil}
  if !validResearchModel(s.Model){s.Model=""}
  if s.Provider!="openrouter"&&s.Provider!="openai"&&s.Provider!="anthropic"{s.Provider="unconfigured"}
  if err!=nil{s.Note=err.Error()}
