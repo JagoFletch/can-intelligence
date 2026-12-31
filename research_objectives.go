@@ -15,6 +15,7 @@ type investigationObjective struct {
  Goal string `json:"goal"`
  State string `json:"state"`
  Priority int `json:"priority"`
+ Advice opportunityAdvice `json:"advice"`
 }
 type investigationSource struct {
  URL string `json:"url"`
@@ -73,7 +74,13 @@ func(r *researchService) objectives(ctx context.Context)([]investigationObjectiv
  if err!=nil{return nil,err};defer rows.Close()
  out:=make([]investigationObjective,0)
  for rows.Next(){var o investigationObjective;if err=rows.Scan(&o.ID,&o.Signal,&o.Goal,&o.State,&o.Priority);err!=nil{return nil,err};out=append(out,o)}
- return out,rows.Err()
+ if err=rows.Err();err!=nil{return nil,err};rows.Close()
+ for i:=range out{ o:=&out[i];o.Advice.Requires=[]string{};o.Advice.Unlocks=o.Priority
+ if err=r.db.QueryRowContext(ctx,"SELECT origin,baseline FROM research_opportunity_advice WHERE objective_id=?",o.ID).Scan(&o.Advice.Origin,&o.Advice.Baseline);err!=nil{return nil,err}
+ deps,e:=r.db.QueryContext(ctx,`SELECT p.signal FROM research_opportunity_dependencies d JOIN research_objectives p ON p.id=d.prerequisite_id WHERE d.objective_id=? ORDER BY p.signal`,o.ID);if e!=nil{return nil,e}
+ for deps.Next(){var name string;if e=deps.Scan(&name);e!=nil{deps.Close();return nil,e};o.Advice.Requires=append(o.Advice.Requires,name)};e=deps.Err();deps.Close();if e!=nil{return nil,e}
+ }
+ return out,nil
 }
 func(s investigationSource) validate()error{
  u,err:=url.Parse(s.URL);if err!=nil||u.Scheme!="https"||u.Hostname()==""||u.User!=nil||len(s.URL)>2048{return errors.New("HTTPS source citation required")}
