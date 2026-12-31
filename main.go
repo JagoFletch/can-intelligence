@@ -1217,6 +1217,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
     <div class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M3 18h7l5-10 5 16 4-8h5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
+  <button id="research-ai-indicator" type="button" hidden aria-label="Research active; open Research Centre" title="Research active" style="margin-left:auto;flex:none;padding:0;background:transparent;box-shadow:none"></button>
   <a href="/settings" aria-label="General settings" title="General settings" style="color:inherit;display:inline-flex;padding:8px;margin-left:auto"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z"/><circle cx="12" cy="12" r="3"/></svg></a>
   <div class="header-status" role="status"><span id="clock">Connecting…</span></div>
 </header>
@@ -1231,11 +1232,11 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 </nav>
 <main>
   <section id="research" hidden><style>
-#research-ai-indicator{display:inline-block;width:13px;height:13px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:middle;animation:research-spin 1.2s linear infinite;color:var(--accent)}
+#research-ai-indicator{display:inline-block;width:22px;height:22px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:middle;animation:research-spin 1.2s linear infinite;color:#478cff}
 #research-ai-indicator[hidden]{display:none!important}
 @keyframes research-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#research-ai-indicator{animation:none;border-right-color:currentColor}}
-</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-indicator" hidden aria-hidden="true"></span><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p><details style="margin-top:16px"><summary>Research settings</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="research-unlimited" type="checkbox" disabled> Unlimited</label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></div><h3>Investigation objectives</h3><div id="research-objectives"></div><h3>Information needed</h3><div id="research-observations"></div><h3>Local analysis results</h3><div id="research-script-reviews"></div><h3>Suggested experiments</h3><div id="research-experiments"><p class="metric-note">No experiments available.</p></div><h3>Independent validation</h3><div id="research-validation"></div><h3>New discoveries</h3><div id="research-registered"></div></section>
+</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p><details style="margin-top:16px"><summary>Research settings</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="research-unlimited" type="checkbox" disabled> Unlimited</label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></div><h3>Investigation objectives</h3><div id="research-objectives"></div><h3>Information needed</h3><div id="research-observations"></div><h3>Local analysis results</h3><div id="research-script-reviews"></div><h3>Suggested experiments</h3><div id="research-experiments"><p class="metric-note">No experiments available.</p></div><h3>Independent validation</h3><div id="research-validation"></div><h3>New discoveries</h3><div id="research-registered"></div></section>
   <section id="dashboard">
     <div class="overview-top">
       <div><div class="eyebrow">Ford Transit · 2014</div><h2>Overview</h2></div>
@@ -1513,9 +1514,9 @@ document.querySelectorAll('nav [data-view]').forEach(button => {
 });
 let researchBusy=false;
 function renderResearchAgent(s){
- const active=s.llm_active===true;
+ const active=s.llm_active===true||['objective_testing','analysing','experiment_analysis'].includes(s.state);
  $('research-ai-indicator').hidden=!active;
- const label=active?'Thinking':s.ready===false?(s.state==='starting'?'Starting':'Unavailable'):!s.enabled?'Disabled':s.state==='analysing'?'Local analysis':!s.llm_configured?'Setup required':s.requests_today>=10?'Allowance reached':'Waiting';
+ const label=s.llm_active===true?'Thinking':s.state==='objective_testing'?'Investigating':s.state==='experiment_analysis'?'Comparing evidence':s.ready===false?(s.state==='starting'?'Starting':'Unavailable'):!s.enabled?'Disabled':s.state==='analysing'?'Local analysis':!s.llm_configured?'Setup required':s.requests_today>=10?'Allowance reached':'Waiting';
  setText('research-ai-state',label);
  setText('research-ai-activity',s.llm_activity||(label==='Starting'?'Waiting for the deferred research service.':'Research service unavailable.'));
  setText('research-ai-budget',s.llm_configured&&typeof s.requests_today==='number'?'Daily AI requests: '+s.requests_today+' / 10 (UTC)':'');
@@ -1737,6 +1738,13 @@ $('research-enable').addEventListener('change',async function(){
  finally{researchBusy=false;await refreshResearch();}
 });
 document.querySelector('nav [data-view="research"]').addEventListener('click',refreshResearch);
+$('research-ai-indicator').addEventListener('click',()=>document.querySelector('nav [data-view="research"]').click());
+async function refreshGlobalResearch(){
+ if(researchBusy||!$('research').hidden)return;
+ try{const response=await fetch('/api/research/status',{cache:'no-store'});if(!response.ok)throw Error('Unavailable');const s=await response.json();if($('research').hidden&&!researchBusy)renderResearchAgent(s);}catch(e){$('research-ai-indicator').hidden=true;}
+}
+setInterval(refreshGlobalResearch,5000);
+refreshGlobalResearch();
 setInterval(()=>{if(!$('research').hidden&&(researchStarting||Date.now()-researchLastRefresh>=5000))refreshResearch();},1000);
 $('manual-message-search').addEventListener('input',event=>{manualMessageFilter=event.target.value.trim().toLowerCase();renderManualActivity();});
 $('manual-discovery-search').addEventListener('input',event=>{manualDiscoveryFilter=event.target.value.trim().toLowerCase();renderManualDiscoveries();});
