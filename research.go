@@ -146,7 +146,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  case r.state=="awaiting_objective_planner":s.LLMActivity="Waiting for the objective-driven investigation planner. Sequential historical scanning is disabled."
  case r.state=="worker_error":s.LLMActivity="Local research encountered an error. Waiting to retry."
  case s.SelectedObjective==0:s.LLMActivity="Choose an investigation to start. No objective is selected."
- case s.RequestsToday>=s.ProviderSettings.DailyLimit:s.LLMActivity="Daily AI request allowance reached. Local processing can continue."
+ case s.ProviderSettings.DailyLimit>0&&s.RequestsToday>=s.ProviderSettings.DailyLimit:s.LLMActivity="Daily AI request allowance reached. Local processing can continue."
  case s.LastPlanState=="failed":s.LLMActivity="The last AI request was unsuccessful. Waiting for the next eligible investigation."
  case s.LastPlanState=="interrupted"||s.LastPlanState=="requested":s.LLMActivity="The last AI investigation was interrupted."
  default:s.LLMActivity="Waiting for the next eligible investigation step."
