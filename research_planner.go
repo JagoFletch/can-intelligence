@@ -89,25 +89,51 @@ func requestResearchScript(ctx context.Context,model,key,summary string)(string,
 }
 
 func requestResearchJSON(ctx context.Context,model,key,system,summary string)(string,error){
- payload,err:=json.Marshal(map[string]any{
+ return requestResearchProviderJSON(ctx,"openrouter",model,key,system,summary)
+}
+
+func requestResearchProviderJSON(ctx context.Context,provider,model,key,system,summary string)(string,error){
+ endpoint:="https://openrouter.ai/api/v1/chat/completions"
+ payload:=map[string]any{
  "model":model,"max_tokens":2200,
- "messages":[]map[string]string{
- {"role":"system","content":system},
- {"role":"user","content":summary}},
+ "messages":[]map[string]string{{"role":"system","content":system},{"role":"user","content":summary}},
  "response_format":map[string]string{"type":"json_object"},
- })
- if err!=nil{return "",err}
- req,err:=http.NewRequestWithContext(ctx,"POST","https://openrouter.ai/api/v1/chat/completions",bytes.NewReader(payload));if err!=nil{return "",err}
- req.Header.Set("Authorization","Bearer "+key);req.Header.Set("Content-Type","application/json")
+ }
+ switch provider{
+ case "openrouter":
+ case "openai":
+ endpoint="https://api.openai.com/v1/chat/completions"
+ delete(payload,"max_tokens");payload["max_completion_tokens"]=2200
+ case "anthropic":
+ endpoint="https://api.anthropic.com/v1/messages"
+ payload=map[string]any{"model":model,"max_tokens":2200,"system":system+" Return a single valid JSON object without Markdown fences.","messages":[]map[string]string{{"role":"user","content":summary}}}
+ default:return "",errors.New("Unsupported AI provider")
+ }
+ data,err:=json.Marshal(payload);if err!=nil{return "",err}
+ req,err:=http.NewRequestWithContext(ctx,"POST",endpoint,bytes.NewReader(data));if err!=nil{return "",err}
+ if provider=="anthropic"{req.Header.Set("x-api-key",key);req.Header.Set("anthropic-version","2023-06-01")}else{req.Header.Set("Authorization","Bearer "+key)}
+ req.Header.Set("Content-Type","application/json")
  client:=&http.Client{Timeout:30*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
  res,err:=client.Do(req);if err!=nil{if errors.Is(err,context.DeadlineExceeded){return "",errors.New("Provider response timed out")};return "",errors.New("Provider connection failed")};defer res.Body.Close()
  if res.StatusCode!=200{var retry time.Duration;header:=res.Header.Get("Retry-After");if n,e:=strconv.Atoi(header);e==nil&&n>0&&n<=86400{retry=time.Duration(n)*time.Second}else if t,e:=http.ParseTime(header);e==nil{retry=time.Until(t)};return "",&researchProviderError{Status:res.StatusCode,RetryAfter:retry}}
  b,err:=io.ReadAll(io.LimitReader(res.Body,65537));if err!=nil||len(b)>65536{return "",errors.New("Invalid provider response size")}
+ return parseResearchProviderJSON(provider,b)
+}
+
+func parseResearchProviderJSON(provider string,b []byte)(string,error){
+ var content string
+ if provider=="anthropic"{
+ var response struct{StopReason string `json:"stop_reason"`;Content []struct{Type string `json:"type"`;Text string `json:"text"`} `json:"content"`}
+ if json.Unmarshal(b,&response)!=nil||len(response.Content)==0{return "",errors.New("Invalid provider response")}
+ if response.StopReason=="max_tokens"{return "",errors.New("Provider returned truncated content")}
+ for _,block:=range response.Content{if block.Type=="text"{content+=block.Text}}
+ }else{
  var response struct{Choices []struct{FinishReason string `json:"finish_reason"`;Message struct{Content string `json:"content"`} `json:"message"`} `json:"choices"`}
  if json.Unmarshal(b,&response)!=nil||len(response.Choices)==0{return "",errors.New("Invalid provider response")}
- choice:=response.Choices[0]
- if choice.FinishReason=="length"{return "",errors.New("Provider returned truncated content")}
- if strings.TrimSpace(choice.Message.Content)==""{return "",errors.New("Provider returned empty content")}
- if !json.Valid([]byte(choice.Message.Content)){return "",errors.New("Provider returned invalid JSON")}
- return choice.Message.Content,nil
+ choice:=response.Choices[0];if choice.FinishReason=="length"{return "",errors.New("Provider returned truncated content")};content=choice.Message.Content
+ }
+ if strings.TrimSpace(content)==""{return "",errors.New("Provider returned empty content")}
+ var object map[string]json.RawMessage
+ if json.Unmarshal([]byte(content),&object)!=nil||object==nil{return "",errors.New("Provider returned invalid JSON")}
+ return content,nil
 }
