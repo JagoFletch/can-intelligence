@@ -93,6 +93,9 @@ func requestResearchJSON(ctx context.Context,model,key,system,summary string)(st
 }
 
 func requestResearchProviderJSON(ctx context.Context,provider,model,key,system,summary string)(string,error){
+ return requestResearchProviderJSONWithUsage(ctx,provider,model,key,system,summary,nil)
+}
+func requestResearchProviderJSONWithUsage(ctx context.Context,provider,model,key,system,summary string,usage *researchUsage)(string,error){
  endpoint:="https://openrouter.ai/api/v1/chat/completions"
  payload:=map[string]any{
  "model":model,"max_tokens":2200,
@@ -101,6 +104,7 @@ func requestResearchProviderJSON(ctx context.Context,provider,model,key,system,s
  }
  switch provider{
  case "openrouter":
+ payload["usage"]=map[string]bool{"include":true}
  case "openai":
  endpoint="https://api.openai.com/v1/chat/completions"
  delete(payload,"max_tokens");payload["max_completion_tokens"]=2200
@@ -117,6 +121,7 @@ func requestResearchProviderJSON(ctx context.Context,provider,model,key,system,s
  res,err:=client.Do(req);if err!=nil{if errors.Is(err,context.DeadlineExceeded){return "",errors.New("Provider response timed out")};return "",errors.New("Provider connection failed")};defer res.Body.Close()
  if res.StatusCode!=200{var retry time.Duration;header:=res.Header.Get("Retry-After");if n,e:=strconv.Atoi(header);e==nil&&n>0&&n<=86400{retry=time.Duration(n)*time.Second}else if t,e:=http.ParseTime(header);e==nil{retry=time.Until(t)};return "",&researchProviderError{Status:res.StatusCode,RetryAfter:retry}}
  b,err:=io.ReadAll(io.LimitReader(res.Body,65537));if err!=nil||len(b)>65536{return "",errors.New("Invalid provider response size")}
+ if usage!=nil{*usage=parseResearchUsage(provider,b)}
  return parseResearchProviderJSON(provider,b)
 }
 
