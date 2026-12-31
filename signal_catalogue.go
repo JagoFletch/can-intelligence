@@ -135,7 +135,7 @@ func(p *catalogueProfile) observe(f catalogueFrame,epoch uint64){
 
 func(c *signalCatalogue) load() catalogueDisk{
  empty:=catalogueDisk{Schema:1}
- f,err:=os.Open(c.path);if os.IsNotExist(err){return empty};if err!=nil{log.Printf("Signal catalogue unavailable: %v",err);return empty};defer f.Close()
+ f,err:=os.Open(c.path);if os.IsNotExist(err){return empty};if err!=nil{log.Printf("Signal catalogue unavailable: %v",err);return catalogueDisk{}};defer f.Close()
  data,err:=io.ReadAll(io.LimitReader(f,catalogueMaxFile+1))
  var d catalogueDisk
  if err!=nil||len(data)>catalogueMaxFile||json.Unmarshal(data,&d)!=nil||d.Schema!=1||len(d.Profiles)>catalogueMaxProfiles{
@@ -159,15 +159,16 @@ func(c *signalCatalogue) run(ctx context.Context){
  var previous,epochs [2]uint64
  var accepted,uncatalogued uint64
  dirty:=false
+ var lastSavedDrops uint64
  publish:=func(){
- if !dirty&&c.dropped.Load()==0{return}
+ if !dirty&&c.dropped.Load()==lastSavedDrops{return}
  // Separate bounded file: never acquire the main SQLite connection.
  next:=&catalogueDisk{Schema:1,Accepted:d.Accepted+accepted,Dropped:d.Dropped+c.dropped.Load(),Uncatalogued:d.Uncatalogued+uncatalogued,UpdatedAt:time.Now().Unix(),Profiles:make([]catalogueProfile,0,len(profiles))}
  for _,p:=range profiles{next.Profiles=append(next.Profiles,*p)}
  sort.Slice(next.Profiles,func(i,j int)bool{a,b:=next.Profiles[i].Key,next.Profiles[j].Key;if a.Bus!=b.Bus{return a.Bus<b.Bus};if a.ID!=b.ID{return a.ID<b.ID};if a.Extended!=b.Extended{return !a.Extended};return a.DLC<b.DLC})
  c.snapshot.Store(next)
  if err:=c.persist(next);err!=nil{log.Printf("Signal catalogue checkpoint failed (live decoding unaffected): %v",err);return}
- dirty=false
+ dirty=false;lastSavedDrops=c.dropped.Load()
  }
  ticker:=time.NewTicker(120*time.Second);defer ticker.Stop()
  batch:=0;started:=time.Now()
@@ -235,7 +236,8 @@ func(c *signalCatalogue) handle(w http.ResponseWriter,r *http.Request){
  if mode=="rare"{best:=0.0;for _,b:=range p.Bits[:p.Key.DLC*8]{if b.CompletedHigh==0||b.Changes==0{continue};f:=float64(b.Ones)/float64(p.Observations);if f<0.1{v:=float64(b.CompletedHigh)/(1+float64(b.Changes));if v>best{best=v}}};return best}
  var mask uint64;for i,b:=range p.Bits[:p.Key.DLC*8]{if b.Ones>0&&b.Ones<p.Observations{mask|=1<<uint(i)}};return float64(bits.OnesCount64(mask))
  }
- sort.SliceStable(profiles,func(i,j int)bool{return score(profiles[i])>score(profiles[j])})
+ scores:=make(map[*catalogueProfile]float64,len(profiles));for _,p:=range profiles{scores[p]=score(p)}
+ sort.SliceStable(profiles,func(i,j int)bool{return scores[profiles[i]]>scores[profiles[j]]})
  if len(profiles)>8{profiles=profiles[:8]}
  out:=make([]catalogueSummary,0,len(profiles));for _,p:=range profiles{out=append(out,p.summary())}
  writeJSON(w,200,map[string]any{"profiles":out,"total_profiles":len(d.Profiles),"observations":d.Accepted,"dropped":d.Dropped,"uncatalogued":d.Uncatalogued,"updated_at":d.UpdatedAt,"active":c.accepting.Load(),"queue_dropped_since_start":c.dropped.Load()})
