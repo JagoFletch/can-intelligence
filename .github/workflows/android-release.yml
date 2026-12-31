@@ -3,8 +3,15 @@ on:
   push:
     tags:
       - 'android-v*'
+    branches:
+      - feature/android-head-unit
+    paths:
+      - android-dashboard/release-request.txt
 permissions:
   contents: write
+concurrency:
+  group: android-signed-release
+  cancel-in-progress: false
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -46,7 +53,13 @@ jobs:
           info=pathlib.Path(os.environ["RUNNER_TEMP"],"badging.txt").read_text()
           pkg,code,version=re.search(r"package: name='([^']+)' versionCode='(\d+)' versionName='([^']+)'",info).groups()
           assert pkg=="uk.co.canintelligence.headunit"
-          assert os.environ["GITHUB_REF_NAME"]=="android-v"+version
+          tag="android-v"+version
+          if os.environ["GITHUB_REF_TYPE"]=="tag":
+              assert os.environ["GITHUB_REF_NAME"]==tag
+          else:
+              assert pathlib.Path("android-dashboard/release-request.txt").read_text().strip()==tag
+          with open(os.environ["GITHUB_ENV"],"a") as f:
+              f.write("ANDROID_RELEASE_TAG="+tag+"\n")
           p=pathlib.Path("release/can-intelligence-head-unit.apk")
           pathlib.Path("release/android-update.json").write_text(json.dumps(dict(packageName=pkg,versionCode=int(code),versionName=version,sha256=hashlib.sha256(p.read_bytes()).hexdigest())))
           PY
@@ -56,5 +69,10 @@ jobs:
         run: |
           set -euo pipefail
           args=()
-          if [[ "$GITHUB_REF_NAME" == *-dev* || "$GITHUB_REF_NAME" == *-beta* || "$GITHUB_REF_NAME" == *-rc* ]]; then args+=(--prerelease); fi
-          gh release create "$GITHUB_REF_NAME" release/can-intelligence-head-unit.apk release/android-update.json --verify-tag --title "CAN Intelligence Android ${GITHUB_REF_NAME#android-v}" --generate-notes "${args[@]}"
+          if [[ "$ANDROID_RELEASE_TAG" == *-dev* || "$ANDROID_RELEASE_TAG" == *-beta* || "$ANDROID_RELEASE_TAG" == *-rc* ]]; then args+=(--prerelease); fi
+          if gh release view "$ANDROID_RELEASE_TAG" >/dev/null 2>&1; then echo "Release already exists; refusing overwrite"; exit 1; fi
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then args+=(--verify-tag); else
+            if git ls-remote --exit-code --tags origin "refs/tags/$ANDROID_RELEASE_TAG" >/dev/null 2>&1; then echo "Tag already exists; refusing branch publication"; exit 1; fi
+            args+=(--target "$GITHUB_SHA")
+          fi
+          gh release create "$ANDROID_RELEASE_TAG" release/can-intelligence-head-unit.apk release/android-update.json --title "CAN Intelligence Android ${ANDROID_RELEASE_TAG#android-v}" --generate-notes "${args[@]}"
