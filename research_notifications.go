@@ -19,22 +19,35 @@ type researchNotice struct{
 }
 type researchInbox struct{
  Limit int `json:"limit"`
+ IntervalMinutes int `json:"interval_minutes"`
  Items []researchNotice `json:"items"`
 }
 func initResearchNotifications(db *sql.DB)error{
  _,err:=db.Exec(`CREATE TABLE IF NOT EXISTS research_notification_settings(
- id INTEGER PRIMARY KEY CHECK(id=1),daily_limit INTEGER NOT NULL CHECK(daily_limit BETWEEN 0 AND 2));
- INSERT OR IGNORE INTO research_notification_settings VALUES(1,2);
+ id INTEGER PRIMARY KEY CHECK(id=1),daily_limit INTEGER NOT NULL CHECK(daily_limit BETWEEN 0 AND 100),interval_minutes INTEGER NOT NULL DEFAULT 240 CHECK(interval_minutes BETWEEN 1 AND 1440));
+ INSERT OR IGNORE INTO research_notification_settings(id,daily_limit) VALUES(1,2);
  CREATE TABLE IF NOT EXISTS research_notification_delivery(
  observation_id INTEGER PRIMARY KEY,shown_at INTEGER NOT NULL);
  CREATE INDEX IF NOT EXISTS research_notification_delivery_time ON research_notification_delivery(shown_at);`)
- return err
+ if err!=nil{return err}
+ // Rebuild the old two-notice table without altering the delivery ledger.
+ var schema string
+ if err=db.QueryRow("SELECT sql FROM sqlite_master WHERE type='table' AND name='research_notification_settings'").Scan(&schema);err!=nil{return err}
+ if !strings.Contains(schema,"interval_minutes"){
+ tx,e:=db.Begin();if e!=nil{return e};defer tx.Rollback()
+ _,e=tx.Exec(`ALTER TABLE research_notification_settings RENAME TO research_notification_settings_old;
+ CREATE TABLE research_notification_settings(id INTEGER PRIMARY KEY CHECK(id=1),daily_limit INTEGER NOT NULL CHECK(daily_limit BETWEEN 0 AND 100),interval_minutes INTEGER NOT NULL DEFAULT 240 CHECK(interval_minutes BETWEEN 1 AND 1440));
+ INSERT INTO research_notification_settings(id,daily_limit,interval_minutes) SELECT id,daily_limit,240 FROM research_notification_settings_old;
+ DROP TABLE research_notification_settings_old;`)
+ if e!=nil{return e};return tx.Commit()
+ }
+ return nil
 }
 
 func(r *researchService) notificationInbox(ctx context.Context)(researchInbox,error){
  var out researchInbox
  out.Items=[]researchNotice{}
- if err:=r.db.QueryRowContext(ctx,"SELECT daily_limit FROM research_notification_settings WHERE id=1").Scan(&out.Limit);err!=nil{return out,err}
+ if err:=r.db.QueryRowContext(ctx,"SELECT daily_limit,interval_minutes FROM research_notification_settings WHERE id=1").Scan(&out.Limit,&out.IntervalMinutes);err!=nil{return out,err}
  rows,err:=r.db.QueryContext(ctx,`SELECT o.id,p.signal,o.kind,CASE WHEN d.observation_id IS NULL THEN 0 ELSE 1 END
  FROM research_observations o JOIN research_objectives p ON p.id=o.objective_id
  LEFT JOIN research_notification_delivery d ON d.observation_id=o.id
@@ -50,12 +63,13 @@ func(r *researchService) claimResearchNotice(ctx context.Context,now int64)(*res
  r.mu.Lock();defer r.mu.Unlock()
  if !r.enabled||r.protection!=""{return nil,nil}
  tx,err:=r.db.BeginTx(ctx,nil);if err!=nil{return nil,err};defer tx.Rollback()
- var limit,count int
+ var limit,count,intervalMinutes int
  var last int64
  if err=tx.QueryRowContext(ctx,`SELECT (SELECT daily_limit FROM research_notification_settings WHERE id=1),
+ (SELECT interval_minutes FROM research_notification_settings WHERE id=1),
  (SELECT COUNT(*) FROM research_notification_delivery WHERE shown_at>?),
- (SELECT COALESCE(MAX(shown_at),0) FROM research_notification_delivery)`,now-86400).Scan(&limit,&count,&last);err!=nil{return nil,err}
- if limit==0||count>=limit||(last!=0&&now-last<14400){return nil,nil}
+ (SELECT COALESCE(MAX(shown_at),0) FROM research_notification_delivery)`,now-86400).Scan(&limit,&intervalMinutes,&count,&last);err!=nil{return nil,err}
+ if limit==0||count>=limit||(last!=0&&now-last<int64(intervalMinutes)*60){return nil,nil}
  var n researchNotice;var kind string
  err=tx.QueryRowContext(ctx,`SELECT o.id,p.signal,o.kind FROM research_observations o
  JOIN research_objectives p ON p.id=o.objective_id
@@ -77,13 +91,18 @@ func(r *researchService) handleResearchNotifications(w http.ResponseWriter,req *
  writeJSON(w,200,inbox);return
  }
  if req.Method!=http.MethodPost||req.Header.Get("X-Research-Control")!="1"||!strings.HasPrefix(req.Header.Get("Content-Type"),"application/json"){writeJSON(w,403,map[string]string{"error":"Invalid notification request"});return}
- var input struct{Limit *int `json:"limit"`;Claim bool `json:"claim"`}
+ var input struct{Limit *int `json:"limit"`;IntervalMinutes *int `json:"interval_minutes"`;Claim bool `json:"claim"`}
  d:=json.NewDecoder(http.MaxBytesReader(w,req.Body,1024));d.DisallowUnknownFields()
- if d.Decode(&input)!=nil||d.Decode(new(any))!=io.EOF||(input.Limit==nil)==(!input.Claim){writeJSON(w,400,map[string]string{"error":"Provide exactly one notification action"});return}
- if input.Limit!=nil{
- if *input.Limit<0||*input.Limit>2{writeJSON(w,400,map[string]string{"error":"Choose 0, 1 or 2 pop-ups per day"});return}
- if _,err:=r.db.ExecContext(ctx,"UPDATE research_notification_settings SET daily_limit=? WHERE id=1",*input.Limit);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save notification preference"});return}
- writeJSON(w,200,map[string]any{"limit":*input.Limit});return
+ if d.Decode(&input)!=nil||d.Decode(new(any))!=io.EOF||((input.Limit!=nil||input.IntervalMinutes!=nil)==input.Claim){writeJSON(w,400,map[string]string{"error":"Provide exactly one notification action"});return}
+ if input.Limit!=nil||input.IntervalMinutes!=nil{
+ if input.Limit!=nil&&(*input.Limit<0||*input.Limit>100){writeJSON(w,400,map[string]string{"error":"Choose 0 to 100 pop-ups per 24 hours"});return}
+ if input.IntervalMinutes!=nil&&(*input.IntervalMinutes<1||*input.IntervalMinutes>1440){writeJSON(w,400,map[string]string{"error":"Choose an interval from 1 to 1440 minutes"});return}
+ r.mu.Lock()
+ _,err:=r.db.ExecContext(ctx,"UPDATE research_notification_settings SET daily_limit=COALESCE(?,daily_limit),interval_minutes=COALESCE(?,interval_minutes) WHERE id=1",input.Limit,input.IntervalMinutes)
+ r.mu.Unlock()
+ if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save notification preference"});return}
+ inbox,err:=r.notificationInbox(ctx);if err!=nil{writeJSON(w,503,map[string]string{"error":"Inbox unavailable"});return}
+ writeJSON(w,200,inbox);return
  }
  // No trusted stationary-speed signal exists yet. Restrict proactive notices
  // to explicit off-vehicle use; even a stopped capture cannot prove parked.
