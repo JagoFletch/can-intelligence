@@ -115,6 +115,7 @@ func main() {
  mux.HandleFunc("/api/research/core-health",app.handleResearchCoreHealth)
  mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
+	mux.HandleFunc("/api/mileage/shift", handleMileageShift)
 	mux.HandleFunc("/settings", app.handleNetworkSettings)
 	mux.HandleFunc("/api/ota", handleOTA)
 	mux.HandleFunc("/api/network/status", app.handleNetworkStatus)

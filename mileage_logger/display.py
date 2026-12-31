@@ -28,6 +28,10 @@ def main():
         p.error("Use distinct GPIOs; GPIO2/3 are reserved for I2C and GPIO26 for mode selection")
     Path(args.db).parent.mkdir(parents=True,exist_ok=True)
     logger=Logger(args.db)
+    from control import serve, apply
+    import os
+    commands=queue.Queue(maxsize=16)
+    control_server=serve(os.environ.get("MILEAGE_CONTROL_SOCKET","/run/mileage-logger/control.sock"),commands)
     screen=ssd1306(i2c(port=args.bus,address=args.address),width=128,height=64)
     font=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",10)
     large=ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSansMono.ttf",25)
@@ -214,7 +218,7 @@ def main():
             stops,miles,minutes=route_stats(r,logger.clock(),live_miles)
             # Shift the entire layout by one pixel, within safe margins.
             offset=int(time.monotonic()//60)%2
-            d.text((64,1+offset),"Expected stops left",font=font,fill=1,anchor="mt")
+            d.text((64,1+offset),"Stops left" if "delivery_stops" in r else "Expected stops left",font=font,fill=1,anchor="mt")
             d.text((64,13+offset),str(stops) if stops is not None else "--",font=large,fill=1,anchor="mt")
             d.line((3,39+offset,124,39+offset),fill=1)
             d.line((64,44+offset,64,61+offset),fill=1)
@@ -260,7 +264,7 @@ def main():
             current=live_miles
             delta=current-start_miles if start_miles is not None and current is not None and current>=start_miles else None
             right(12,"+"+str(delta) if delta is not None else "+--")
-            if state=="await_logging":
+            if state in ("await_logging","queued"):
                 prompt(50,"Start logging")
             elif state.startswith(("start_","end_")):
                 kind,phase=state.split("_")
@@ -280,7 +284,7 @@ def main():
                 # switch automatically in remaining_time().
                 centre(23,remaining_time(r,stamp),large)
                 index=int(state.split("_")[1])
-                prompt(50,"Log "+LABELS[index] if index!=3 else "Log last delivery")
+                prompt(50,"Log "+LABELS[index] if index!=3 else "Log stop" if "delivery_stops" in r else "Log last delivery")
         frame = img.tobytes()
         if frame != last_frame:
             screen.display(img)
@@ -291,6 +295,18 @@ def main():
     try:
         draw()
         while True:
+            for _ in range(4):
+                try: request,reply=commands.get_nowait()
+                except queue.Empty: break
+                old_state=logger.state
+                try: result=apply(logger,request)
+                except Exception as e: result={"error":str(e)}
+                reply.put_nowait(result)
+                if logger.state!=old_state:
+                    prompt_since=last_input=time.monotonic()
+                    if logger.state=="complete":
+                        sync_requested=sync_active
+                        next_sync=0.0
             # Automatic exports never occupy the OLED or consume button events.
             while True:
                 try:
@@ -495,6 +511,8 @@ def main():
                 draw()
                 next_draw=time.monotonic()+(.05 if b3_started is not None else .1 if b1_started is not None and b1_can_cancel else .2)
     finally:
+        control_server.shutdown()
+        control_server.server_close()
         for cb in callbacks:
             cb.cancel()
         lgpio.gpiochip_close(gpio_handle)

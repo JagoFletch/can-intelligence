@@ -50,7 +50,7 @@ def route_stats(record, stamp, live_miles):
     first = record.get("first_delivery_time_at")
     elapsed = max(0, stamp.timestamp()-dt.datetime.fromisoformat(first).timestamp()) if first else 0
     count = record.get("stop_count")
-    stops = max(0, count-int(elapsed//180)) if count is not None and first else None
+    stops = max(0, count-len(record["delivery_stops"])) if count is not None and "delivery_stops" in record else max(0, count-int(elapsed//180)) if count is not None and first else None
     duration = record.get("actual_route_duration_minutes")
     if duration is None and record.get("shift_start_at") and record.get("shift_end_at"):
         duration = scheduled_duration(record)
@@ -147,6 +147,11 @@ class Logger:
                 record.pop("selection",None)
                 self.persist("event_0",record)
             return
+        if state == "queued":
+            if button == 1:
+                record["session_started_at"]=self.clock().isoformat(timespec="seconds")
+                self.persist("event_0",record)
+            return
         if state == "stop_count":
             if button in (2,3):
                 record["stop_count_selection"]=max(0,min(999,record["stop_count_selection"]+(1 if button==3 else -1)))
@@ -176,6 +181,9 @@ class Logger:
                 record["route_duration_changed"]=record["actual_route_duration_minutes"]!=scheduled_duration(record)
                 self.persist("event_2",record)
             return
+        if state=="event_3" and button==1 and "delivery_stops" in record:
+            self.complete_stop()
+            return
         if state.startswith("event_") and button==1:
             index=int(state.split("_")[1])
             stamp=self.clock()
@@ -190,9 +198,42 @@ class Logger:
                 record["stop_count_selection"]=40
             if index==3:
                 record["end_mileage_pending"]=True
-            self.persist("stop_count" if index==1 else "finishing" if index==3 else "event_"+str(index+1),record)
-            if index in (1,3):
+            if index==1 and record.get("stop_count") and record.get("actual_route_duration_minutes"):
+                self.persist("event_2",record)
+            elif index==1 and record.get("stop_count"):
+                self.persist("route_question",record)
+            elif index==2 and record.get("track_stops") and record.get("stop_count"):
+                record["delivery_stops"]=[stamp.isoformat(timespec="seconds")]
+                if record["stop_count"]==1:
+                    record["last_delivery_time"]=stamp.strftime("%H:%M")
+                    record["last_delivery_time_at"]=stamp.isoformat(timespec="seconds")
+                    record["end_mileage_pending"]=True
+                    self.persist("finishing",record)
+                else:
+                    self.persist("event_3",record)
+            else:
+                self.persist("stop_count" if index==1 else "finishing" if index==3 else "event_"+str(index+1),record)
+            if index in (1,3) or self.state=="finishing":
                 self.poll_mileage()
+
+    def complete_stop(self):
+        if self.state!="event_3" or "delivery_stops" not in self.record:
+            raise ValueError("No tracked delivery in progress")
+        record=dict(self.record)
+        stops=list(record["delivery_stops"])
+        if len(stops)>=record["stop_count"]:
+            raise ValueError("All stops already recorded")
+        stamp=self.clock()
+        stops.append(stamp.isoformat(timespec="seconds"))
+        record["delivery_stops"]=stops
+        if len(stops)==record["stop_count"]:
+            record["last_delivery_time"]=stamp.strftime("%H:%M")
+            record["last_delivery_time_at"]=stamp.isoformat(timespec="seconds")
+            record["end_mileage_pending"]=True
+            self.persist("finishing",record)
+            self.poll_mileage()
+        else:
+            self.persist("event_3",record)
 
     def poll_mileage(self):
         """Resolve durable pending readings; never overwrite a captured start."""
