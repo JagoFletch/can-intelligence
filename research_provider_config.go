@@ -2,6 +2,9 @@ package main
 
 import (
  "errors"
+ "encoding/json"
+ "io"
+ "path/filepath"
  "os"
  "strconv"
  "strings"
@@ -27,17 +30,23 @@ func loadResearchProviderConfig()(researchProviderConfig,error){
  if v:=os.Getenv("CAN_RESEARCH_DAILY_LIMIT");v!=""{
  n,e:=strconv.Atoi(v);if e!=nil||n<1||n>100{return c,errors.New("Invalid daily request limit")};c.DailyLimit=n
  }
- if c.Provider=="openrouter"&&!c.Paid&&c.DailyLimit>10{return c,errors.New("Free research limit must not exceed 10")}
- if c.Key==""||len(c.Key)>2048||!validResearchModel(c.Model){return c,errors.New("Provider credentials or model missing or invalid")}
+ if path:=researchProviderConfigPath();path!=""{if saved,err:=readResearchProviderConfig(path);err==nil{return saved,validateResearchProviderConfig(saved)}else if !os.IsNotExist(err){return researchProviderConfig{},errors.New("Saved provider configuration unavailable")}}
+ return c,validateResearchProviderConfig(c)
+}
+
+func validateResearchProviderConfig(c researchProviderConfig)error{
+ if c.DailyLimit<1||c.DailyLimit>100{return errors.New("Invalid daily request limit")}
+ if c.Provider=="openrouter"&&!c.Paid&&c.DailyLimit>10{return errors.New("Free research limit must not exceed 10")}
+ if c.Key==""||len(c.Key)>2048||!validResearchModel(c.Model){return errors.New("Provider credentials or model missing or invalid")}
  switch c.Provider{
  case "openrouter":
- if !c.Paid&&!strings.HasSuffix(c.Model,":free"){return c,errors.New("Paid model requires explicit authorisation")}
- if c.Model=="openrouter/auto"||c.Model=="openrouter/free"{return c,errors.New("Select an explicit model")}
+ if !c.Paid&&!strings.HasSuffix(c.Model,":free"){return errors.New("Paid model requires explicit authorisation")}
+ if c.Model=="openrouter/auto"||c.Model=="openrouter/free"{return errors.New("Select an explicit model")}
  case "openai","anthropic":
- if !c.Paid{return c,errors.New("Direct API requires explicit paid authorisation")}
- default:return c,errors.New("Unsupported AI provider")
+ if !c.Paid{return errors.New("Direct API requires explicit paid authorisation")}
+ default:return errors.New("Unsupported AI provider")
  }
- return c,nil
+ return nil
 }
 func validResearchModel(model string)bool{
  if len(model)==0||len(model)>160{return false}
@@ -59,4 +68,28 @@ func researchProviderPublicSettings()researchProviderSettings{
  if s.Provider!="openrouter"&&s.Provider!="openai"&&s.Provider!="anthropic"{s.Provider="unconfigured"}
  if err!=nil{s.Note=err.Error()}
  return s
+}
+
+func researchProviderConfigPath()string{
+ dir:=os.Getenv("STATE_DIRECTORY")
+ if dir!="/var/lib/can-research"{return ""}
+ return filepath.Join(dir,"provider.json")
+}
+func readResearchProviderConfig(path string)(researchProviderConfig,error){
+ var c researchProviderConfig
+ f,err:=os.Open(path);if err!=nil{return c,err};defer f.Close()
+ info,err:=f.Stat();if err!=nil{return c,err}
+ if !info.Mode().IsRegular()||info.Mode().Perm()!=0600||info.Size()>8192{return c,errors.New("Unsafe provider file")}
+ d:=json.NewDecoder(io.LimitReader(f,8193));d.DisallowUnknownFields()
+ if d.Decode(&c)!=nil||d.Decode(new(any))!=io.EOF{return c,errors.New("Invalid provider file")}
+ return c,nil
+}
+func saveResearchProviderConfig(path string,c researchProviderConfig)error{
+ if err:=validateResearchProviderConfig(c);err!=nil{return err}
+ f,err:=os.CreateTemp(filepath.Dir(path),".provider-");if err!=nil{return err}
+ defer os.Remove(f.Name());defer f.Close()
+ if err=f.Chmod(0600);err!=nil{return err}
+ if err=json.NewEncoder(f).Encode(c);err!=nil{return err}
+ if err=f.Sync();err!=nil{return err};if err=f.Close();err!=nil{return err}
+ return os.Rename(f.Name(),path)
 }
