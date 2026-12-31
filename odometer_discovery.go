@@ -308,6 +308,12 @@ func (a *App) handleOdometerDiscovery(w http.ResponseWriter, r *http.Request) {
 		}
 		switch request.Action {
 		case "start":
+            // Exploratory multi-request diagnostics require a dedicated,
+            // verified safety gate. The legacy start API cannot grant it.
+            if err := a.checkExploratoryOdometerSafety(r.Context()); err != nil {
+                writeJSON(w, http.StatusForbidden, map[string]string{"error":err.Error()})
+                return
+            }
 			ctx, ok := a.odometerTest.begin()
 			if !ok {
 				writeJSON(w, http.StatusConflict, map[string]string{"error": "Odometer test is already running"})
@@ -349,6 +355,10 @@ var transitOdometerQueries = []odometerQuery{
 }
 
 func (a *App) runOdometerDiscovery(parent context.Context) {
+    if err := a.checkExploratoryOdometerSafety(parent); err != nil {
+        a.odometerTest.finish(err)
+        return
+    }
 	ctx, cancel := context.WithTimeout(parent, 22*time.Second)
 	defer cancel()
 	canControlMutex.Lock()
@@ -707,3 +717,14 @@ func decodePassiveOdometerFrame(timestamp string, canID int, data []byte) Odomet
 	}
 	return frame
 }
+
+ // Fail closed until the exploratory request set has separately reviewed
+ // vehicle identity, operating conditions and operator authorisation.
+ // This does not change ordinary mileage acquisition or saved reports.
+ func (a *App) checkExploratoryOdometerSafety(ctx context.Context) error {
+    const reason = "Exploratory odometer transmission disabled pending verified safety approval"
+    if _,err:=a.db.ExecContext(ctx,"INSERT INTO transmission_audit(action,reason) VALUES('blocked',?)",reason);err!=nil{
+        return fmt.Errorf("Exploratory odometer transmission denied: safety audit unavailable")
+    }
+    return fmt.Errorf("%s",reason)
+ }
