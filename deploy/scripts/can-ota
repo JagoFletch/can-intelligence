@@ -10,6 +10,7 @@ import subprocess
 import sys
 import shutil
 import tempfile
+import urllib.error
 import urllib.request
 import urllib.parse
 import time
@@ -56,8 +57,26 @@ def fetch(url, accept="application/vnd.github+json"):
     }), timeout=20)
 
 def api(path):
-    with fetch(API + path) as response:
-        data = response.read(2 * 1024 * 1024 + 1)
+    # Persist rate-limit reset across invocations; do not repeatedly hit GitHub.
+    now = int(time.time())
+    try:
+        retry_at = int(read("github-rate-limit.json").get("retry_at", 0))
+    except (OSError, ValueError, TypeError):
+        retry_at = 0
+    if retry_at > now:
+        raise ValueError("GitHub API rate limit; retry after " + time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(retry_at)))
+    try:
+        with fetch(API + path) as response:
+            data = response.read(2 * 1024 * 1024 + 1)
+    except urllib.error.HTTPError as exc:
+        if exc.code == 429 or (exc.code == 403 and exc.headers.get("X-RateLimit-Remaining") == "0"):
+            try:
+                retry_at = max(now + 60, int(exc.headers.get("X-RateLimit-Reset", "0")), now + int(exc.headers.get("Retry-After", "0")))
+            except ValueError:
+                retry_at = now + 300
+            write("github-rate-limit.json", {"retry_at": retry_at})
+            raise ValueError("GitHub API rate limit; retry after " + time.strftime("%Y-%m-%d %H:%M:%S UTC", time.gmtime(retry_at))) from None
+        raise
     if len(data) > 2 * 1024 * 1024:
         raise ValueError("GitHub response too large")
     return json.loads(data)
@@ -112,35 +131,35 @@ def check():
         status("waiting", "Update already downloaded", **previous)
         return
     current = installed()
-    # Release publication order is not commit order. Skip older, divergent,
-    # unsigned and incomplete releases; choose the furthest tested descendant.
+    # Search successful branch builds in commit/workflow order rather than
+    # comparing every historical release. One bounded workflow listing,
+    # and at most three candidate checks per invocation.
     best = None
-    distance = 0
-    for page in range(1, 4):
-        releases = api("/releases?per_page=30&page=" + str(page))
-        for release in releases:
-            tag = release.get("tag_name", "")
-            if release.get("draft") or not tag.startswith("pi-") or not SHA.fullmatch(tag[3:]):
-                continue
-            revision = tag[3:]
-            if revision == current:
-                continue
-            names = {asset.get("name") for asset in release.get("assets", [])}
-            if not {"can-intelligence-linux-arm64", "can-intelligence-linux-arm64.sigstore.json"} <= names:
-                continue
-            comparison = api("/compare/" + current + "..." + revision)
-            if comparison.get("status") != "ahead":
-                continue
-            ahead = comparison.get("ahead_by", 0)
-            if ahead <= distance:
-                continue
-            try:
-                candidate = check_release(revision)
-            except ValueError:
-                continue
-            best, distance = candidate, ahead
-        if len(releases) < 30:
+    runs = api("/actions/workflows/go.yml/runs?branch=feature%2Fai-bridge&event=push&status=success&per_page=30")
+    checked = set()
+    for run in runs.get("workflow_runs", []):
+        revision = run.get("head_sha", "")
+        if run.get("head_branch") != "feature/ai-bridge" or run.get("conclusion") != "success" or not SHA.fullmatch(revision):
+            continue
+        if revision == current:
             break
+        if revision in checked:
+            continue
+        if len(checked) >= 3:
+            break
+        checked.add(revision)
+        comparison = api("/compare/" + current + "..." + revision)
+        if comparison.get("status") != "ahead":
+            continue
+        try:
+            best = check_release(revision)
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:
+                continue
+            raise
+        except ValueError:
+            continue
+        break
     if best is not None:
         status("available", "Tested ARM64 update available", installed=current, available=best)
     else:
