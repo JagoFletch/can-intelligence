@@ -88,6 +88,7 @@ func main() {
 	if err := recoverInterruptedCaptures(db); err != nil {
 		log.Fatalf("Cannot recover interrupted capture sessions: %v", err)
 	}
+	if err := initOTARecordings(db); err != nil { log.Fatalf("Cannot initialise OTA recording continuations: %v",err) }
 	if err := recoverInterruptedActivitySessions(db); err != nil {
 		log.Fatalf("Cannot recover interrupted activity sessions: %v", err)
 	}
@@ -118,6 +119,7 @@ func main() {
 	mux.HandleFunc("/settings", app.handleNetworkSettings)
 	mux.HandleFunc("/api/ota", handleOTA)
  mux.HandleFunc("/api/ota/maintenance",handleOTAMaintenance)
+ mux.HandleFunc("/api/ota/prepare-recordings",app.handleOTAPrepareRecordings)
 	mux.HandleFunc("/api/network/status", app.handleNetworkStatus)
 	mux.HandleFunc("/api/network/manage", app.handleNetworkManagement)
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
