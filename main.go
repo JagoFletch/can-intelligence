@@ -129,6 +129,7 @@ func main() {
 	mux.HandleFunc("/api/odometer", app.handleOdometerDiscovery)
 	mux.HandleFunc("/api/odometer/report", app.handleOdometerReport)
 	mux.HandleFunc("/api/discoveries/diagnostic", app.handleDiagnosticDiscoveries)
+	mux.HandleFunc("/api/transmission/safety", app.handleTransmissionSafety)
 	mux.HandleFunc("/api/can/ms-bitrate-discovery", app.handleMSCANBitrateDiscovery)
 	mux.HandleFunc("/api/can/ms-bitrate", app.handleMSCANConfiguration)
 	mux.HandleFunc("/api/diagnostics/receivers", app.handleReceiverDiagnostics)
@@ -340,6 +341,7 @@ func initialiseDatabase(db *sql.DB) error {
 		return err
 	}
 	if err := initDiagnosticDiscoveries(db); err != nil { return err }
+	if err := initTransmissionSafety(db); err != nil { return err }
 	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS live_signal_overview (signal_id TEXT PRIMARY KEY, position INTEGER NOT NULL)"); err!=nil {return err}
 	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS interesting_places (id INTEGER PRIMARY KEY, saved_at TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL)");err!=nil{return err}
 	if err := initParkingCalibration(db); err != nil { return err }
