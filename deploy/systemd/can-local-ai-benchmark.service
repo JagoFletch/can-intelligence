@@ -1,0 +1,32 @@
+[Unit]
+Description=CAN Intelligence experimental local AI benchmark
+After=can-intelligence.service
+ConditionPathExists=/opt/can-local-ai/llama-cli
+ConditionPathExists=/opt/can-local-ai/model.gguf
+
+[Service]
+Type=oneshot
+DynamicUser=yes
+ExecStart=/usr/bin/python3 /opt/can-local-ai/benchmark.py
+TimeoutStartSec=300
+TimeoutStopSec=5
+KillMode=control-group
+Nice=19
+CPUWeight=1
+CPUQuota=50%
+IOWeight=1
+MemoryHigh=320M
+MemoryMax=384M
+MemorySwapMax=0
+TasksMax=16
+OOMScoreAdjust=900
+NoNewPrivileges=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectSystem=strict
+ProtectHome=yes
+InaccessiblePaths=-/var/lib/can-intelligence -/var/lib/can-research -/etc/can-research.env
+RestrictAddressFamilies=AF_UNIX AF_INET
+IPAddressDeny=any
+IPAddressAllow=localhost
+UMask=0077
