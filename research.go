@@ -91,6 +91,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchActivity(db)}
  if err==nil{err=initResearchOpportunities(db)}
  if err==nil{err=initResearchProviders(db)}
+ if err==nil{err=initResearchNotifications(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
