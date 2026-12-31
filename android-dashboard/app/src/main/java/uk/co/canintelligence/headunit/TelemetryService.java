@@ -18,6 +18,8 @@ public class TelemetryService extends Service {
  private final Handler ui=new Handler(Looper.getMainLooper());
  private final ExecutorService signalWorker=Executors.newSingleThreadExecutor(),parkingWorker=Executors.newSingleThreadExecutor(),calibrationWorker=Executors.newSingleThreadExecutor();
  private SharedPreferences prefs;
+ private final ExecutorService placesWorker=Executors.newSingleThreadExecutor();private boolean placeBusy;
+ private void savePlace(){if(placeBusy)return;if(base.isEmpty()){js("placeResult(false)");return;}placeBusy=true;final String target=base;final int token=generation;js("placePending()");placesWorker.execute(()->{boolean ok=false;try{SignalClient.placeRequest(target,"POST",null);ok=true;}catch(Exception ignored){}final boolean saved=ok;ui.post(()->{placeBusy=false;if(running&&token==generation)js("placeResult("+saved+")");});});}
  private final ExecutorService recoveryWorker=Executors.newSingleThreadExecutor();
  private static final long RETRY_LIMIT=300000L;
  private long retryStarted,nextRecovery,lastApiSuccess;private boolean recoveryBusy,retryExpired;
@@ -81,6 +83,7 @@ public class TelemetryService extends Service {
  }
  private boolean lastBubble;private int fittedPanelDp=0,lastFitLimit=-1;
  private final class Host {
+  @JavascriptInterface public void addPlace(){ui.post(()->savePlace());}
   @JavascriptInterface public void openBubble(){ui.post(()->{bubbleOpen=true;resizeBar();});}
   @JavascriptInterface public void minimiseBubble(){ui.post(()->{if("bubble".equals(visibility)){bubbleOpen=false;expanded=false;js("resetBar()");resizeBar();}});}
   @JavascriptInterface public void fitHeight(int dp){ui.post(()->{if(expanded){fittedPanelDp=Math.max(40,Math.min(4000,dp));resizeBar();}});}
@@ -100,5 +103,5 @@ public class TelemetryService extends Service {
  }catch(RuntimeException e){removeBar();}}
  private void removeBar(){loaded=false;expanded=false;lastCompactDp=-1;lastFitLimit=-1;fittedPanelDp=0;lastBubble=false;bubbleOpen=false;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
  @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);resizeBar();}
- @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);removeBar();recoveryWorker.shutdownNow();signalWorker.shutdownNow();parkingWorker.shutdownNow();calibrationWorker.shutdownNow();super.onDestroy();}
+ @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);removeBar();placesWorker.shutdownNow();recoveryWorker.shutdownNow();signalWorker.shutdownNow();parkingWorker.shutdownNow();calibrationWorker.shutdownNow();super.onDestroy();}
 }
