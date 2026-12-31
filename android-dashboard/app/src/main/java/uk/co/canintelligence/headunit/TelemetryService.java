@@ -19,7 +19,18 @@ public class TelemetryService extends Service {
  private final ExecutorService signalWorker=Executors.newSingleThreadExecutor(),parkingWorker=Executors.newSingleThreadExecutor(),calibrationWorker=Executors.newSingleThreadExecutor();
  private SharedPreferences prefs;
  private final ExecutorService placesWorker=Executors.newSingleThreadExecutor();private boolean placeBusy;
- private void savePlace(){if(placeBusy)return;if(base.isEmpty()){js("placeResult(false)");return;}placeBusy=true;final String target=base;final int token=generation;js("placePending()");placesWorker.execute(()->{boolean ok=false;try{SignalClient.placeRequest(target,"POST",null);ok=true;}catch(Exception ignored){}final boolean saved=ok;ui.post(()->{placeBusy=false;if(running&&token==generation)js("placeResult("+saved+")");});});}
+ private boolean placeInput;
+ private void placeRequest(String action,String token,String note){
+  if(placeBusy)return;if(base.isEmpty()){js("placeReply("+JSONObject.quote(action)+",false,'','Pi not connected')");return;}
+  if(!"capture".equals(action)&&!"save".equals(action)&&!"dismiss".equals(action))return;
+  if(token.length()>128||note.length()>8000)return;
+  placeBusy=true;final String target=base;final int epoch=generation;final WebView origin=bar;
+  placesWorker.execute(()->{String resultToken="",error="";boolean ok=false;
+   try{JSONObject body=new JSONObject().put("action",action).put("token",token).put("note",note);JSONObject result=SignalClient.request(target,"/api/interesting-places/draft","POST",body);resultToken=result.optString("token");ok=true;}catch(Exception e){error=e.getMessage()==null?"Pi request failed":e.getMessage();}
+   final String t=resultToken,msg=error;final boolean success=ok;
+   ui.post(()->{placeBusy=false;if(running&&epoch==generation&&origin==bar)js("placeReply("+JSONObject.quote(action)+","+success+","+JSONObject.quote(t)+","+JSONObject.quote(msg)+")");});
+  });
+ }
  private final ExecutorService recoveryWorker=Executors.newSingleThreadExecutor();
  private static final long RETRY_LIMIT=300000L;
  private long retryStarted,nextRecovery,lastApiSuccess;private boolean recoveryBusy,retryExpired;
@@ -75,7 +86,7 @@ public class TelemetryService extends Service {
  if(expanded)height=Math.min(available,compact+(fittedPanelDp>0?Math.round(fittedPanelDp*dm.density):Math.max(1,available-compact)));
  int fitLimit=Math.max(40,Math.round((available-compact)/dm.density));
  boolean bubble=isBubble();if(bubble){width=height=Math.round(48*dm.density);}
- int flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|(carplay?WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN:0);
+ int flags=(placeInput?0:WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE)|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|(carplay?WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN:0);
  int gravity=Gravity.TOP|(bubble?Gravity.LEFT:Gravity.CENTER_HORIZONTAL);
  boolean changed=params.width!=width||params.height!=height||params.gravity!=gravity||params.flags!=flags;
  if(changed){params.width=width;params.height=height;params.gravity=gravity;params.flags=flags;try{wm.updateViewLayout(bar,params);}catch(RuntimeException e){removeBar();return;}}
@@ -83,7 +94,8 @@ public class TelemetryService extends Service {
  }
  private boolean lastBubble;private int fittedPanelDp=0,lastFitLimit=-1;
  private final class Host {
-  @JavascriptInterface public void addPlace(){ui.post(()->savePlace());}
+  @JavascriptInterface public void placeAction(String action,String token,String note){ui.post(()->placeRequest(action,token,note));}
+  @JavascriptInterface public void placeKeyboard(boolean enabled){ui.post(()->{placeInput=enabled;resizeBar();if(bar!=null){android.view.inputmethod.InputMethodManager im=getSystemService(android.view.inputmethod.InputMethodManager.class);if(enabled){bar.requestFocus();}else if(im!=null){im.hideSoftInputFromWindow(bar.getWindowToken(),0);}}});}
   @JavascriptInterface public void openBubble(){ui.post(()->{bubbleOpen=true;resizeBar();});}
   @JavascriptInterface public void minimiseBubble(){ui.post(()->{if("bubble".equals(visibility)){bubbleOpen=false;expanded=false;js("resetBar()");resizeBar();}});}
   @JavascriptInterface public void fitHeight(int dp){ui.post(()->{if(expanded){fittedPanelDp=Math.max(40,Math.min(4000,dp));resizeBar();}});}
@@ -101,7 +113,7 @@ public class TelemetryService extends Service {
   DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);params=new WindowManager.LayoutParams(dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,compactPixels(dm),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);params.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
   wm.addView(view,params);view.loadUrl("file:///android_asset/telemetry-bar.html");
  }catch(RuntimeException e){removeBar();}}
- private void removeBar(){loaded=false;expanded=false;lastCompactDp=-1;lastFitLimit=-1;fittedPanelDp=0;lastBubble=false;bubbleOpen=false;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
+ private void removeBar(){placeInput=false;loaded=false;expanded=false;lastCompactDp=-1;lastFitLimit=-1;fittedPanelDp=0;lastBubble=false;bubbleOpen=false;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
  @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);resizeBar();}
  @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);removeBar();placesWorker.shutdownNow();recoveryWorker.shutdownNow();signalWorker.shutdownNow();parkingWorker.shutdownNow();calibrationWorker.shutdownNow();super.onDestroy();}
 }
