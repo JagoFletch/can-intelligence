@@ -200,10 +200,10 @@ const getElement=id=>{
   if(!elements.has(id))elements.set(id,new FakeElement('div',id));
   return elements.get(id);
 };
-const navButtons=['dashboard','signal-activity','discoveries','parking-calibration'].map(view=>{
+const navButtons=['dashboard','signal-activity','discoveries','parking-calibration','research'].map(view=>{
   const item=new FakeElement('button');item.dataset.view=view;return item;
 });
-const sections=['dashboard','signal-activity','discoveries','parking-calibration'].map(id=>getElement(id));
+const sections=['dashboard','signal-activity','discoveries','parking-calibration','research'].map(id=>getElement(id));
 const document={
   getElementById:getElement,
   createElement:tag=>new FakeElement(tag),
@@ -227,6 +227,7 @@ const apiData={
     server_time:'2026-12-11T12:00:00Z',interface_exists:false,interface_state:'Not present'
   },
   '/api/parking':{ready:false},
+  '/api/research/status':{ready:true,enabled:false,objectives:[],observations:[],script_reviews:[],validation_candidates:[],registered_decoders:[],experiments:[]},
   ...Object.fromEntries([0,1,2,3].map(i=>['/api/parking/calibration?sensor='+i,{samples:[],knots:[],saved_at:''}])),
   '/api/activity-preferences':{default_mode:'control'},
   '/api/activity-sessions':{sessions:[
