@@ -33,7 +33,7 @@ public class TelemetryService extends Service {
  }
  private final ExecutorService recoveryWorker=Executors.newSingleThreadExecutor();
  private static final long RETRY_LIMIT=300000L;
- private long retryStarted,nextRecovery,lastApiSuccess;private boolean recoveryBusy,retryExpired;
+ private long retryStarted,nextRecovery,lastApiSuccess,lastTick;private boolean recoveryBusy,retryExpired;
  private void resetRecovery(long now){retryStarted=now;nextRecovery=now+5000;lastApiSuccess=0;retryExpired=false;}
  private void recover(long now){
   if(lastApiSuccess>0&&now-lastApiSuccess<3000)return;
@@ -56,19 +56,23 @@ public class TelemetryService extends Service {
  private long signalAt,parkingAt,nextSignal,nextParking,nextCalibration;
  private JSONObject signals=new JSONObject(),parking;private JSONArray curves=new JSONArray();
  private ForegroundApp foreground;private long nextForeground;private boolean carplay,bubbleOpen;private String visibility="always";private WebView bar;private WindowManager wm;private WindowManager.LayoutParams params;private int lastCompactDp=-1;private String cachedCatalogue="";
- private final Runnable tick=new Runnable(){public void run(){if(!running)return;long now=SystemClock.elapsedRealtime();String configured=prefs.getString("base","");if(!configured.isEmpty()&&!configured.equals(base)){base=configured;generation++;resetRecovery(now);signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();pushSignals();pushParking();}if(now>=nextForeground){nextForeground=now+500;String pkg=foreground.read(),selected=prefs.getString("carplay_package","");carplay=!selected.isEmpty()&&selected.equals(pkg);}String mode=prefs.getString("visibility_mode","always");if(!mode.equals(visibility)){visibility=mode;bubbleOpen=false;expanded=false;js("resetBar()");}if(settingsVisible||!Settings.canDrawOverlays(TelemetryService.this)||("carplay".equals(visibility)&&!carplay)){removeBar();}else{if(bar==null)createBar();resizeBar();}
+ private final Runnable tick=new Runnable(){public void run(){if(!running)return;long now=SystemClock.elapsedRealtime();if(lastTick>0&&now-lastTick>15000){resetRecovery(now);signalAt=parkingAt=nextSignal=nextParking=nextCalibration=nextForeground=0;}lastTick=now;String configured=prefs.getString("base","");if(!configured.isEmpty()&&!configured.equals(base)){base=configured;generation++;resetRecovery(now);signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();pushSignals();pushParking();}if(now>=nextForeground){nextForeground=now+500;String pkg=foreground.read(),selected=prefs.getString("carplay_package","");carplay=!selected.isEmpty()&&selected.equals(pkg);}String mode=prefs.getString("visibility_mode","always");if(!mode.equals(visibility)){visibility=mode;bubbleOpen=false;expanded=false;js("resetBar()");}if(settingsVisible||!Settings.canDrawOverlays(TelemetryService.this)||("carplay".equals(visibility)&&!carplay)){removeBar();}else{if(bar==null)createBar();resizeBar();}
  if(signalAt>0&&now-signalAt>2000){signalAt=0;pushSignals();}
  if(parkingAt>0&&now-parkingAt>900){parkingAt=0;parking=null;pushParking();}
  recover(now);if(!base.isEmpty()&&!retryExpired){if(!signalBusy&&now>=nextSignal){nextSignal=now+400;pollSignals();}if(!parkingBusy&&now>=nextParking){nextParking=now+250;pollParking();}if(!calibrationBusy&&now>=nextCalibration){nextCalibration=now+30000;pollCalibration();}}
  ui.postDelayed(this,200);}};
  @Override public IBinder onBind(Intent intent){return null;}
  @Override public int onStartCommand(Intent intent,int flags,int id){
-  if(intent==null||intent.getStringExtra("base")==null){stopSelf();return START_NOT_STICKY;}
-  prefs=getSharedPreferences("headunit",MODE_PRIVATE);foreground=new ForegroundApp(this);base=intent.getStringExtra("base");generation++;resetRecovery(SystemClock.elapsedRealtime());autoParking=intent.getBooleanExtra("overlay",false);signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();expanded=false;
+  prefs=getSharedPreferences("headunit",MODE_PRIVATE);
+  if(intent==null&&!prefs.getBoolean("telemetry_requested",prefs.getBoolean("boot",true))){stopSelf();return START_NOT_STICKY;}
+  if(intent!=null&&"ensure".equals(intent.getAction())&&running)return START_STICKY;
+  String requested=intent==null?null:intent.getStringExtra("base");
+  foreground=new ForegroundApp(this);base=requested==null||requested.isEmpty()?prefs.getString("base",""):requested;generation++;resetRecovery(SystemClock.elapsedRealtime());autoParking=intent!=null&&intent.hasExtra("overlay")?intent.getBooleanExtra("overlay",false):prefs.getBoolean("overlay",false);
+  prefs.edit().putBoolean("telemetry_requested",true).putString("startup_status",intent==null?"Service restored by Android":"Telemetry service started").apply();signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();expanded=false;
   NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("telemetry","CAN Intelligence",NotificationManager.IMPORTANCE_LOW));
   PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
   Notification n=new Notification.Builder(this,"telemetry").setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("CAN Intelligence").setContentText("Live telemetry bar · local Wi-Fi").setContentIntent(open).setOngoing(true).build();startForeground(8090,n);
-  if(bar!=null){js("resetBar()");pushSignals();pushParking();}if(!running){running=true;ui.post(tick);}return START_NOT_STICKY;
+  if(bar!=null){js("resetBar()");pushSignals();pushParking();}if(!running){running=true;ui.post(tick);}return START_STICKY;
  }
  private void pollSignals(){signalBusy=true;final int token=generation;final String target=base;signalWorker.execute(()->{try{JSONObject result=SignalClient.readSignals(target,500);ui.post(()->{if(running&&token==generation){signals=result;signalAt=SystemClock.elapsedRealtime();lastApiSuccess=signalAt;retryExpired=false;cacheCatalogue(result);pushSignals();}});}catch(Exception ignored){ui.post(()->{if(running&&token==generation){signalAt=0;pushSignals();}});}finally{ui.post(()->signalBusy=false);}});}
  private void cacheCatalogue(JSONObject result){try{JSONArray list=result.getJSONArray("signals"),metadata=new JSONArray();for(int i=0;i<list.length();i++){JSONObject source=list.optJSONObject(i);if(source==null)continue;JSONObject item=new JSONObject();for(String key:new String[]{"id","name","unit","precision","confidence"})if(source.has(key))item.put(key,source.get(key));item.put("state","unavailable");item.put("value",JSONObject.NULL);metadata.put(item);}String json=new JSONObject().put("signals",metadata).toString();if(!json.equals(cachedCatalogue)){cachedCatalogue=json;if(!json.equals(prefs.getString("bar_catalogue","")))prefs.edit().putString("bar_catalogue",json).apply();}}catch(JSONException ignored){}}
@@ -104,7 +108,7 @@ public class TelemetryService extends Service {
   @JavascriptInterface public void dimensions(int width,int compact,int full){ui.post(()->{prefs.edit().putInt("bar_width",clamp(width,40,100)).putInt("bar_height",clamp(compact,7,25)).putInt("bar_expanded",clamp(full,30,80)).apply();resizeBar();});}
   @JavascriptInterface public void autoParking(boolean enabled){ui.post(()->{autoParking=enabled;prefs.edit().putBoolean("overlay",enabled).apply();});}
   @JavascriptInterface public void settings(){ui.post(()->{Intent i=new Intent(TelemetryService.this,MainActivity.class).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK|Intent.FLAG_ACTIVITY_SINGLE_TOP);try{startActivity(i);}catch(RuntimeException ignored){}});}
-  @JavascriptInterface public void close(){ui.post(()->stopSelf());}
+  @JavascriptInterface public void close(){ui.post(()->{prefs.edit().putBoolean("telemetry_requested",false).apply();stopSelf();});}
  }
  @android.annotation.SuppressLint("SetJavaScriptEnabled")
  private void createBar(){try{

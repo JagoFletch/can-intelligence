@@ -11,6 +11,12 @@ public class BootReceiver extends BroadcastReceiver {
   SharedPreferences p=context.getSharedPreferences("headunit",Context.MODE_PRIVATE);
   String base=p.getString("base","");
   if(!p.getBoolean("boot",true))return;
-  try{context.startForegroundService(new Intent(context,TelemetryService.class).putExtra("base",base).putExtra("overlay",p.getBoolean("overlay",false)&&Settings.canDrawOverlays(context)));}catch(RuntimeException ignored){}
+  p.edit().putBoolean("telemetry_requested",true).putString("startup_status","Received "+intent.getAction()).apply();
+  ensure(context);
+ }
+ static void ensure(Context context){
+  SharedPreferences p=context.getSharedPreferences("headunit",Context.MODE_PRIVATE);
+  if(!p.getBoolean("boot",true)||!p.getBoolean("telemetry_requested",true)||!Settings.canDrawOverlays(context))return;
+  try{context.startForegroundService(new Intent(context,TelemetryService.class).setAction("ensure").putExtra("base",p.getString("base","")).putExtra("overlay",p.getBoolean("overlay",false)));}catch(RuntimeException e){p.edit().putString("startup_status","Startup blocked: "+e.getClass().getSimpleName()).apply();}
  }
 }
