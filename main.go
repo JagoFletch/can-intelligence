@@ -98,6 +98,13 @@ func main() {
 	app := &App{db: db, capture: captureManager, odometer: NewOdometerState(), odometerTest: NewOdometerDiscoveryState()}
 
 	receiverContext, receiverCancel := context.WithCancel(context.Background())
+ catalogueContext,catalogueCancel:=context.WithCancel(context.Background())
+ defer catalogueCancel()
+ catalogueDone:=make(chan struct{})
+ if os.Getenv("CAN_INTELLIGENCE_DISABLE_CATALOGUE")!="1"{
+ captureManager.catalogue=newSignalCatalogue(dbPath+".catalogue.json")
+ go func(){defer close(catalogueDone);captureManager.catalogue.run(catalogueContext)}()
+ }else{close(catalogueDone)}
  go captureManager.syncResearchRegistry(receiverContext)
 	receiverDone := make(chan struct{})
 	go func() {
@@ -114,6 +121,7 @@ func main() {
  mux.HandleFunc("/api/research/exchange",proxyResearchExchange)
  mux.HandleFunc("/api/research/notifications",proxyResearchNotifications)
  mux.HandleFunc("/api/research/core-health",app.handleResearchCoreHealth)
+ mux.HandleFunc("/api/research/catalogue",captureManager.catalogue.handle)
  mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/settings", app.handleNetworkSettings)
@@ -192,6 +200,8 @@ func main() {
 			}
 		}
 
+        catalogueCancel()
+        select{case <-catalogueDone:case <-time.After(2*time.Second):log.Printf("Signal catalogue checkpoint did not finish before shutdown")}
 		// The receiver supervisor has now stopped every capture process. Bring
 		// both app-owned physical interfaces DOWN, including can1; the aggregate
 		// capture status cannot identify every concurrently active interface.
