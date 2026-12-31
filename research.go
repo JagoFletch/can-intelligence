@@ -37,6 +37,7 @@ type researchStatus struct {
  ScriptActive bool `json:"script_active"`
  ActivityHistory researchActivityHistory `json:"activity_history"`
  LLMConfigured bool `json:"llm_configured"`
+ ProviderHealth []researchProviderHealth `json:"provider_health"`
  LLMActivity string `json:"llm_activity"`
  LastPlanState string `json:"last_plan_state"`
  RequestsToday int `json:"requests_today"`
@@ -87,6 +88,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchSelection(db)}
  if err==nil{err=initResearchActivity(db)}
  if err==nil{err=initResearchOpportunities(db)}
+ if err==nil{err=initResearchProviders(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -115,10 +117,11 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s.ValidationCandidates,err=r.validationCandidates(ctx);if err!=nil{return s,err}
  s.RegisteredDecoders,err=r.registeredDecoders(ctx);if err!=nil{return s,err}
  s.ActiveRun,err=r.activeRun(ctx);if err!=nil{return s,err}
- s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")&&os.Getenv("CAN_RESEARCH_IMAGE")!=""
+ s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")
  s.LLMActive=r.activityKind=="llm"
  s.ScriptActive=r.activityKind=="script"
  s.ActivityHistory,err=r.activityHistory(ctx,time.Now().UnixMilli());if err!=nil{return s,err}
+ s.ProviderHealth,err=r.providerHealth(ctx);if err!=nil{return s,err}
  if err=r.db.QueryRowContext(ctx,"SELECT COALESCE((SELECT state FROM research_plans ORDER BY created_at DESC,batch_id DESC LIMIT 1),''),(SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)",time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02")).Scan(&s.LastPlanState,&s.RequestsToday);err!=nil{return s,err}
  switch {
  case !r.enabled:s.LLMActivity="Automatic research is disabled."
@@ -131,7 +134,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  case r.state=="objective_testing":s.LLMActivity="Executing a bounded technical research operation."
  case s.LLMActive:s.LLMActivity="Reviewing investigation evidence."
  case r.state=="analysing":s.LLMActivity="Running a generated analysis script locally on the Pi."
- case !s.LLMConfigured:s.LLMActivity="A free AI model and isolated analysis environment need configuring."
+ case !s.LLMConfigured:s.LLMActivity="A free AI model needs configuring."
  case r.state=="awaiting_objective_planner":s.LLMActivity="Waiting for the objective-driven investigation planner. Sequential historical scanning is disabled."
  case r.state=="worker_error":s.LLMActivity="Local research encountered an error. Waiting to retry."
  case s.SelectedObjective==0:s.LLMActivity="Choose an investigation to start. No objective is selected."
