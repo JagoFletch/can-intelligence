@@ -2,6 +2,8 @@ package main
 
 import (
  "encoding/json"
+ "crypto/subtle"
+ "strings"
  "io"
  "net/http"
  "os"
@@ -44,15 +46,24 @@ func handleOTAMaintenance(w http.ResponseWriter,r *http.Request){
  writeJSON(w,200,map[string]bool{"installing":active})
 }
 func otaAccess(r *http.Request)bool{
- // Only an authenticated SSH tunnel can authorise executable changes.
- return researchAdminLoopback(r)
+ return researchAdminLoopback(r)||hotspotRequest(r)||upstreamSettingsRequest(r)
+}
+// Direct Wi-Fi access requires an independently provisioned administrator key.
+// The key is never returned by the API or stored in a URL.
+func otaKeyMatches(expected,provided string)bool{
+ return len(expected)==64&&len(provided)==64&&subtle.ConstantTimeCompare([]byte(expected),[]byte(provided))==1
+}
+func otaWiFiAuthorised(r *http.Request)bool{
+ raw,e:=os.ReadFile(filepath.Join(otaStateDir,"admin-key"));if e!=nil{return false}
+ return otaKeyMatches(strings.TrimSpace(string(raw)),r.Header.Get("X-OTA-Key"))
 }
 func handleOTA(w http.ResponseWriter,r *http.Request){
  networkHeaders(w)
- if !otaAccess(r){writeJSON(w,403,map[string]string{"error":"Use the local SSH administration tunnel for software updates"});return}
+ if !otaAccess(r){writeJSON(w,403,map[string]string{"error":"Connect directly to MileagePi or the same Wi-Fi network"});return}
  otaLock.Lock();defer otaLock.Unlock()
- if r.Method==http.MethodGet{writeJSON(w,200,otaStatus());return}
+ if r.Method==http.MethodGet{s:=otaStatus();s["authorised"]=researchAdminLoopback(r)||otaWiFiAuthorised(r);writeJSON(w,200,s);return}
  if r.Method!=http.MethodPost||r.Header.Get("X-OTA-Control")!="1"||!networkOriginOK(r)||r.Header.Get("Content-Type")!="application/json"{writeJSON(w,403,map[string]string{"error":"Invalid update request"});return}
+ if !researchAdminLoopback(r)&&!otaWiFiAuthorised(r){writeJSON(w,403,map[string]string{"error":"Enter your software update administration key"});return}
  var request struct{Action string `json:"action"`;Revision string `json:"revision"`}
  d:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));d.DisallowUnknownFields()
  if d.Decode(&request)!=nil||d.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Invalid request"});return}
