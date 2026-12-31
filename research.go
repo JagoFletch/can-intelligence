@@ -23,6 +23,8 @@ type researchService struct {
  enabled bool
  state string
  protection string
+ activityKind string
+ activityStart int64
 }
 
 type researchStatus struct {
@@ -32,6 +34,8 @@ type researchStatus struct {
  Batches int64 `json:"batches"`
  Frames int64 `json:"frames"`
  LLMActive bool `json:"llm_active"`
+ ScriptActive bool `json:"script_active"`
+ ActivityHistory []researchActivityInterval `json:"activity_history,omitempty"`
  LLMConfigured bool `json:"llm_configured"`
  LLMActivity string `json:"llm_activity"`
  LastPlanState string `json:"last_plan_state"`
@@ -81,6 +85,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchValidation(db)}
  if err==nil{err=initResearchRegistry(db)}
  if err==nil{err=initResearchSelection(db)}
+ if err==nil{err=initResearchActivity(db)}
  if err==nil{err=db.QueryRow("SELECT enabled FROM research_settings WHERE id=1").Scan(&r.enabled)}
  if err!=nil{db.Close();return nil,err}
  if r.enabled{r.state="gathering"}
@@ -110,7 +115,9 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s.RegisteredDecoders,err=r.registeredDecoders(ctx);if err!=nil{return s,err}
  s.ActiveRun,err=r.activeRun(ctx);if err!=nil{return s,err}
  s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")&&os.Getenv("CAN_RESEARCH_IMAGE")!=""
- s.LLMActive=r.enabled&&(r.state=="planning"||r.state=="reviewing"||r.state=="experiment_review"||r.state=="objective_planning")
+ s.LLMActive=r.activityKind=="llm"
+ s.ScriptActive=r.activityKind=="script"
+ s.ActivityHistory,err=r.activityHistory(ctx,time.Now().UnixMilli());if err!=nil{return s,err}
  if err=r.db.QueryRowContext(ctx,"SELECT COALESCE((SELECT state FROM research_plans ORDER BY created_at DESC,batch_id DESC LIMIT 1),''),(SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)",time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02"),time.Now().UTC().Format("2006-01-02")).Scan(&s.LastPlanState,&s.RequestsToday);err!=nil{return s,err}
  switch {
  case !r.enabled:s.LLMActivity="Automatic research is disabled."
