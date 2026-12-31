@@ -2,6 +2,9 @@ package main
 
 import (
  "context"
+ "strings"
+ "io"
+ "encoding/json"
  "path/filepath"
  "testing"
  "time"
@@ -64,4 +67,21 @@ func TestUnlimitedResearchOnlyFree(t *testing.T){
  if validateResearchProviderConfig(c)==nil||!c.allowanceReached(0){t.Fatal("unlimited paid configuration accepted")}
  c.Paid=false;c.DailyLimit=50
  if c.allowanceReached(49)||!c.allowanceReached(50){t.Fatal("configured free limit not enforced")}
+}
+
+type researchTestBrokenReader struct{err error}
+func(r researchTestBrokenReader)Read([]byte)(int,error){return 0,r.err}
+
+func TestResearchProviderEnvelopeBounds(t *testing.T){
+ payload,_:=json.Marshal(map[string]any{"choices":[]any{map[string]any{"finish_reason":"stop","message":map[string]any{"content":"{\"action\":\"park\"}","reasoning":strings.Repeat("r",100*1024)}}}})
+ b,err:=readResearchProviderBody(strings.NewReader(string(payload)))
+ if err!=nil{t.Fatal(err)}
+ if raw,err:=parseResearchProviderJSON("openrouter",b);err!=nil||raw!="{\"action\":\"park\"}"{t.Fatalf("valid response rejected: %v",err)}
+ for _,tc:=range []struct{r io.Reader;want string}{
+ {strings.NewReader(strings.Repeat("x",512*1024+1)),"Provider response exceeds envelope limit"},
+ {researchTestBrokenReader{io.ErrUnexpectedEOF},"Provider response read failed"},
+ {researchTestBrokenReader{context.DeadlineExceeded},"Provider response timed out"},
+ }{if _,err:=readResearchProviderBody(tc.r);err==nil||err.Error()!=tc.want{t.Fatalf("wanted %q, got %v",tc.want,err)}}
+ oversized,_:=json.Marshal(map[string]any{"choices":[]any{map[string]any{"message":map[string]any{"content":"{\"data\":\""+strings.Repeat("x",65536)+"\"}"}}}})
+ if _,err:=parseResearchProviderJSON("openrouter",oversized);err==nil||err.Error()!="Provider JSON content exceeds limit"{t.Fatalf("oversized JSON accepted: %v",err)}
 }
