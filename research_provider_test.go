@@ -1,0 +1,41 @@
+package main
+
+import (
+ "context"
+ "path/filepath"
+ "testing"
+ "time"
+)
+
+func TestResearchFallbackCountsEveryAttempt(t *testing.T){
+ r,err:=openResearch(filepath.Join(t.TempDir(),"research.db"),nil);if err!=nil{t.Fatal(err)};defer r.db.Close()
+ ctx:=context.Background()
+ if err=r.setEnabled(ctx,true);err!=nil{t.Fatal(err)}
+ day:=time.Now().UTC().Format("2006-01-02")
+ if _,err=r.db.Exec("INSERT INTO research_objective_steps(objective_id,kind,request,state,day) VALUES(1,'decision','{}','running',?)",day);err!=nil{t.Fatal(err)}
+ preferred:="recursive/flint-v1.1:free"
+ var attempted []string
+ mock:=func(ctx context.Context,model,key,system,summary string)(string,error){
+ attempted=append(attempted,model)
+ if len(attempted)==1{return "",&researchProviderError{Status:429,RetryAfter:2*time.Minute}}
+ return "{\"action\":\"park\"}",nil
+ }
+ raw,err:=r.requestWithFallbackUsing(ctx,preferred,"test-key","system","input",mock)
+ if err!=nil||raw==""||len(attempted)!=2||attempted[0]!=preferred||attempted[1]==preferred{t.Fatalf("fallback failed: %v %v",attempted,err)}
+ var count int
+ if err=r.db.QueryRow("SELECT COUNT(*) FROM research_objective_steps WHERE day=?",day).Scan(&count);err!=nil||count!=2{t.Fatalf("incorrect usage %d %v",count,err)}
+ var until int64
+ if err=r.db.QueryRow("SELECT cooldown_until FROM research_provider_health WHERE model=?",preferred).Scan(&until);err!=nil||until<time.Now().Add(110*time.Second).Unix(){t.Fatalf("cooldown not retained: %d %v",until,err)}
+ if len(researchProviderOrder("paid-model"))!=0{t.Fatal("paid model accepted by free policy")}
+}
+
+func TestResearchFallbackRespectsDailyBudget(t *testing.T){
+ r,err:=openResearch(filepath.Join(t.TempDir(),"research.db"),nil);if err!=nil{t.Fatal(err)};defer r.db.Close()
+ ctx:=context.Background()
+ if err=r.setEnabled(ctx,true);err!=nil{t.Fatal(err)}
+ day:=time.Now().UTC().Format("2006-01-02")
+ for i:=0;i<10;i++{if _,err=r.db.Exec("INSERT INTO research_objective_steps(objective_id,kind,request,state,day) VALUES(1,'decision','{}','running',?)",day);err!=nil{t.Fatal(err)}}
+ calls:=0
+ _,err=r.requestWithFallbackUsing(ctx,"recursive/flint-v1.1:free","test-key","system","input",func(context.Context,string,string,string,string)(string,error){calls++;return "",&researchProviderError{Status:429}})
+ if err==nil||calls!=1{t.Fatalf("budget exceeded: calls=%d err=%v",calls,err)}
+}
