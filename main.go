@@ -345,6 +345,7 @@ func initialiseDatabase(db *sql.DB) error {
 	if err := initTransmissionSafety(db); err != nil { return err }
 	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS live_signal_overview (signal_id TEXT PRIMARY KEY, position INTEGER NOT NULL)"); err!=nil {return err}
 	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS interesting_places (id INTEGER PRIMARY KEY, saved_at TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL)");err!=nil{return err}
+	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS interesting_place_notes (place_id INTEGER PRIMARY KEY REFERENCES interesting_places(id), note TEXT NOT NULL)");err!=nil{return err}
 	if err := initParkingCalibration(db); err != nil { return err }
 	if err := initFuelCalibration(db); err != nil { return err }
 	_, err = db.Exec(`
@@ -3502,6 +3503,7 @@ type interestingPlace struct {
  SavedAt string `json:"saved_at"`
  Latitude float64 `json:"latitude"`
  Longitude float64 `json:"longitude"`
+ Note string `json:"note"`
 }
 func(a *App) handleInterestingPlaces(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
@@ -3511,7 +3513,7 @@ func(a *App) handleInterestingPlaces(w http.ResponseWriter,r *http.Request){
   // Only the local GPIO logger may create a bookmark. No client coordinates.
   host,_,err:=net.SplitHostPort(r.RemoteAddr)
   ip:=net.ParseIP(host)
-  if err!=nil||ip==nil||!ip.IsLoopback(){fail(http.StatusForbidden,"Local button only");return}
+  if err!=nil||ip==nil||(!ip.IsLoopback()&&(!ip.IsPrivate()||r.Header.Get("X-CAN-Intelligence-Client")!="headunit"||r.Header.Get("Origin")!="")){fail(http.StatusForbidden,"Local button or local head unit only");return}
   if a.capture==nil{fail(http.StatusServiceUnavailable,"GPS unavailable");return}
   p,ok:=a.capture.freshGPSPosition(time.Now())
   if !ok{fail(http.StatusServiceUnavailable,"No fresh GPS position");return}
@@ -3521,14 +3523,25 @@ func(a *App) handleInterestingPlaces(w http.ResponseWriter,r *http.Request){
   place.ID,_=result.LastInsertId()
   writeJSON(w,http.StatusCreated,place)
  case http.MethodGet:
-  rows,err:=a.db.QueryContext(r.Context(),"SELECT id,saved_at,latitude,longitude FROM interesting_places ORDER BY id DESC")
+  rows,err:=a.db.QueryContext(r.Context(),"SELECT p.id,p.saved_at,p.latitude,p.longitude,COALESCE(n.note,'') FROM interesting_places p LEFT JOIN interesting_place_notes n ON n.place_id=p.id ORDER BY p.id DESC")
   if err!=nil{fail(http.StatusInternalServerError,"Could not read places");return}
   defer rows.Close()
   places:=[]interestingPlace{}
-  for rows.Next(){var p interestingPlace;if err=rows.Scan(&p.ID,&p.SavedAt,&p.Latitude,&p.Longitude);err!=nil{fail(http.StatusInternalServerError,"Could not read places");return};places=append(places,p)}
+  for rows.Next(){var p interestingPlace;if err=rows.Scan(&p.ID,&p.SavedAt,&p.Latitude,&p.Longitude,&p.Note);err!=nil{fail(http.StatusInternalServerError,"Could not read places");return};places=append(places,p)}
   if rows.Err()!=nil{fail(http.StatusInternalServerError,"Could not read places");return}
   writeJSON(w,http.StatusOK,map[string]interface{}{"places":places})
+ case http.MethodPatch:
+  host,_,err:=net.SplitHostPort(r.RemoteAddr)
+  ip:=net.ParseIP(host)
+  if err!=nil||ip==nil||(!ip.IsLoopback()&&(!ip.IsPrivate()||r.Header.Get("X-CAN-Intelligence-Client")!="headunit"||r.Header.Get("Origin")!="")){fail(http.StatusForbidden,"Local head unit only");return}
+  var req struct {ID int64 `json:"id"`; Note string `json:"note"`; Previous string `json:"previous"`}
+  if err=json.NewDecoder(http.MaxBytesReader(w,r.Body,16384)).Decode(&req);err!=nil||req.ID<=0||len(req.Note)>8000{fail(http.StatusBadRequest,"Invalid note");return}
+  result,err:=a.db.ExecContext(r.Context(),"INSERT INTO interesting_place_notes(place_id,note) SELECT id,? FROM interesting_places WHERE id=? AND COALESCE((SELECT note FROM interesting_place_notes WHERE place_id=?),'')=? ON CONFLICT(place_id) DO UPDATE SET note=excluded.note",req.Note,req.ID,req.ID,req.Previous)
+  if err!=nil{fail(http.StatusInternalServerError,"Could not save note");return}
+  count,err:=result.RowsAffected()
+  if err!=nil||count!=1{fail(http.StatusConflict,"Place missing or note changed; refresh");return}
+  writeJSON(w,http.StatusOK,map[string]interface{}{"id":req.ID,"note":req.Note})
  default:
-  w.Header().Set("Allow","GET, POST");fail(http.StatusMethodNotAllowed,"GET or POST required")
+  w.Header().Set("Allow","GET, POST, PATCH");fail(http.StatusMethodNotAllowed,"GET, POST or PATCH required")
  }
 }
