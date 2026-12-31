@@ -1515,9 +1515,9 @@ document.querySelectorAll('nav [data-view]').forEach(button => {
 });
 let researchBusy=false;
 function renderResearchAgent(s){
- const thinking=s.llm_active===true,script=s.script_active===true;
- const indicator=$('research-ai-indicator');indicator.hidden=false;indicator.style.color=thinking?'#478cff':script?'#35ef60':'#808080';indicator.style.animationPlayState=thinking||script?'running':'paused';indicator.style.borderRightColor=thinking||script?'transparent':'currentColor';indicator.title=thinking?'AI thinking':script?'Local research script running':'Research idle or paused';indicator.setAttribute('aria-label',indicator.title+'; open Research Centre');
- const label=thinking?'Thinking':script?'Running local script':s.state==='objective_testing'?'Investigating':s.state==='experiment_analysis'?'Comparing evidence':s.ready===false?(s.state==='starting'?'Starting':'Unavailable'):!s.enabled?'Disabled':s.state==='analysing'?'Local analysis':!s.llm_configured?'Setup required':s.requests_today>=(s.provider_settings?.daily_limit||10)?'Allowance reached':'Waiting';
+ const thinking=s.llm_active===true,local=s.local_llm_active===true,script=s.script_active===true;
+ const indicator=$('research-ai-indicator');indicator.hidden=false;indicator.style.color=thinking?'#478cff':local?'#ff9500':script?'#35ef60':'#808080';indicator.style.animationPlayState=thinking||local||script?'running':'paused';indicator.style.borderRightColor=thinking||local||script?'transparent':'currentColor';indicator.title=thinking?'Cloud AI thinking':local?'Local AI thinking':script?'Local research script running':'Research idle or paused';indicator.setAttribute('aria-label',indicator.title+'; open Research Centre');
+ const label=thinking?'Cloud AI thinking':local?'Local AI thinking':script?'Running local script':s.state==='objective_testing'?'Investigating':s.state==='experiment_analysis'?'Comparing evidence':s.ready===false?(s.state==='starting'?'Starting':'Unavailable'):!s.enabled?'Disabled':s.state==='analysing'?'Local analysis':!s.llm_configured?'Setup required':s.requests_today>=(s.provider_settings?.daily_limit||10)?'Allowance reached':'Waiting';
  setText('research-ai-state',label);
  setText('research-ai-activity',s.llm_activity||(label==='Starting'?'Waiting for the deferred research service.':'Research service unavailable.'));
  setText('research-ai-budget',s.llm_configured&&typeof s.requests_today==='number'?'Daily AI requests: '+s.requests_today+' / '+(s.provider_settings?.daily_limit||10)+' (UTC)':'');
@@ -1526,7 +1526,7 @@ const researchProviderLinks={openrouter:'https://openrouter.ai/keys',openai:'htt
 let researchProviderFormLoaded=false,researchProviderFormBusy=false,researchProviderFormDirty=false;
 function updateResearchProviderForm(s){
  const local=location.hostname==='127.0.0.1'||location.hostname==='[::1]';
- const allowed=local&&s.ready!==false&&s.enabled===false&&!s.llm_active&&!s.script_active;
+ const allowed=local&&s.ready!==false&&s.enabled===false&&!s.llm_active&&!s.local_llm_active&&!s.script_active;
  const form=$('research-provider-form');
  for(const el of form.elements)el.disabled=!allowed||researchProviderFormBusy;
  if(!local){setText('research-provider-admin-note','Open the GUI through the SSH tunnel to change credentials.');return;}
@@ -1572,7 +1572,7 @@ function renderResearchActivityHistory(history){
  if(!history||!Array.isArray(history.llm)||!Array.isArray(history.script)){const p=document.createElement('p');p.className='metric-note';p.textContent='Activity history unavailable.';root.append(p);return;}
  const ns='http://www.w3.org/2000/svg',n=history.llm.length;
  if(n!==1440||history.script.length!==n||history.bucket_ms!==60000)return;
- for(const [label,values,color] of [['LLM requests',history.llm,'#478cff'],['Local Python scripts',history.script,'#35ef60']]){
+ for(const [label,values,color] of [['Cloud LLM requests',history.llm,'#478cff'],['Local LLM inference',Array.isArray(history.local_llm)&&history.local_llm.length===n?history.local_llm:Array(n).fill(0),'#ff9500'],['Local Python scripts',history.script,'#35ef60']]){
  const total=values.reduce((a,b)=>a+Math.max(0,Math.min(60000,Number(b)||0)),0);
  const title=document.createElement('p');title.style.margin='12px 0 5px';title.textContent=label+' · '+Math.round(total/1000)+' seconds active';root.append(title);
  const chart=document.createElementNS(ns,'svg');chart.setAttribute('viewBox','0 0 360 42');chart.setAttribute('role','img');chart.setAttribute('aria-label',label+' activity during the past 24 hours');chart.style.width='100%';chart.style.display='block';
