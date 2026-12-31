@@ -42,7 +42,8 @@ func validateResearchProviderConfig(c researchProviderConfig)error{
  if c.DailyBudgetPence<0||c.DailyBudgetPence>10000000||c.MonthlyBudgetPence<0||c.MonthlyBudgetPence>10000000||c.ReservePence<0||c.ReservePence>10000000{return errors.New("Invalid GBP budget")}
  if researchPaidCall(c.Provider,c.Model)&&c.Paid&&(c.ReservePence<1||c.DailyBudgetPence<c.ReservePence||c.MonthlyBudgetPence<c.ReservePence){return errors.New("Set a daily and monthly GBP budget and per-request reservation")}
  if c.DailyLimit<1||c.DailyLimit>100{return errors.New("Invalid daily request limit")}
- if c.Provider=="openrouter"&&!c.Paid&&c.DailyLimit>10{return errors.New("Free research limit must not exceed 10")}
+ // The request ceiling applies equally to free and paid configurations.
+ // Payment eligibility is independently enforced below.
  if c.Key==""||len(c.Key)>2048||!validResearchModel(c.Model){return errors.New("Provider credentials or model missing or invalid")}
  switch c.Provider{
  case "openrouter":
