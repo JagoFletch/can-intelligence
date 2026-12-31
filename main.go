@@ -1696,6 +1696,8 @@ function renderResearchValidation(candidates,registered,enabled){
  for(const item of discoveries){const p=document.createElement('p');p.textContent=item.name+' · independently validated · '+item.id;dest.append(p);}
  if(!discoveries.length){const p=document.createElement('p');p.className='metric-note';p.textContent='No registered discoveries yet.';dest.append(p);}
 }
+let researchStarting=false;
+let researchLastRefresh=0;
 async function refreshResearch(){
  if(researchBusy)return;
  try{
@@ -1703,6 +1705,8 @@ async function refreshResearch(){
  if(!response.ok)throw Error('Research storage unavailable');
  const s=await response.json();
  if(researchBusy)return;
+ researchStarting=s.state==='starting'&&s.control_ready===true;
+ researchLastRefresh=Date.now();
  renderResearchAgent(s);
  renderResearchLimit(s);
  renderResearchExperiments(s.experiments,s.active_run,s.enabled,s.server_time);
@@ -1710,7 +1714,16 @@ async function refreshResearch(){
  renderResearchObservations(s.observations);
  renderResearchScriptReviews(s.script_reviews);
  renderResearchValidation(s.validation_candidates,s.registered_decoders,s.enabled);
- if(s.ready===false){$('research-enable').disabled=true;setText('research-title',s.state==='starting'?'Research starts shortly':'Research unavailable');setText('research-description',s.state==='starting'?'Automatic discovery starts after the main vehicle services, without delaying them.':'Research storage could not be opened.');setText('research-count','');return;}
+ if(s.ready===false){
+ const toggle=$('research-enable');
+ toggle.disabled=s.control_ready!==true;
+ if(s.control_ready===true)toggle.checked=s.enabled===true;
+ const seconds=Math.max(0,Math.ceil(Number(s.startup_seconds)||0));
+ const countdown=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
+ setText('research-title',s.state==='starting'?'Research starts shortly':'Research unavailable');
+ setText('research-description',s.state==='starting'?(s.enabled?'Automatic discovery enabled. ':'Automatic discovery disabled. ')+(seconds>0?'Research service ready in '+countdown+'.':'Finishing initialisation.'):'Research service unavailable. Try again shortly.');
+ setText('research-count',s.control_ready?'Your preference is saved immediately; investigations wait for startup and resource checks.':'');return;
+ }
  $('research-enable').checked=s.enabled;$('research-enable').disabled=false;
  setText('research-title',!s.enabled?'Automatic discovery disabled':s.state==='worker_error'?'Research temporarily unavailable':'Gathering information');
  setText('research-description',!s.enabled?'Background research is paused. Existing discoveries and normal CAN capture remain available.':s.state==='worker_error'?'Local analysis encountered an error. The service will retry.':'Investigates specific vehicle signals using technical references and targeted historical evidence. Questions and suggested tests appear here when independent observations are useful.');
@@ -1724,7 +1737,7 @@ $('research-enable').addEventListener('change',async function(){
  finally{researchBusy=false;await refreshResearch();}
 });
 document.querySelector('nav [data-view="research"]').addEventListener('click',refreshResearch);
-setInterval(()=>{if(!$('research').hidden)refreshResearch();},5000);
+setInterval(()=>{if(!$('research').hidden&&(researchStarting||Date.now()-researchLastRefresh>=5000))refreshResearch();},1000);
 $('manual-message-search').addEventListener('input',event=>{manualMessageFilter=event.target.value.trim().toLowerCase();renderManualActivity();});
 $('manual-discovery-search').addEventListener('input',event=>{manualDiscoveryFilter=event.target.value.trim().toLowerCase();renderManualDiscoveries();});
 
