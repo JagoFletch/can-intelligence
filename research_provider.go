@@ -106,7 +106,7 @@ func(r *researchService) requestProviderPool(ctx context.Context,c researchProvi
  day:=time.Now().UTC().Format("2006-01-02")
  var count int
  err=r.db.QueryRowContext(ctx,`SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day).Scan(&count)
- if err!=nil||count>=c.DailyLimit{r.mu.Unlock();break}
+ if err!=nil||c.allowanceReached(count){r.mu.Unlock();break}
  res,e:=r.db.ExecContext(ctx,"INSERT INTO research_objective_steps(objective_id,kind,request,state,day) VALUES(0,'provider_retry','{}','running',?)",day)
  if e!=nil{r.mu.Unlock();return "",e};retryID,e=res.LastInsertId();if e!=nil{r.mu.Unlock();return "",e}
  }
