@@ -1,0 +1,121 @@
+package main
+
+import (
+ "context"
+ "database/sql"
+ "errors"
+ "fmt"
+ "strings"
+ "time"
+)
+
+var researchFreeFallbacks=[]string{
+ "recursive/flint-v1.1:free",
+ "z-ai/glm-5.3:free",
+ "prime-intellect/intellect-4:free",
+ "google/gemma-4-31b-it:free",
+ "google/gemma-4-26b-a4b-it:free",
+}
+
+func initResearchProviders(db *sql.DB)error{
+ _,err:=db.Exec(`CREATE TABLE IF NOT EXISTS research_provider_health(
+ model TEXT PRIMARY KEY, cooldown_until INTEGER NOT NULL DEFAULT 0,
+ outcome TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0,
+ attempts INTEGER NOT NULL DEFAULT 0, successes INTEGER NOT NULL DEFAULT 0);`)
+ return err
+}
+
+type researchProviderHealth struct{
+ Model string `json:"model"`
+ CooldownUntil int64 `json:"cooldown_until"`
+ Outcome string `json:"outcome"`
+ Attempts int64 `json:"attempts"`
+ Successes int64 `json:"successes"`
+}
+func(r *researchService) providerHealth(ctx context.Context)([]researchProviderHealth,error){
+ rows,err:=r.db.QueryContext(ctx,"SELECT model,cooldown_until,outcome,attempts,successes FROM research_provider_health ORDER BY updated_at DESC LIMIT 12")
+ if err!=nil{return nil,err};defer rows.Close()
+ out:=[]researchProviderHealth{}
+ for rows.Next(){var p researchProviderHealth;if err=rows.Scan(&p.Model,&p.CooldownUntil,&p.Outcome,&p.Attempts,&p.Successes);err!=nil{return nil,err};out=append(out,p)}
+ return out,rows.Err()
+}
+func researchProviderOrder(preferred string)[]string{
+ if !strings.HasSuffix(preferred,":free")||len(preferred)>200{return nil}
+ out:=[]string{preferred};for _,m:=range researchFreeFallbacks{if m!=preferred{out=append(out,m)}}
+ return out
+}
+type researchProviderError struct{Status int; RetryAfter time.Duration}
+func(e *researchProviderError)Error()string{return fmt.Sprintf("Provider HTTP %d",e.Status)}
+
+// Return only fixed diagnostic categories; never store response bodies or keys.
+func providerOutcome(err error)(string,time.Duration,bool){
+ if err==nil{return "Successful JSON response",0,false}
+ var e *researchProviderError
+ if errors.As(err,&e){
+ switch e.Status{
+ case 401,402,403:return e.Error(),30*time.Minute,false
+ case 429:
+ delay:=e.RetryAfter;if delay<time.Minute{delay=time.Minute};if delay>24*time.Hour{delay=24*time.Hour}
+ return e.Error(),delay,true
+ case 404,400:return e.Error(),time.Hour,true
+ default:if e.Status>=500{return e.Error(),5*time.Minute,true};return e.Error(),5*time.Minute,false
+ }
+ }
+ switch err.Error(){
+ case "Provider connection failed","Provider response timed out","Invalid provider response size","Invalid provider response","Provider returned empty content","Provider returned truncated content","Provider returned invalid JSON":
+ return err.Error(),5*time.Minute,true
+ default:return "Provider request unsuccessful",5*time.Minute,false
+ }
+}
+
+// The caller has already reserved its first attempt in the shared ledger.
+// Reserve every additional actual request separately before transmission.
+// Never fall back to paid models or repeat a model within this decision.
+func(r *researchService) requestWithFallback(ctx context.Context,preferred,key,system,summary string)(string,error){
+ return r.requestWithFallbackUsing(ctx,preferred,key,system,summary,requestResearchJSON)
+}
+type researchProviderCall func(context.Context,string,string,string,string)(string,error)
+func(r *researchService) requestWithFallbackUsing(ctx context.Context,preferred,key,system,summary string,call researchProviderCall)(string,error){
+ models:=researchProviderOrder(preferred)
+ if len(models)==0||key==""{return "",errors.New("No approved free provider configured")}
+ attempts:=0
+ var last error
+ for _,model:=range models{
+ if ctx.Err()!=nil{return "",ctx.Err()}
+ var until int64
+ err:=r.db.QueryRowContext(ctx,"SELECT cooldown_until FROM research_provider_health WHERE model=?",model).Scan(&until)
+ if err!=nil&&!errors.Is(err,sql.ErrNoRows){return "",err}
+ if until>time.Now().Unix(){continue}
+ if attempts>=2{break}
+ if deadline,ok:=ctx.Deadline();ok&&attempts>0&&time.Until(deadline)<8*time.Second{break}
+ var retryID int64
+ r.mu.Lock()
+ if !r.enabled||ctx.Err()!=nil{r.mu.Unlock();return "",context.Canceled}
+ if attempts>0{
+ day:=time.Now().UTC().Format("2006-01-02")
+ var count int
+ err=r.db.QueryRowContext(ctx,`SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day).Scan(&count)
+ if err!=nil||count>=10{r.mu.Unlock();break}
+ res,e:=r.db.ExecContext(ctx,"INSERT INTO research_objective_steps(objective_id,kind,request,state,day) VALUES(0,'provider_retry','{}','running',?)",day)
+ if e!=nil{r.mu.Unlock();return "",e};retryID,e=res.LastInsertId();if e!=nil{r.mu.Unlock();return "",e}
+ }
+ r.mu.Unlock()
+ attempts++
+ raw,callErr:=call(ctx,model,key,system,summary)
+ outcome,delay,retry:=providerOutcome(callErr)
+ // Persist even on cancellation using a short independent context. Do not
+ // store the prompt, API key, provider body or any private vehicle data.
+ save,stop:=context.WithTimeout(context.Background(),2*time.Second)
+ success:=0;if callErr==nil{success=1}
+ _,saveErr:=r.db.ExecContext(save,`INSERT INTO research_provider_health(model,cooldown_until,outcome,updated_at,attempts,successes)
+ VALUES(?,?,?,?,1,?) ON CONFLICT(model) DO UPDATE SET cooldown_until=excluded.cooldown_until,outcome=excluded.outcome,updated_at=excluded.updated_at,attempts=attempts+1,successes=successes+excluded.successes`,model,time.Now().Add(delay).Unix(),outcome,time.Now().Unix(),success)
+ if retryID!=0{state:="failed";if callErr==nil{state="completed"};if ctx.Err()!=nil{state="interrupted"};_,e:=r.db.ExecContext(save,"UPDATE research_objective_steps SET state=?,result=? WHERE id=?",state,model+": "+outcome,retryID);if saveErr==nil{saveErr=e}}
+ stop()
+ if saveErr!=nil{return "",saveErr}
+ if callErr==nil{return raw,nil}
+ last=callErr
+ if !retry{return "",callErr}
+ }
+ if last!=nil{return "",last}
+ return "",errors.New("All approved free models are cooling down")
+}
