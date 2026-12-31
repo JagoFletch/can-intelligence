@@ -117,10 +117,10 @@ func requestResearchProviderJSONWithUsage(ctx context.Context,provider,model,key
  req,err:=http.NewRequestWithContext(ctx,"POST",endpoint,bytes.NewReader(data));if err!=nil{return "",err}
  if provider=="anthropic"{req.Header.Set("x-api-key",key);req.Header.Set("anthropic-version","2023-06-01")}else{req.Header.Set("Authorization","Bearer "+key)}
  req.Header.Set("Content-Type","application/json")
- client:=&http.Client{Timeout:30*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
+ client:=&http.Client{Timeout:60*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
  res,err:=client.Do(req);if err!=nil{if errors.Is(err,context.DeadlineExceeded){return "",errors.New("Provider response timed out")};return "",errors.New("Provider connection failed")};defer res.Body.Close()
  if res.StatusCode!=200{var retry time.Duration;header:=res.Header.Get("Retry-After");if n,e:=strconv.Atoi(header);e==nil&&n>0&&n<=86400{retry=time.Duration(n)*time.Second}else if t,e:=http.ParseTime(header);e==nil{retry=time.Until(t)};return "",&researchProviderError{Status:res.StatusCode,RetryAfter:retry}}
- b,err:=io.ReadAll(io.LimitReader(res.Body,65537));if err!=nil||len(b)>65536{return "",errors.New("Invalid provider response size")}
+ b,err:=readResearchProviderBody(res.Body);if err!=nil{return "",err}
  if usage!=nil{*usage=parseResearchUsage(provider,b)}
  return parseResearchProviderJSON(provider,b)
 }
@@ -137,8 +137,19 @@ func parseResearchProviderJSON(provider string,b []byte)(string,error){
  if json.Unmarshal(b,&response)!=nil||len(response.Choices)==0{return "",errors.New("Invalid provider response")}
  choice:=response.Choices[0];if choice.FinishReason=="length"{return "",errors.New("Provider returned truncated content")};content=choice.Message.Content
  }
+ if len(content)>65536{return "",errors.New("Provider JSON content exceeds limit")}
  if strings.TrimSpace(content)==""{return "",errors.New("Provider returned empty content")}
  var object map[string]json.RawMessage
  if json.Unmarshal([]byte(content),&object)!=nil||object==nil{return "",errors.New("Provider returned invalid JSON")}
  return content,nil
+}
+
+// Bound the complete response separately from the usable JSON, since providers
+// may include reasoning metadata. Never retain raw response bodies in errors.
+func readResearchProviderBody(body io.Reader)([]byte,error){
+ const limit=512*1024
+ b,err:=io.ReadAll(io.LimitReader(body,limit+1))
+ if err!=nil{if errors.Is(err,context.DeadlineExceeded){return nil,errors.New("Provider response timed out")};if errors.Is(err,context.Canceled){return nil,context.Canceled};return nil,errors.New("Provider response read failed")}
+ if len(b)>limit{return nil,errors.New("Provider response exceeds envelope limit")}
+ return b,nil
 }
