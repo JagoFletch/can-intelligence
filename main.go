@@ -1989,9 +1989,11 @@ async function refreshResearch(){
  if(s.control_ready===true)toggle.checked=s.enabled===true;
  const seconds=Math.max(0,Math.ceil(Number(s.startup_seconds)||0));
  const countdown=Math.floor(seconds/60)+':'+String(seconds%60).padStart(2,'0');
- setText('research-title',s.state==='starting'?'Research starts shortly':'Research unavailable');
- setText('research-description',s.state==='starting'?(s.enabled?'Automatic discovery enabled. ':'Automatic discovery disabled. ')+(seconds>0?'Research service ready in '+countdown+'.':'Finishing initialisation.'):'Research service unavailable. Try again shortly.');
- setText('research-count',s.control_ready?'Your preference is saved immediately; investigations wait for startup and resource checks.':'');return;
+ const checking=s.startup_checking===true;
+ const reason=s.startup_reason||'Waiting for core readiness';
+ setText('research-title',s.state==='starting'?(checking&&seconds>0?(s.enabled?'Automatic discovery ready in ':'Research controls ready in ')+countdown:'Checking startup readiness'):'Research unavailable');
+ setText('research-description',s.state==='starting'?(checking?'Checking continuous system stability.':reason)+' '+(s.enabled?'Automatic discovery will begin when safe.':'Automatic discovery remains switched off.'):'Research service unavailable. Try again shortly.');
+ setText('research-count',s.control_ready?'Your preference is saved immediately. Startup pauses whenever a readiness check fails.':'');return;
  }
  $('research-enable').checked=s.enabled;$('research-enable').disabled=false;
  setText('research-title',!s.enabled?'Automatic discovery disabled':s.state==='worker_error'?'Research temporarily unavailable':'Gathering information');
