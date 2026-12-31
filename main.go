@@ -1360,7 +1360,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
     <h2>Discoveries</h2>
     <details class="panel" id="fuel-calibration-panel" style="padding:14px;margin:14px 0"><summary><strong>Automatic fuel calibration</strong></summary><p class="metric-note">Start once. The Pi watches for a sustained fuel sender rise, even when no recording session is active. No CAN requests are sent.</p><p id="fuel-calibration-state" role="status">Loading…</p><button type="button" id="fuel-calibration-start">Start calibration</button> <button type="button" id="fuel-calibration-cancel" hidden>Cancel session</button><div id="fuel-calibration-receipt" hidden><p id="fuel-calibration-detected"></p><label>Exact litres added<input id="fuel-calibration-litres" type="number" min="0.01" max="200" step="0.01" inputmode="decimal"></label><label>Receipt date and time (UK)<input id="fuel-calibration-date" type="datetime-local"></label><button type="button" id="fuel-calibration-complete">Complete calibration</button> <button type="button" id="fuel-calibration-resume">Not a refuelling event</button></div><p class="metric-note" id="fuel-calibration-error" role="status"></p><div id="fuel-calibration-history"></div><p class="metric-note">Each completed session establishes a measured change in litres per raw count. Absolute fuel volume is not yet calibrated.</p></details>
     <div class="panel" style="margin:14px 0"><div class="panel-head"><strong>Live passive signals</strong></div><div class="panel-body" id="live-signal-discoveries">Loading…</div></div>
-    <details class="diagnostic-lab" id="diagnostic-lab"><summary>Diagnostic testing <span class="metric-note">FORScan candidates</span></summary><p class="metric-note">Park safely, ignition on. Each test sends one read-only PCM request and briefly pauses HS-CAN capture. Nothing is polled automatically. Confirm only if the result matches the vehicle.</p><div id="diagnostic-candidates">Loading…</div></details>
+    <details class="diagnostic-lab" id="diagnostic-lab"><summary>Diagnostic testing <span class="metric-note">FORScan candidates</span></summary><p class="metric-note">Park safely, ignition on. Each test sends one read-only PCM request and briefly pauses HS-CAN capture. Nothing is polled automatically. Confirm only if the result matches the vehicle.</p><div id="diagnostic-candidates">Loading…</div></details><details id="transmission-safety-panel" class="panel" style="padding:16px;margin:14px 0"><summary>CAN transmission safety register</summary><p class="metric-note">Active AI-led transmission is disabled. Saved diagnostic readings are not transmission approvals. Permanent permission requires verified vehicle and ECU identity, approved operating conditions and a separately authorised test.</p><p id="transmission-safety-note" role="status" class="metric-note">Use the local SSH tunnel to inspect the register.</p><button id="transmission-safety-refresh" type="button">Refresh safety register</button><h4>Recorded approvals</h4><div id="transmission-safety-approvals"></div><h4>Recent audit history</h4><div id="transmission-safety-audit"></div></details>
     
     <div class="panel discoveries-panel" style="margin:14px 0">
       <div class="panel-head"><strong>Registered findings</strong><span class="metric-note" id="manual-discovery-count">Loading…</span></div>
@@ -2369,6 +2369,42 @@ async function loadDiagnosticEntries(){
   try{const res=await fetch('/api/discoveries/diagnostic',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);diagnosticEntries=await res.json();diagnosticLoaded=true;renderDiagnosticEntries();}
   catch(e){if(!diagnosticLoaded)setText('diagnostic-candidates','Unavailable · '+e.message);}
 }
+let transmissionSafetyBusy=false;
+async function refreshTransmissionSafety(){
+ if(transmissionSafetyBusy)return;
+ const local=location.hostname==='127.0.0.1'||location.hostname==='[::1]';
+ const approvals=$('transmission-safety-approvals'),audit=$('transmission-safety-audit');
+ if(!local){approvals.replaceChildren();audit.replaceChildren();setText('transmission-safety-note','Use the local SSH tunnel to inspect or revoke approvals.');return;}
+ transmissionSafetyBusy=true;$('transmission-safety-refresh').disabled=true;
+ try{
+ const res=await fetch('/api/transmission/safety',{cache:'no-store'});const data=await res.json();if(!res.ok)throw Error(data.error||'Safety register unavailable');
+ approvals.replaceChildren();audit.replaceChildren();
+ setText('transmission-safety-note','Active AI-led transmission disabled. Recorded permissions do not override live safety checks.');
+ function line(parent,value){const p=document.createElement('p');p.className='metric-note';p.textContent=value;parent.append(p);}
+ for(const record of (data.approvals||[])){
+ const item=document.createElement('div');item.className='panel';item.style.padding='12px';item.style.margin='8px 0';
+ const scope=record.scope||{};const title=document.createElement('strong');title.textContent=String(record.state).toUpperCase()+' · '+scope.interface;item.append(title);
+ line(item,'ECU: '+scope.ecu_identity+' · Firmware: '+scope.firmware_identity);
+ line(item,'Vehicle: '+scope.vehicle_identity+' · Bitrate: '+scope.bitrate);
+ line(item,'Request: '+scope.payload+' · Destination: '+scope.destination+' · Expected response address: '+scope.response);
+ line(item,'Session: '+scope.session+' · Conditions: '+scope.conditions);
+ line(item,'Evidence: '+record.evidence_reference+' · Approved: '+(record.approved_at||'Never')+' · Revoked: '+(record.revoked_at||'No'));
+ if(record.state==='approved'){
+ const button=document.createElement('button');button.type='button';button.textContent='Revoke permission';
+ button.onclick=async()=>{if(transmissionSafetyBusy||!window.confirm('Revoke this recorded transmission permission?'))return;transmissionSafetyBusy=true;button.disabled=true;
+ try{const res=await fetch('/api/transmission/safety',{method:'POST',headers:{'Content-Type':'application/json','X-Research-Control':'1'},body:JSON.stringify({action:'revoke',digest:record.digest})});const data=await res.json();if(!res.ok)throw Error(data.error||'Revocation failed');}
+ catch(e){setText('transmission-safety-note',e.message);button.disabled=false;transmissionSafetyBusy=false;return;}
+ transmissionSafetyBusy=false;await refreshTransmissionSafety();};item.append(button);}
+ approvals.append(item);
+ }
+ if(!approvals.children.length)line(approvals,'No recorded transmission approvals.');
+ for(const event of (data.audit||[]))line(audit,event.at+' · '+event.action+' · '+event.reason);
+ if(!audit.children.length)line(audit,'No audit events recorded.');
+ }catch(e){approvals.replaceChildren();audit.replaceChildren();setText('transmission-safety-note',e.message);}
+ finally{transmissionSafetyBusy=false;$('transmission-safety-refresh').disabled=false;}
+}
+$('transmission-safety-refresh').addEventListener('click',refreshTransmissionSafety);
+$('transmission-safety-panel').addEventListener('toggle',()=>{if($('transmission-safety-panel').open)refreshTransmissionSafety();});
 async function diagnosticAction(entry,action,show){
   if(diagnosticBusy)return;
   diagnosticBusy=true;
