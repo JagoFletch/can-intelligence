@@ -1,0 +1,11 @@
+[Unit]
+Description=Check queued CAN Intelligence update installation conditions
+
+[Timer]
+OnBootSec=2min
+OnUnitInactiveSec=1min
+AccuracySec=10s
+Unit=can-ota@scheduled.service
+
+[Install]
+WantedBy=timers.target
