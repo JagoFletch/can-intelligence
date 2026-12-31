@@ -109,6 +109,7 @@ func main() {
 
 	mux := http.NewServeMux()
  mux.HandleFunc("/api/research/status",proxyResearchStatus)
+ mux.HandleFunc("/api/research/provider",proxyResearchProviderAdmin)
  mux.HandleFunc("/api/research/core-health",app.handleResearchCoreHealth)
  mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
@@ -1236,7 +1237,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 #research-ai-indicator[hidden]{display:none!important}
 @keyframes research-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#research-ai-indicator{animation:none;border-right-color:currentColor}}
-</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p><details style="margin:10px 0"><summary>AI provider health</summary><p id="research-provider-config" class="metric-note"></p><div id="research-provider-health"></div></details><div id="research-activity-history" style="margin-top:18px"></div><details style="margin-top:16px"><summary>Research settings</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="research-unlimited" type="checkbox" disabled> Unlimited</label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></div><h3>Investigation opportunities</h3><p class="metric-note">Choose an investigation. Establish reliable baseline and reference signals first where possible. Selecting an investigation does not itself enable automatic discovery.</p><p id="research-selection-note" role="status" aria-live="polite"></p><div id="research-objectives"></div><details style="margin:16px 0"><summary>Recent investigation history</summary><div id="research-history"></div></details><h3>Information needed</h3><div id="research-observations"></div><h3>Local analysis results</h3><div id="research-script-reviews"></div><h3>Suggested experiments</h3><div id="research-experiments"><p class="metric-note">No experiments available.</p></div><h3>Independent validation</h3><div id="research-validation"></div><h3>New discoveries</h3><div id="research-registered"></div></section>
+</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p><details style="margin:10px 0"><summary>AI provider health</summary><p id="research-provider-config" class="metric-note"></p><div id="research-provider-health"></div></details><div id="research-activity-history" style="margin-top:18px"></div><details id="research-advanced-settings" style="margin-top:16px"><summary>Advanced AI settings</summary><p class="metric-note">Configure your own AI provider. Disable automatic discovery before changing settings. API credentials can only be edited through a local SSH tunnel.</p><p class="metric-note">From your computer, run <code>ssh -N -L 18090:127.0.0.1:8090 mileage@mileagepi</code> and open <a href="http://127.0.0.1:18090/">http://127.0.0.1:18090/</a> in that computer's browser.</p><form id="research-provider-form" autocomplete="off"><label for="research-provider-type">Provider</label><select id="research-provider-type"><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic Claude</option></select><p class="metric-note"><a id="research-provider-link" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Obtain an API key</a></p><label for="research-provider-model">Model identifier</label><input id="research-provider-model" type="text" maxlength="160" autocomplete="off" required><label for="research-provider-key">API key</label><input id="research-provider-key" type="password" autocomplete="new-password" maxlength="2048" placeholder="Leave blank to retain existing key"><label style="display:flex;align-items:center;gap:8px;margin:12px 0"><input id="research-provider-paid" type="checkbox"> Explicitly authorise paid API requests</label><label for="research-provider-daily-limit">Maximum requests per UTC day</label><input id="research-provider-daily-limit" type="number" min="1" max="100" step="1" value="10" required><p class="metric-note">Request limits are not monetary spending caps. Direct API subscriptions are billed separately. Configure spending limits with your provider.</p><button type="submit" id="research-provider-save" disabled>Save provider settings</button><p id="research-provider-admin-note" class="metric-note" role="status" aria-live="polite"></p></form><h4>Local AI (experimental)</h4><p class="metric-note">LFM2.5 350M. Not available for investigations until the isolated Raspberry Pi benchmark passes and the inference service is integrated.</p></details><details style="margin-top:16px"><summary>Research settings</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="research-unlimited" type="checkbox" disabled> Unlimited</label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></div><h3>Investigation opportunities</h3><p class="metric-note">Choose an investigation. Establish reliable baseline and reference signals first where possible. Selecting an investigation does not itself enable automatic discovery.</p><p id="research-selection-note" role="status" aria-live="polite"></p><div id="research-objectives"></div><details style="margin:16px 0"><summary>Recent investigation history</summary><div id="research-history"></div></details><h3>Information needed</h3><div id="research-observations"></div><h3>Local analysis results</h3><div id="research-script-reviews"></div><h3>Suggested experiments</h3><div id="research-experiments"><p class="metric-note">No experiments available.</p></div><h3>Independent validation</h3><div id="research-validation"></div><h3>New discoveries</h3><div id="research-registered"></div></section>
   <section id="dashboard">
     <div class="overview-top">
       <div><div class="eyebrow">Ford Transit · 2014</div><h2>Overview</h2></div>
@@ -1521,6 +1522,39 @@ function renderResearchAgent(s){
  setText('research-ai-activity',s.llm_activity||(label==='Starting'?'Waiting for the deferred research service.':'Research service unavailable.'));
  setText('research-ai-budget',s.llm_configured&&typeof s.requests_today==='number'?'Daily AI requests: '+s.requests_today+' / '+(s.provider_settings?.daily_limit||10)+' (UTC)':'');
 }
+const researchProviderLinks={openrouter:'https://openrouter.ai/keys',openai:'https://platform.openai.com/api-keys',anthropic:'https://console.anthropic.com/settings/keys'};
+let researchProviderFormLoaded=false,researchProviderFormBusy=false,researchProviderFormDirty=false;
+function updateResearchProviderForm(s){
+ const local=location.hostname==='127.0.0.1'||location.hostname==='[::1]';
+ const allowed=local&&s.ready!==false&&s.enabled===false&&!s.llm_active&&!s.script_active;
+ const form=$('research-provider-form');
+ for(const el of form.elements)el.disabled=!allowed||researchProviderFormBusy;
+ if(!local){setText('research-provider-admin-note','Open the GUI through the SSH tunnel to change credentials.');return;}
+ if(!researchProviderFormDirty&&!researchProviderFormBusy&&s.provider_settings){
+ const c=s.provider_settings;
+ if(researchProviderLinks[c.provider])$('research-provider-type').value=c.provider;
+ $('research-provider-model').value=c.model||'';
+ $('research-provider-paid').checked=c.paid_authorised===true;
+ $('research-provider-daily-limit').value=c.daily_limit||10;
+ $('research-provider-link').href=researchProviderLinks[$('research-provider-type').value];
+ researchProviderFormLoaded=true;
+ }
+ if(!allowed){setText('research-provider-admin-note','Disable automatic discovery and wait for it to stop before changing settings.');}
+}
+$('research-provider-type').addEventListener('change',()=>{$('research-provider-link').href=researchProviderLinks[$('research-provider-type').value];$('research-provider-key').value='';$('research-provider-model').value='';});
+$('research-provider-form').addEventListener('input',()=>{researchProviderFormDirty=true;});
+$('research-provider-form').addEventListener('submit',async event=>{
+ event.preventDefault();if(researchProviderFormBusy)return;
+ const paid=$('research-provider-paid').checked;
+ if(paid&&!window.confirm('This authorises chargeable API requests. Your request limit is not a financial spending limit. Continue?'))return;
+ researchProviderFormBusy=true;$('research-provider-save').disabled=true;
+ try{
+ const response=await fetch('/api/research/provider',{method:'POST',headers:{'Content-Type':'application/json','X-Research-Control':'1'},body:JSON.stringify({provider:$('research-provider-type').value,model:$('research-provider-model').value,key:$('research-provider-key').value,paid_authorised:paid,daily_limit:Number($('research-provider-daily-limit').value)})});
+ const data=await response.json();if(!response.ok)throw Error(data.error||'Provider settings unavailable');
+ researchProviderFormDirty=false;setText('research-provider-admin-note','Provider configuration saved.');
+ }catch(e){setText('research-provider-admin-note',e.message);}
+ finally{$('research-provider-key').value='';researchProviderFormBusy=false;await refreshResearch();}
+});
 function renderResearchProviderHealth(items,serverTime){
  const root=$('research-provider-health');root.replaceChildren();
  const list=Array.isArray(items)?items:[];
@@ -1771,6 +1805,7 @@ async function refreshResearch(){
  renderResearchAgent(s);
  renderResearchActivityHistory(s.activity_history);
  renderResearchProviderHealth(s.provider_health,s.server_time);
+ updateResearchProviderForm(s);
  const provider=s.provider_settings;setText("research-provider-config",provider?provider.provider+" · "+(provider.model||"No model selected")+" · "+(provider.paid_authorised?"Paid usage authorised":"Free only")+(provider.note?" · "+provider.note:""):"Provider settings unavailable");
  renderResearchLimit(s);
  renderResearchExperiments(s.experiments,s.active_run,s.enabled,s.server_time);
