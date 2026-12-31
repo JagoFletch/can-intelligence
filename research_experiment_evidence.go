@@ -80,7 +80,7 @@ func(r *researchService) processExperiment(parent context.Context)(bool,error){
  var state,evidence string
  err=r.db.QueryRowContext(parent,`SELECT v.id,COALESCE(e.state,''),COALESCE(e.evidence,'')
  FROM research_runs v LEFT JOIN research_run_evidence e ON e.run_id=v.id
- WHERE v.stage='completed' AND (e.run_id IS NULL OR e.state='ready')
+ WHERE v.stage='completed' AND (e.run_id IS NULL OR e.state='ready') AND EXISTS(SELECT 1 FROM research_objective_experiments x WHERE x.candidate_id=v.candidate_id AND x.objective_id=(SELECT objective_id FROM research_selection WHERE id=1))
  ORDER BY v.id LIMIT 1`).Scan(&id,&state,&evidence)
  if errors.Is(err,sql.ErrNoRows){r.mu.Unlock();return false,nil};if err!=nil{r.mu.Unlock();return true,err}
  ctx,cancel:=context.WithTimeout(parent,30*time.Second)
