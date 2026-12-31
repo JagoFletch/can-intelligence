@@ -7,11 +7,13 @@ import (
  "time"
 )
 
-type researchActivityInterval struct {
- Kind string `json:"kind"`
+type researchActivityHistory struct {
  StartMS int64 `json:"start_ms"`
- EndMS int64 `json:"end_ms"`
+ BucketMS int64 `json:"bucket_ms"`
+ LLM []int64 `json:"llm"`
+ Script []int64 `json:"script"`
 }
+type researchActivityInterval struct {Kind string; StartMS,EndMS int64}
 
 func initResearchActivity(db *sql.DB)error{
  _,err:=db.Exec(`CREATE TABLE IF NOT EXISTS research_activity (
@@ -44,16 +46,28 @@ func(r *researchService) beginActivity(kind string)func(){
 
 // Caller holds r.mu. Return bounded minute buckets, measured in milliseconds,
 // rather than a potentially unbounded list of historical intervals.
-func(r *researchService) activityHistory(ctx context.Context,now int64)([]researchActivityInterval,error){
- cutoff:=now-86400000
- rows,err:=r.db.QueryContext(ctx,"SELECT kind,start_ms,end_ms FROM research_activity WHERE end_ms>=? ORDER BY end_ms DESC LIMIT 4096",cutoff)
- if err!=nil{return nil,err}
- defer rows.Close()
- out:=[]researchActivityInterval{}
- for rows.Next(){var v researchActivityInterval;if err=rows.Scan(&v.Kind,&v.StartMS,&v.EndMS);err!=nil{return nil,err};if v.StartMS<cutoff{v.StartMS=cutoff};if v.EndMS>now{v.EndMS=now};if v.EndMS>v.StartMS{out=append(out,v)}}
- if err=rows.Err();err!=nil{return nil,err}
- if r.activityKind!=""&&r.activityStart>0&&now>=r.activityStart{
- start:=r.activityStart;if start<cutoff{start=cutoff};out=append(out,researchActivityInterval{r.activityKind,start,now})
+func(r *researchService) activityHistory(ctx context.Context,now int64)(researchActivityHistory,error){
+ const bucket int64=60000
+ const count=1440
+ // Use a rolling 24-hour window, aligned to the current minute.
+ // Include the current partial minute and preceding 1439 minutes.
+ first:=now/bucket*bucket-(count-1)*bucket
+ out:=researchActivityHistory{StartMS:first,BucketMS:bucket,LLM:make([]int64,count),Script:make([]int64,count)}
+ add:=func(v researchActivityInterval){
+ if v.StartMS<first{v.StartMS=first};if v.EndMS>now{v.EndMS=now}
+ if v.EndMS<=v.StartMS{return}
+ target:=out.LLM;if v.Kind=="script"{target=out.Script}
+ for i:=(v.StartMS-first)/bucket;i<count&&first+(i*bucket)<v.EndMS;i++{
+ lo:=first+i*bucket;hi:=lo+bucket
+ if lo<v.StartMS{lo=v.StartMS};if hi>v.EndMS{hi=v.EndMS}
+ target[i]+=hi-lo;if target[i]>bucket{target[i]=bucket}
  }
+ }
+ rows,err:=r.db.QueryContext(ctx,"SELECT kind,start_ms,end_ms FROM research_activity WHERE end_ms>=? ORDER BY end_ms DESC LIMIT 4096",first)
+ if err!=nil{return out,err}
+ defer rows.Close()
+ for rows.Next(){var v researchActivityInterval;if err=rows.Scan(&v.Kind,&v.StartMS,&v.EndMS);err!=nil{return out,err};add(v)}
+ if err=rows.Err();err!=nil{return out,err}
+ if r.activityKind!=""&&r.activityStart>0&&now>=r.activityStart{add(researchActivityInterval{r.activityKind,r.activityStart,now})}
  return out,nil
 }
