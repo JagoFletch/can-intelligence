@@ -10,7 +10,7 @@ public class BootReceiver extends BroadcastReceiver {
   if(Build.VERSION.SDK_INT>=35)return;
   SharedPreferences p=context.getSharedPreferences("headunit",Context.MODE_PRIVATE);
   String base=p.getString("base","");
-  if(!p.getBoolean("boot",false)||base.isEmpty())return;
+  if(!p.getBoolean("boot",true))return;
   try{context.startForegroundService(new Intent(context,TelemetryService.class).putExtra("base",base).putExtra("overlay",p.getBoolean("overlay",false)&&Settings.canDrawOverlays(context)));}catch(RuntimeException ignored){}
  }
 }

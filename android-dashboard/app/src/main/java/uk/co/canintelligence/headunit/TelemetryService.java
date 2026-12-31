@@ -18,25 +18,46 @@ public class TelemetryService extends Service {
  private final Handler ui=new Handler(Looper.getMainLooper());
  private final ExecutorService signalWorker=Executors.newSingleThreadExecutor(),parkingWorker=Executors.newSingleThreadExecutor(),calibrationWorker=Executors.newSingleThreadExecutor();
  private SharedPreferences prefs;
+ private final ExecutorService recoveryWorker=Executors.newSingleThreadExecutor();
+ private static final long RETRY_LIMIT=300000L;
+ private long retryStarted,nextRecovery,lastApiSuccess;private boolean recoveryBusy,retryExpired;
+ private void resetRecovery(long now){retryStarted=now;nextRecovery=now+5000;lastApiSuccess=0;retryExpired=false;}
+ private void recover(long now){
+  if(lastApiSuccess>0&&now-lastApiSuccess<3000)return;
+  if(lastApiSuccess>0){retryStarted=lastApiSuccess;lastApiSuccess=0;}
+  if(now-retryStarted>=RETRY_LIMIT){retryExpired=true;return;}
+  if(recoveryBusy||now<nextRecovery)return;
+  nextRecovery=now+30000;recoveryBusy=true;final int token=generation;
+  recoveryWorker.execute(()->{try{
+   java.util.List<String> found=NetworkScanner.scan(this);
+   ui.post(()->{if(!running||token!=generation||retryExpired||SystemClock.elapsedRealtime()-retryStarted>=RETRY_LIMIT)return;
+    if(found.size()==1&&(lastApiSuccess==0||SystemClock.elapsedRealtime()-lastApiSuccess>=3000)){
+     String host=found.get(0),target="http://"+host+":8090";
+     if(!target.equals(base))prefs.edit().putString("host",host).putString("base",target).apply();
+    }
+   });
+  }catch(Exception ignored){}finally{ui.post(()->recoveryBusy=false);}});
+ }
+
  private String base=""; private int generation; private boolean running,signalBusy,parkingBusy,calibrationBusy,loaded,expanded,autoParking;
  private long signalAt,parkingAt,nextSignal,nextParking,nextCalibration;
  private JSONObject signals=new JSONObject(),parking;private JSONArray curves=new JSONArray();
  private ForegroundApp foreground;private long nextForeground;private boolean carplay,bubbleOpen;private String visibility="always";private WebView bar;private WindowManager wm;private WindowManager.LayoutParams params;private int lastCompactDp=-1;private String cachedCatalogue="";
- private final Runnable tick=new Runnable(){public void run(){if(!running)return;long now=SystemClock.elapsedRealtime();String configured=prefs.getString("base","");if(!configured.isEmpty()&&!configured.equals(base)){base=configured;generation++;signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();pushSignals();pushParking();}if(now>=nextForeground){nextForeground=now+500;String pkg=foreground.read(),selected=prefs.getString("carplay_package","");carplay=!selected.isEmpty()&&selected.equals(pkg);}String mode=prefs.getString("visibility_mode","always");if(!mode.equals(visibility)){visibility=mode;bubbleOpen=false;expanded=false;js("resetBar()");}if(settingsVisible||!Settings.canDrawOverlays(TelemetryService.this)||("carplay".equals(visibility)&&!carplay)){removeBar();}else{if(bar==null)createBar();resizeBar();}
+ private final Runnable tick=new Runnable(){public void run(){if(!running)return;long now=SystemClock.elapsedRealtime();String configured=prefs.getString("base","");if(!configured.isEmpty()&&!configured.equals(base)){base=configured;generation++;resetRecovery(now);signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();pushSignals();pushParking();}if(now>=nextForeground){nextForeground=now+500;String pkg=foreground.read(),selected=prefs.getString("carplay_package","");carplay=!selected.isEmpty()&&selected.equals(pkg);}String mode=prefs.getString("visibility_mode","always");if(!mode.equals(visibility)){visibility=mode;bubbleOpen=false;expanded=false;js("resetBar()");}if(settingsVisible||!Settings.canDrawOverlays(TelemetryService.this)||("carplay".equals(visibility)&&!carplay)){removeBar();}else{if(bar==null)createBar();resizeBar();}
  if(signalAt>0&&now-signalAt>2000){signalAt=0;pushSignals();}
  if(parkingAt>0&&now-parkingAt>900){parkingAt=0;parking=null;pushParking();}
- if(!base.isEmpty()){if(!signalBusy&&now>=nextSignal){nextSignal=now+400;pollSignals();}if(!parkingBusy&&now>=nextParking){nextParking=now+250;pollParking();}if(!calibrationBusy&&now>=nextCalibration){nextCalibration=now+30000;pollCalibration();}}
+ recover(now);if(!base.isEmpty()&&!retryExpired){if(!signalBusy&&now>=nextSignal){nextSignal=now+400;pollSignals();}if(!parkingBusy&&now>=nextParking){nextParking=now+250;pollParking();}if(!calibrationBusy&&now>=nextCalibration){nextCalibration=now+30000;pollCalibration();}}
  ui.postDelayed(this,200);}};
  @Override public IBinder onBind(Intent intent){return null;}
  @Override public int onStartCommand(Intent intent,int flags,int id){
   if(intent==null||intent.getStringExtra("base")==null){stopSelf();return START_NOT_STICKY;}
-  prefs=getSharedPreferences("headunit",MODE_PRIVATE);foreground=new ForegroundApp(this);base=intent.getStringExtra("base");generation++;autoParking=intent.getBooleanExtra("overlay",false);signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();expanded=false;
+  prefs=getSharedPreferences("headunit",MODE_PRIVATE);foreground=new ForegroundApp(this);base=intent.getStringExtra("base");generation++;resetRecovery(SystemClock.elapsedRealtime());autoParking=intent.getBooleanExtra("overlay",false);signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();expanded=false;
   NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("telemetry","CAN Intelligence",NotificationManager.IMPORTANCE_LOW));
   PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
   Notification n=new Notification.Builder(this,"telemetry").setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("CAN Intelligence").setContentText("Live telemetry bar · local Wi-Fi").setContentIntent(open).setOngoing(true).build();startForeground(8090,n);
   if(bar!=null){js("resetBar()");pushSignals();pushParking();}if(!running){running=true;ui.post(tick);}return START_NOT_STICKY;
  }
- private void pollSignals(){signalBusy=true;final int token=generation;final String target=base;signalWorker.execute(()->{try{JSONObject result=SignalClient.readSignals(target,500);ui.post(()->{if(running&&token==generation){signals=result;signalAt=SystemClock.elapsedRealtime();cacheCatalogue(result);pushSignals();}});}catch(Exception ignored){ui.post(()->{if(running&&token==generation){signalAt=0;pushSignals();}});}finally{ui.post(()->signalBusy=false);}});}
+ private void pollSignals(){signalBusy=true;final int token=generation;final String target=base;signalWorker.execute(()->{try{JSONObject result=SignalClient.readSignals(target,500);ui.post(()->{if(running&&token==generation){signals=result;signalAt=SystemClock.elapsedRealtime();lastApiSuccess=signalAt;retryExpired=false;cacheCatalogue(result);pushSignals();}});}catch(Exception ignored){ui.post(()->{if(running&&token==generation){signalAt=0;pushSignals();}});}finally{ui.post(()->signalBusy=false);}});}
  private void cacheCatalogue(JSONObject result){try{JSONArray list=result.getJSONArray("signals"),metadata=new JSONArray();for(int i=0;i<list.length();i++){JSONObject source=list.optJSONObject(i);if(source==null)continue;JSONObject item=new JSONObject();for(String key:new String[]{"id","name","unit","precision","confidence"})if(source.has(key))item.put(key,source.get(key));item.put("state","unavailable");item.put("value",JSONObject.NULL);metadata.put(item);}String json=new JSONObject().put("signals",metadata).toString();if(!json.equals(cachedCatalogue)){cachedCatalogue=json;if(!json.equals(prefs.getString("bar_catalogue","")))prefs.edit().putString("bar_catalogue",json).apply();}}catch(JSONException ignored){}}
  private void pollParking(){parkingBusy=true;final int token=generation;final String target=base;parkingWorker.execute(()->{try{JSONObject result=SignalClient.read(target,"/api/parking",400);ui.post(()->{if(running&&token==generation){parking=result;parkingAt=SystemClock.elapsedRealtime();pushParking();}});}catch(Exception ignored){ui.post(()->{if(running&&token==generation){parking=null;parkingAt=0;pushParking();}});}finally{ui.post(()->parkingBusy=false);}});}
  private void pollCalibration(){calibrationBusy=true;final int token=generation;final String target=base;calibrationWorker.execute(()->{JSONArray result=new JSONArray();for(int i=0;i<4;i++){try{JSONArray k=SignalClient.read(target,"/api/parking/calibration?sensor="+i,500).optJSONArray("knots");result.put(k==null?JSONObject.NULL:k);}catch(Exception e){result.put(JSONObject.NULL);}}ui.post(()->{calibrationBusy=false;if(running&&token==generation){curves=result;pushParking();}});});}
@@ -74,5 +95,5 @@ public class TelemetryService extends Service {
  }catch(RuntimeException e){removeBar();}}
  private void removeBar(){loaded=false;expanded=false;lastCompactDp=-1;lastBubble=false;bubbleOpen=false;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
  @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);resizeBar();}
- @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);removeBar();signalWorker.shutdownNow();parkingWorker.shutdownNow();calibrationWorker.shutdownNow();super.onDestroy();}
+ @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);removeBar();recoveryWorker.shutdownNow();signalWorker.shutdownNow();parkingWorker.shutdownNow();calibrationWorker.shutdownNow();super.onDestroy();}
 }
