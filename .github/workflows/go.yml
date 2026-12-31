@@ -78,6 +78,8 @@ jobs:
       attestations: write
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
       - uses: actions/setup-go@v5
         with:
           go-version: '1.24.4'
@@ -99,3 +101,57 @@ jobs:
           cp "$ATTESTATION_BUNDLE" /tmp/can-intelligence-linux-arm64.sigstore.json
           gh attestation verify /tmp/can-intelligence-linux-arm64 --repo "$GITHUB_REPOSITORY" --bundle /tmp/can-intelligence-linux-arm64.sigstore.json --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/go.yml" --source-ref refs/heads/feature/ai-bridge --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
           gh release create "pi-$GITHUB_SHA" /tmp/can-intelligence-linux-arm64 /tmp/can-intelligence-linux-arm64.sigstore.json --target "$GITHUB_SHA" --prerelease --title "Pi development ${GITHUB_SHA:0:12}" --notes "Tested native ARM64 core, commit $GITHUB_SHA. Requires the installed OTA helper."
+      - name: Create bounded release channel manifest
+        run: |
+          python3 - <<'PY'
+          import hashlib, json, os, pathlib, subprocess
+          binary = pathlib.Path('/tmp/can-intelligence-linux-arm64')
+          revision = os.environ['GITHUB_SHA']
+          ancestors = subprocess.check_output(['git','rev-list',revision],text=True).splitlines()
+          manifest = dict(schema=1, channel='pi-development', architecture='arm64', revision=revision,
+                          digest='sha256:'+hashlib.sha256(binary.read_bytes()).hexdigest(),
+                          size=binary.stat().st_size, ancestors=ancestors)
+          data=json.dumps(manifest,separators=(',',':')).encode()
+          if len(data)>2*1024*1024: raise SystemExit('Channel manifest exceeds size bound')
+          pathlib.Path('/tmp/pi-channel.json').write_bytes(data)
+          PY
+      - name: Sign release channel manifest
+        id: channel
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: /tmp/pi-channel.json
+      - name: Publish monotonically advancing channel
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CHANNEL_BUNDLE: ${{ steps.channel.outputs.bundle-path }}
+        run: |
+          set -euo pipefail
+          cp "$CHANNEL_BUNDLE" /tmp/pi-channel.json.sigstore.json
+          gh attestation verify /tmp/pi-channel.json --repo "$GITHUB_REPOSITORY" --bundle /tmp/pi-channel.json.sigstore.json --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/go.yml" --source-ref refs/heads/feature/ai-bridge --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          git config user.name "CAN Intelligence release workflow"
+          git config user.email "actions@users.noreply.github.com"
+          if git ls-remote --exit-code --heads origin pi-development-channel >/dev/null; then
+            git fetch origin refs/heads/pi-development-channel
+            prior=$(git rev-parse FETCH_HEAD)
+            old=$(git show "$prior:pi-channel.json" | python3 -c 'import json,sys;print(json.load(sys.stdin)["revision"])')
+            if [ "$old" = "$GITHUB_SHA" ]; then exit 0; fi
+            if ! git merge-base --is-ancestor "$old" "$GITHUB_SHA"; then
+              echo "Channel already advanced or diverged; refusing overwrite"
+              exit 0
+            fi
+          else
+            prior=""
+          fi
+          export GIT_INDEX_FILE=/tmp/pi-channel-index
+          git read-tree --empty
+          for name in pi-channel.json pi-channel.json.sigstore.json; do
+            blob=$(git hash-object -w "/tmp/$name")
+            git update-index --add --cacheinfo "100644,$blob,$name"
+          done
+          tree=$(git write-tree)
+          if [ -n "$prior" ]; then
+            commit=$(git commit-tree "$tree" -p "$prior" -m "Publish Pi channel $GITHUB_SHA")
+          else
+            commit=$(git commit-tree "$tree" -m "Publish Pi channel $GITHUB_SHA")
+          fi
+          git push origin "$commit:refs/heads/pi-development-channel"
