@@ -62,6 +62,7 @@ func providerOutcome(err error)(string,time.Duration,bool){
  }
  }
  switch err.Error(){
+ case "Paid research reservation budget reached","Paid usage needs a GBP budget and per-request reservation":return err.Error(),0,false
  case "Provider connection failed","Provider response timed out","Invalid provider response size","Invalid provider response","Provider returned empty content","Provider returned truncated content","Provider returned invalid JSON":
  return err.Error(),5*time.Minute,true
  default:return "Provider request unsuccessful",5*time.Minute,false
@@ -80,7 +81,7 @@ func(r *researchService) requestWithFallbackUsing(ctx context.Context,preferred,
 }
 
 func(r *researchService) requestConfiguredProvider(ctx context.Context,c researchProviderConfig,system,summary string)(string,error){
- return r.requestProviderPool(ctx,c,system,summary,func(ctx context.Context,model,key,system,summary string)(string,error){return requestResearchProviderJSON(ctx,c.Provider,model,key,system,summary)})
+ return r.requestProviderPool(ctx,c,system,summary,func(ctx context.Context,model,key,system,summary string)(string,error){return r.accountedProviderCall(ctx,c,model,system,summary)})
 }
 
 func(r *researchService) requestProviderPool(ctx context.Context,c researchProviderConfig,system,summary string,call researchProviderCall)(string,error){
