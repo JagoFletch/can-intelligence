@@ -1217,7 +1217,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
     <div class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M3 18h7l5-10 5 16 4-8h5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
-  <button id="research-ai-indicator" type="button" hidden aria-label="Research active; open Research Centre" title="Research active" style="margin-left:auto;flex:none;padding:0;background:transparent;box-shadow:none"></button>
+  <button id="research-ai-indicator" type="button" aria-label="Research status; open Research Centre" title="Research status" style="margin-left:auto;flex:none;padding:0;background:transparent;box-shadow:none"></button>
   <a href="/settings" aria-label="General settings" title="General settings" style="color:inherit;display:inline-flex;padding:8px;margin-left:auto"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z"/><circle cx="12" cy="12" r="3"/></svg></a>
   <div class="header-status" role="status"><span id="clock">Connecting…</span></div>
 </header>
@@ -1232,7 +1232,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 </nav>
 <main>
   <section id="research" hidden><style>
-#research-ai-indicator{display:inline-block;width:22px;height:22px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:middle;animation:research-spin 1.2s linear infinite;color:#478cff}
+#research-ai-indicator{display:inline-block;width:22px;height:22px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:middle;animation:research-spin 1.2s linear infinite paused;color:#808080}
 #research-ai-indicator[hidden]{display:none!important}
 @keyframes research-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#research-ai-indicator{animation:none;border-right-color:currentColor}}
@@ -1515,7 +1515,7 @@ document.querySelectorAll('nav [data-view]').forEach(button => {
 let researchBusy=false;
 function renderResearchAgent(s){
  const thinking=s.llm_active===true,script=s.script_active===true;
- const indicator=$('research-ai-indicator');indicator.hidden=!(thinking||script);indicator.style.color=thinking?'#478cff':'#35ef60';indicator.title=thinking?'AI thinking':'Local research script running';indicator.setAttribute('aria-label',indicator.title+'; open Research Centre');
+ const indicator=$('research-ai-indicator');indicator.hidden=false;indicator.style.color=thinking?'#478cff':script?'#35ef60':'#808080';indicator.style.animationPlayState=thinking||script?'running':'paused';indicator.style.borderRightColor=thinking||script?'transparent':'currentColor';indicator.title=thinking?'AI thinking':script?'Local research script running':'Research idle or paused';indicator.setAttribute('aria-label',indicator.title+'; open Research Centre');
  const label=thinking?'Thinking':script?'Running local script':s.state==='objective_testing'?'Investigating':s.state==='experiment_analysis'?'Comparing evidence':s.ready===false?(s.state==='starting'?'Starting':'Unavailable'):!s.enabled?'Disabled':s.state==='analysing'?'Local analysis':!s.llm_configured?'Setup required':s.requests_today>=10?'Allowance reached':'Waiting';
  setText('research-ai-state',label);
  setText('research-ai-activity',s.llm_activity||(label==='Starting'?'Waiting for the deferred research service.':'Research service unavailable.'));
@@ -1785,7 +1785,7 @@ document.querySelector('nav [data-view="research"]').addEventListener('click',re
 $('research-ai-indicator').addEventListener('click',()=>document.querySelector('nav [data-view="research"]').click());
 async function refreshGlobalResearch(){
  if(researchBusy||!$('research').hidden)return;
- try{const response=await fetch('/api/research/status',{cache:'no-store'});if(!response.ok)throw Error('Unavailable');const s=await response.json();if($('research').hidden&&!researchBusy)renderResearchAgent(s);}catch(e){$('research-ai-indicator').hidden=true;}
+ try{const response=await fetch('/api/research/status',{cache:'no-store'});if(!response.ok)throw Error('Unavailable');const s=await response.json();if($('research').hidden&&!researchBusy)renderResearchAgent(s);}catch(e){renderResearchAgent({ready:false,state:'unavailable'});}
 }
 setInterval(refreshGlobalResearch,5000);
 refreshGlobalResearch();
