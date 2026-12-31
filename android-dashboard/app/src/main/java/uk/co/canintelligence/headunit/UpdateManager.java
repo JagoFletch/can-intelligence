@@ -58,8 +58,13 @@ final class UpdateManager {
    if(!existing.packageName.equals(candidate.packageName))throw new IOException("APK package name differs from installed application");
    if(candidate.getLongVersionCode()!=r.code)throw new IOException("APK version code "+candidate.getLongVersionCode()+" differs from release metadata "+r.code);
    if(r.code<=existing.getLongVersionCode())throw new IOException("Update is not newer than installed version");
-   if(candidate.signingInfo==null||existing.signingInfo==null)throw new IOException("Android could not read APK signing certificates");
-   Signature[] next=candidate.signingInfo.getApkContentsSigners(),current=existing.signingInfo.getApkContentsSigners();
+   Signature[] next=candidate.signingInfo==null?null:candidate.signingInfo.getApkContentsSigners(),current=existing.signingInfo==null?null:existing.signingInfo.getApkContentsSigners();
+   // Some vendor Android builds omit SigningInfo for archived packages.
+   // Fall back to the legacy package-manager signature API, never to an unchecked install.
+   if(next==null||next.length==0){PackageInfo legacy=pm.getPackageArchiveInfo(archive.getAbsolutePath(),PackageManager.GET_SIGNATURES);next=legacy==null?null:legacy.signatures;}
+   if(current==null||current.length==0){PackageInfo legacy=pm.getPackageInfo(activity.getPackageName(),PackageManager.GET_SIGNATURES);current=legacy.signatures;}
+   if(next==null||next.length==0)throw new IOException("Downloaded APK certificate unavailable using both Android APIs");
+   if(current==null||current.length==0)throw new IOException("Installed app certificate unavailable using both Android APIs");
    if(next==null||current==null||next.length==0||current.length==0)throw new IOException("Missing APK signing certificates");
    if(next.length!=current.length||!new java.util.HashSet<>(Arrays.asList(next)).equals(new java.util.HashSet<>(Arrays.asList(current))))throw new IOException("APK signing certificate differs from installed application");
    if(file.exists()&&!file.delete())throw new IOException("Cannot replace cached APK");
