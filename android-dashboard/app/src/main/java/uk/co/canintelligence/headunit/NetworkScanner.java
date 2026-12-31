@@ -41,7 +41,7 @@ final class NetworkScanner {
   ArrayList<String> result=new ArrayList<>(found);Collections.sort(result);return result;
  }
  private static JSONObject read(Network network,String url,int timeout)throws Exception{
-  HttpURLConnection c=(HttpURLConnection)network.openConnection(new URL(url),Proxy.NO_PROXY);c.setConnectTimeout(timeout);c.setReadTimeout(timeout);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
+  HttpURLConnection c=(HttpURLConnection)network.openConnection(new URL(url),java.net.Proxy.NO_PROXY);c.setConnectTimeout(timeout);c.setReadTimeout(timeout);c.setInstanceFollowRedirects(false);c.setUseCaches(false);
   try{if(c.getResponseCode()!=200)throw new java.io.IOException("HTTP error");try(java.io.InputStream in=c.getInputStream();java.io.ByteArrayOutputStream out=new java.io.ByteArrayOutputStream()){byte[] b=new byte[4096];int n;while((n=in.read(b))!=-1){if(out.size()+n>262144)throw new java.io.IOException("Response too large");out.write(b,0,n);}return new JSONObject(out.toString("UTF-8"));}}finally{c.disconnect();}
  }
 }

@@ -21,8 +21,8 @@ public class TelemetryService extends Service {
  private String base=""; private int generation; private boolean running,signalBusy,parkingBusy,calibrationBusy,loaded,expanded,autoParking;
  private long signalAt,parkingAt,nextSignal,nextParking,nextCalibration;
  private JSONObject signals=new JSONObject(),parking;private JSONArray curves=new JSONArray();
- private WebView bar;private WindowManager wm;private WindowManager.LayoutParams params;private int lastCompactDp=-1;private String cachedCatalogue="";
- private final Runnable tick=new Runnable(){public void run(){if(!running)return;long now=SystemClock.elapsedRealtime();String configured=prefs.getString("base","");if(!configured.isEmpty()&&!configured.equals(base)){base=configured;generation++;signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();pushSignals();pushParking();}if(settingsVisible||!Settings.canDrawOverlays(TelemetryService.this)){removeBar();}else{if(bar==null)createBar();resizeBar();}
+ private ForegroundApp foreground;private long nextForeground;private boolean carplay,bubbleOpen;private String visibility="always";private WebView bar;private WindowManager wm;private WindowManager.LayoutParams params;private int lastCompactDp=-1;private String cachedCatalogue="";
+ private final Runnable tick=new Runnable(){public void run(){if(!running)return;long now=SystemClock.elapsedRealtime();String configured=prefs.getString("base","");if(!configured.isEmpty()&&!configured.equals(base)){base=configured;generation++;signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();pushSignals();pushParking();}if(now>=nextForeground){nextForeground=now+500;String pkg=foreground.read(),selected=prefs.getString("carplay_package","");carplay=!selected.isEmpty()&&selected.equals(pkg);}String mode=prefs.getString("visibility_mode","always");if(!mode.equals(visibility)){visibility=mode;bubbleOpen=false;expanded=false;js("resetBar()");}if(settingsVisible||!Settings.canDrawOverlays(TelemetryService.this)||("carplay".equals(visibility)&&!carplay)){removeBar();}else{if(bar==null)createBar();resizeBar();}
  if(signalAt>0&&now-signalAt>2000){signalAt=0;pushSignals();}
  if(parkingAt>0&&now-parkingAt>900){parkingAt=0;parking=null;pushParking();}
  if(!base.isEmpty()){if(!signalBusy&&now>=nextSignal){nextSignal=now+400;pollSignals();}if(!parkingBusy&&now>=nextParking){nextParking=now+250;pollParking();}if(!calibrationBusy&&now>=nextCalibration){nextCalibration=now+30000;pollCalibration();}}
@@ -30,7 +30,7 @@ public class TelemetryService extends Service {
  @Override public IBinder onBind(Intent intent){return null;}
  @Override public int onStartCommand(Intent intent,int flags,int id){
   if(intent==null||intent.getStringExtra("base")==null){stopSelf();return START_NOT_STICKY;}
-  prefs=getSharedPreferences("headunit",MODE_PRIVATE);base=intent.getStringExtra("base");generation++;autoParking=intent.getBooleanExtra("overlay",false);signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();expanded=false;
+  prefs=getSharedPreferences("headunit",MODE_PRIVATE);foreground=new ForegroundApp(this);base=intent.getStringExtra("base");generation++;autoParking=intent.getBooleanExtra("overlay",false);signalAt=parkingAt=nextSignal=nextParking=nextCalibration=0;signals=new JSONObject();parking=null;curves=new JSONArray();expanded=false;
   NotificationManager nm=getSystemService(NotificationManager.class);nm.createNotificationChannel(new NotificationChannel("telemetry","CAN Intelligence",NotificationManager.IMPORTANCE_LOW));
   PendingIntent open=PendingIntent.getActivity(this,0,new Intent(this,MainActivity.class),PendingIntent.FLAG_IMMUTABLE);
   Notification n=new Notification.Builder(this,"telemetry").setSmallIcon(android.R.drawable.ic_menu_info_details).setContentTitle("CAN Intelligence").setContentText("Live telemetry bar · local Wi-Fi").setContentIntent(open).setOngoing(true).build();startForeground(8090,n);
@@ -45,10 +45,19 @@ public class TelemetryService extends Service {
  private void pushParking(){js("receiveParking(JSON.parse("+JSONObject.quote(parking==null?"null":parking.toString())+"),JSON.parse("+JSONObject.quote(curves.toString())+"),"+autoParking+")");}
  private int clamp(int v,int low,int high){return Math.max(low,Math.min(high,v));}
  private int compactPixels(DisplayMetrics dm){return Math.max(1,dm.heightPixels*clamp(prefs.getInt("bar_height",10),7,25)/100);}
+ private boolean isBubble(){return "bubble".equals(visibility)&&!bubbleOpen;}
  private void resizeBar(){if(bar==null||params==null)return;DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);int compact=compactPixels(dm),width=dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,height=expanded?Math.max(compact,dm.heightPixels*clamp(prefs.getInt("bar_expanded",55),30,80)/100):compact;
-  boolean changed=params.width!=width||params.height!=height;if(changed){params.width=width;params.height=height;try{wm.updateViewLayout(bar,params);}catch(RuntimeException e){removeBar();return;}}int dp=Math.round(compact/dm.density);if(loaded&&dp!=lastCompactDp){lastCompactDp=dp;js("setCompactHeight("+dp+")");}
+ boolean bubble=isBubble();if(bubble){width=height=Math.round(48*dm.density);}
+ int flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|(carplay?WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN:0);
+ int gravity=Gravity.TOP|(bubble?Gravity.LEFT:Gravity.CENTER_HORIZONTAL);
+ boolean changed=params.width!=width||params.height!=height||params.gravity!=gravity||params.flags!=flags;
+ if(changed){params.width=width;params.height=height;params.gravity=gravity;params.flags=flags;try{wm.updateViewLayout(bar,params);}catch(RuntimeException e){removeBar();return;}}
+ if(loaded){int dp=Math.round(compact/dm.density);if(dp!=lastCompactDp){lastCompactDp=dp;js("setCompactHeight("+dp+")");}if(bubble!=lastBubble){lastBubble=bubble;js("setBubble("+bubble+")");}}
  }
+ private boolean lastBubble;
  private final class Host {
+  @JavascriptInterface public void openBubble(){ui.post(()->{bubbleOpen=true;resizeBar();});}
+  @JavascriptInterface public void minimiseBubble(){ui.post(()->{if("bubble".equals(visibility)){bubbleOpen=false;expanded=false;js("resetBar()");resizeBar();}});}
   @JavascriptInterface public void expand(boolean value){ui.post(()->{expanded=value;resizeBar();});}
   @JavascriptInterface public void saveSelection(String json){if(json.length()>16000)return;try{JSONArray a=new JSONArray(json);if(a.length()>128)return;for(int i=0;i<a.length();i++){if(!(a.get(i) instanceof String)||a.getString(i).length()>128)return;}prefs.edit().putString("bar_selection",a.toString()).apply();}catch(Exception ignored){}}
   @JavascriptInterface public void dimensions(int width,int compact,int full){ui.post(()->{prefs.edit().putInt("bar_width",clamp(width,40,100)).putInt("bar_height",clamp(compact,7,25)).putInt("bar_expanded",clamp(full,30,80)).apply();resizeBar();});}
@@ -58,12 +67,12 @@ public class TelemetryService extends Service {
  }
  @android.annotation.SuppressLint("SetJavaScriptEnabled")
  private void createBar(){try{
-  wm=getSystemService(WindowManager.class);WebView view=new WebView(this);bar=view;loaded=false;view.setBackgroundColor(Color.rgb(13,19,26));view.getSettings().setJavaScriptEnabled(true);view.getSettings().setAllowFileAccess(false);view.getSettings().setAllowContentAccess(false);view.getSettings().setBlockNetworkLoads(true);view.addJavascriptInterface(new Host(),"BarHost");
-  view.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}@Override public void onPageFinished(WebView v,String url){if(bar!=v||!url.equals("file:///android_asset/telemetry-bar.html"))return;loaded=true;String selection=prefs.getString("bar_selection","null");String cached=prefs.getString("bar_catalogue","{}");js("initialise(JSON.parse("+JSONObject.quote(selection)+"),JSON.parse("+JSONObject.quote(cached)+"),"+prefs.getInt("bar_width",100)+","+prefs.getInt("bar_height",10)+","+prefs.getInt("bar_expanded",55)+","+autoParking+")");resizeBar();pushSignals();pushParking();}});
-  DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);params=new WindowManager.LayoutParams(dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,compactPixels(dm),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.OPAQUE);params.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
+  wm=getSystemService(WindowManager.class);WebView view=new WebView(this);bar=view;loaded=false;view.setBackgroundColor(Color.TRANSPARENT);view.getSettings().setJavaScriptEnabled(true);view.getSettings().setAllowFileAccess(false);view.getSettings().setAllowContentAccess(false);view.getSettings().setBlockNetworkLoads(true);view.addJavascriptInterface(new Host(),"BarHost");
+  view.setWebViewClient(new WebViewClient(){@Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest r){return true;}@Override public void onPageFinished(WebView v,String url){if(bar!=v||!url.equals("file:///android_asset/telemetry-bar.html"))return;loaded=true;String selection=prefs.getString("bar_selection","null");String cached=prefs.getString("bar_catalogue","{}");js("initialise(JSON.parse("+JSONObject.quote(selection)+"),JSON.parse("+JSONObject.quote(cached)+"),"+prefs.getInt("bar_width",100)+","+prefs.getInt("bar_height",10)+","+prefs.getInt("bar_expanded",55)+","+autoParking+")");lastBubble=!isBubble();resizeBar();pushSignals();pushParking();}});
+  DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);params=new WindowManager.LayoutParams(dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,compactPixels(dm),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);params.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
   wm.addView(view,params);view.loadUrl("file:///android_asset/telemetry-bar.html");
  }catch(RuntimeException e){removeBar();}}
- private void removeBar(){loaded=false;expanded=false;lastCompactDp=-1;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
+ private void removeBar(){loaded=false;expanded=false;lastCompactDp=-1;lastBubble=false;bubbleOpen=false;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
  @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);resizeBar();}
  @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);removeBar();signalWorker.shutdownNow();parkingWorker.shutdownNow();calibrationWorker.shutdownNow();super.onDestroy();}
 }
