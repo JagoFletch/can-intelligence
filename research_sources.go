@@ -22,6 +22,12 @@ var objectiveSearchQueries=map[string][]string{
  "DPF regeneration":{"Ford Transit DPF UDS diagnostics","Ford diesel FORScan PID"},
  "Cruise control":{"Ford Transit CAN bus DBC","Ford CAN cruise control decoder"},
 }
+// Generated opportunities can use generic, fixed public vehicle research
+// searches. Never send model-generated names or private data as search terms.
+func researchSearchOptions(signal string)[]string{
+ if queries:=objectiveSearchQueries[signal];len(queries)>0{return queries}
+ return []string{"Ford Transit CAN bus DBC","Ford Transit CAN signal reverse engineering","Ford Transit FORScan PID"}
+}
 type technicalRepository struct {
  Name string `json:"full_name"`
  URL string `json:"html_url"`
@@ -44,7 +50,7 @@ func technicalGet(ctx context.Context,target string,limit int64)([]byte,error){
  return b,nil
 }
 func searchTechnicalRepositories(ctx context.Context,signal string,queryIndex int)([]technicalRepository,error){
- queries:=objectiveSearchQueries[signal]
+ queries:=researchSearchOptions(signal)
  if queryIndex<0||queryIndex>=len(queries){return nil,errors.New("unsupported technical search")}
  // Search terms are fixed public vehicle-domain text, never local data.
  target:="https://api.github.com/search/repositories?per_page=5&q="+url.QueryEscape(queries[queryIndex])
