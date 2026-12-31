@@ -42,11 +42,11 @@ func TestResearchFallbackRespectsDailyBudget(t *testing.T){
 
 func TestResearchFreeDailyAllowance(t *testing.T){
  c:=researchProviderConfig{Provider:"openrouter",Model:"recursive/flint-v1.1:free",Key:"synthetic-test-key"}
- for _,limit:=range []int{1,10,20,50,100}{
+ for _,limit:=range []int{0,1,10,20,50,100}{
  c.DailyLimit=limit
  if err:=validateResearchProviderConfig(c);err!=nil{t.Fatalf("free allowance %d rejected: %v",limit,err)}
  }
- for _,limit:=range []int{0,101}{
+ for _,limit:=range []int{-1,101}{
  c.DailyLimit=limit
  if err:=validateResearchProviderConfig(c);err==nil{t.Fatalf("invalid allowance %d accepted",limit)}
  }
@@ -55,4 +55,13 @@ func TestResearchFreeDailyAllowance(t *testing.T){
  c.Model=model
  if err:=validateResearchProviderConfig(c);err==nil{t.Fatalf("unapproved model %s accepted",model)}
  }
+}
+
+func TestUnlimitedResearchOnlyFree(t *testing.T){
+ c:=researchProviderConfig{Provider:"openrouter",Model:"recursive/flint-v1.1:free",Key:"test-key",DailyLimit:0}
+ if err:=validateResearchProviderConfig(c);err!=nil||c.allowanceReached(100000){t.Fatalf("unlimited free configuration rejected: %v",err)}
+ c.Paid=true
+ if validateResearchProviderConfig(c)==nil||!c.allowanceReached(0){t.Fatal("unlimited paid configuration accepted")}
+ c.Paid=false;c.DailyLimit=50
+ if c.allowanceReached(49)||!c.allowanceReached(50){t.Fatal("configured free limit not enforced")}
 }
