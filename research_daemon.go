@@ -40,6 +40,7 @@ func runResearchDaemon(sourcePath string)error{
  })
  mux.HandleFunc("/internal/validated-decoders",r.handleRegisteredDecoders)
  mux.HandleFunc("/internal/provider-admin",r.handleProviderAdmin)
+ mux.HandleFunc("/internal/exchange",func(w http.ResponseWriter,req *http.Request){if !ready.Load(){writeJSON(w,503,map[string]string{"error":"Research warming up"});return};r.handleResearchExchange(w,req)})
  mux.HandleFunc("/internal/notifications",func(w http.ResponseWriter,req *http.Request){if !ready.Load(){writeJSON(w,503,map[string]string{"error":"Research warming up"});return};r.handleResearchNotifications(w,req)})
  server:=&http.Server{Handler:mux,ReadHeaderTimeout:2*time.Second,ReadTimeout:5*time.Second,WriteTimeout:6*time.Second,IdleTimeout:5*time.Second,MaxHeaderBytes:8192}
  done:=make(chan struct{})
