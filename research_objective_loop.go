@@ -5,6 +5,7 @@ import (
  "database/sql"
  "encoding/json"
  "errors"
+ "fmt"
  "os"
  "strings"
  "time"
@@ -69,6 +70,10 @@ func(r *researchService) objectiveStep(parent context.Context)error{
  var count int
  err=r.db.QueryRowContext(ctx,`SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day).Scan(&count)
  if err!=nil||count>=10{r.mu.Unlock();return err}
+ // Cool down after consecutive failed decisions.
+ var recentFailures int
+ err=r.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM (SELECT state,created_at FROM research_objective_steps WHERE objective_id=? ORDER BY id DESC LIMIT 2) WHERE state IN ('failed','interrupted') AND datetime(created_at)>datetime('now','-30 minutes')",o.ID).Scan(&recentFailures)
+ if err!=nil||recentFailures>=2{r.mu.Unlock();return err}
  res,err:=r.db.ExecContext(ctx,"INSERT INTO research_objective_steps(objective_id,kind,request,state,day) VALUES(?,'decision','{}','running',?)",o.ID,day)
  if err!=nil{r.mu.Unlock();return err}
  step,err:=res.LastInsertId();if err!=nil{r.mu.Unlock();return err}
@@ -89,7 +94,7 @@ experiment: hypothesis_id and experiment ("ignition", "stationary_baseline", or 
 ask: hypothesis_id and observation ("battery_voltage", "cruise_equipped", or "dpf_equipped"). Request only when that independent information will change the next test.
 park: explain insufficient evidence or existing coverage. Do not repeat completed actions. Never request arbitrary URLs, SQL, CAN transmission, private information or broad chronological scans. Never assert validation or publish a signal.`,string(input))
  var decision objectiveDecision
- if err==nil{err=json.Unmarshal([]byte(raw),&decision)}
+ if err==nil{if json.Unmarshal([]byte(raw),&decision)!=nil{err=errors.New("Provider returned invalid decision JSON")}else if strings.TrimSpace(decision.Reason)==""||len(decision.Reason)>500||strings.TrimSpace(decision.Action)==""{err=errors.New("Provider decision missing valid action or reason")}}
  kind,result,state:="decision","","failed"
  next:="researching"
  if err==nil&&strings.TrimSpace(decision.Reason)!=""&&len(decision.Reason)<=500{
@@ -146,7 +151,17 @@ park: explain insufficient evidence or existing coverage. Do not repeat complete
  if err==nil{state="completed"}
  }
  if state=="failed"{result="Decision or requested operation unsuccessful; no conclusion established."
- if err!=nil&&err.Error()=="identical completed operation; choose a different next step"{result=err.Error()}
+ if err!=nil{
+ detail:=err.Error()
+ switch{
+ case strings.HasPrefix(detail,"Provider HTTP "):
+ var status int
+ if _,e:=fmt.Sscanf(detail,"Provider HTTP %d",&status);e==nil&&status>=100&&status<=599{result=fmt.Sprintf("Provider HTTP %d; no decision completed",status)}
+ case detail=="Provider connection failed",detail=="Invalid provider response size",detail=="Invalid provider response",detail=="Provider returned invalid decision JSON",detail=="Provider decision missing valid action or reason",detail=="identical completed operation; choose a different next step",detail=="unsupported objective action":
+ result=detail
+ default:result="Bounded research operation failed; no conclusion established."
+ }
+ }
  }
  decision.Reason=""
  request,_:=json.Marshal(decision)
