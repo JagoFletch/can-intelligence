@@ -1775,7 +1775,7 @@ function selectResearchTab(name,focus=false){
  for(const button of researchTabs){
  const active=button.dataset.researchTab===name;
  button.setAttribute('aria-selected',String(active));button.tabIndex=active?0:-1;
- $('research-page-'+button.dataset.researchTab).hidden=!active;
+ document.getElementById(button.getAttribute('aria-controls')).hidden=!active;
  if(active&&focus)button.focus();
  }
 }
