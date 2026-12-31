@@ -2,6 +2,8 @@ package main
 
 import (
  "encoding/json"
+ "context"
+ "time"
  "io"
  "net"
  "net/http"
@@ -39,6 +41,7 @@ func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Req
  if req.Method==http.MethodGet{writeJSON(w,200,researchProviderPublicSettings());return}
  if req.Method!=http.MethodPost||req.Header.Get("X-Research-Control")!="1"{writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
  var input struct{
+ Test bool `json:"test,omitempty"`
  Provider string `json:"provider"`
  Model string `json:"model"`
  Key string `json:"key"`
@@ -47,6 +50,10 @@ func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Req
  }
  dec:=json.NewDecoder(http.MaxBytesReader(w,req.Body,4096));dec.DisallowUnknownFields()
  if dec.Decode(&input)!=nil||dec.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Invalid configuration"});return}
+ if input.Test{
+ if input.Provider!=""||input.Model!=""||input.Key!=""||input.Paid||input.DailyLimit!=0{writeJSON(w,400,map[string]string{"error":"Test the saved configuration only"});return}
+ r.startProviderTest(w,req);return
+ }
  r.mu.Lock();defer r.mu.Unlock()
  if r.enabled||r.cancel!=nil{writeJSON(w,409,map[string]string{"error":"Disable automatic discovery and wait for the current operation to stop first"});return}
  path:=researchProviderConfigPath();if path==""{writeJSON(w,503,map[string]string{"error":"Private provider storage unavailable"});return}
@@ -55,4 +62,41 @@ func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Req
  if err:=validateResearchProviderConfig(c);err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return}
  if err:=saveResearchProviderConfig(path,c);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save provider configuration"});return}
  writeJSON(w,200,researchProviderPublicSettings())
+}
+
+func(r *researchService) startProviderTest(w http.ResponseWriter,req *http.Request){
+ r.mu.Lock();defer r.mu.Unlock()
+ if r.enabled||r.cancel!=nil{writeJSON(w,409,map[string]string{"error":"Disable automatic discovery and wait for the current operation to stop first"});return}
+ config,err:=loadResearchProviderConfig();if err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return}
+ day:=time.Now().UTC().Format("2006-01-02")
+ var count int
+ err=r.db.QueryRowContext(req.Context(),`SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day).Scan(&count)
+ if err!=nil{writeJSON(w,503,map[string]string{"error":"Request allowance unavailable"});return}
+ if count>=config.DailyLimit{writeJSON(w,409,map[string]string{"error":"Daily AI request allowance reached"});return}
+ result,err:=r.db.ExecContext(req.Context(),"INSERT INTO research_objective_steps(objective_id,kind,request,state,day) VALUES(0,'provider_test','{}','running',?)",day)
+ if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not reserve test request"});return}
+ id,err:=result.LastInsertId();if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not reserve test request"});return}
+ // The short HTTP request only starts a bounded test. Its result is
+ // persisted in the normal research history, not in a browser session.
+ ctx,cancel:=context.WithTimeout(context.Background(),35*time.Second)
+ r.cancel=cancel
+ go r.executeProviderTest(ctx,cancel,id,config)
+ writeJSON(w,202,map[string]any{"state":"running","test_id":id})
+}
+
+func(r *researchService) executeProviderTest(ctx context.Context,cancel context.CancelFunc,id int64,c researchProviderConfig){
+ defer func(){cancel();r.mu.Lock();r.cancel=nil;r.mu.Unlock()}()
+ state,outcome:="failed","Provider test unsuccessful"
+ // The normal resource watchdog also covers this manually requested test.
+ r.guardedCycle(ctx,func(cycle context.Context){
+ finish:=r.beginActivity("llm")
+ raw,err:=requestResearchProviderJSON(cycle,c.Provider,c.Model,c.Key,"Return exactly the JSON object {\\"ok\\":true}. Do not include Markdown.","Connection test. No vehicle information is supplied.")
+ finish()
+ if err!=nil{outcome,_,_=providerOutcome(err);return}
+ var answer struct{OK bool `json:"ok"`}
+ if json.Unmarshal([]byte(raw),&answer)==nil&&answer.OK{state,outcome="completed","Connection successful; structured JSON received"}else{outcome="Provider answered but did not return expected structured data"}
+ })
+ if ctx.Err()!=nil&&state!="completed"{state,outcome="interrupted","Provider test interrupted"}
+ save,stop:=context.WithTimeout(context.Background(),2*time.Second);defer stop()
+ _,_=r.db.ExecContext(save,"UPDATE research_objective_steps SET state=?,result=? WHERE id=?",state,outcome,id)
 }
