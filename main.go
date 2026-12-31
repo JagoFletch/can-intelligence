@@ -1236,7 +1236,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 #research-ai-indicator[hidden]{display:none!important}
 @keyframes research-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){#research-ai-indicator{animation:none;border-right-color:currentColor}}
-</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p><details style="margin-top:16px"><summary>Research settings</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="research-unlimited" type="checkbox" disabled> Unlimited</label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></div><h3>Investigation objectives</h3><div id="research-objectives"></div><h3>Information needed</h3><div id="research-observations"></div><h3>Local analysis results</h3><div id="research-script-reviews"></div><h3>Suggested experiments</h3><div id="research-experiments"><p class="metric-note">No experiments available.</p></div><h3>Independent validation</h3><div id="research-validation"></div><h3>New discoveries</h3><div id="research-registered"></div></section>
+</style><h2>Automatic discovery</h2><div class="panel" style="padding:20px;margin:14px 0"><label style="display:flex;gap:12px;align-items:center"><input id="research-enable" type="checkbox" role="switch" disabled> Enable automatic discovery</label><h3 id="research-title" style="margin-top:22px">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel" style="padding:20px;margin:14px 0"><div style="display:flex;align-items:center;gap:10px"><h3 style="margin:0;flex:1">Research agent</h3><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p><details style="margin-top:16px"><summary>Research settings</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label style="display:flex;align-items:center;gap:8px;margin:8px 0"><input id="research-unlimited" type="checkbox" disabled> Unlimited</label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></div><h3>Investigation opportunities</h3><p class="metric-note">Choose an investigation. Establish reliable baseline and reference signals first where possible. Selecting an investigation does not itself enable automatic discovery.</p><p id="research-selection-note" role="status" aria-live="polite"></p><div id="research-objectives"></div><details style="margin:16px 0"><summary>Recent investigation history</summary><div id="research-history"></div></details><h3>Information needed</h3><div id="research-observations"></div><h3>Local analysis results</h3><div id="research-script-reviews"></div><h3>Suggested experiments</h3><div id="research-experiments"><p class="metric-note">No experiments available.</p></div><h3>Independent validation</h3><div id="research-validation"></div><h3>New discoveries</h3><div id="research-registered"></div></section>
   <section id="dashboard">
     <div class="overview-top">
       <div><div class="eyebrow">Ford Transit · 2014</div><h2>Overview</h2></div>
@@ -1589,14 +1589,37 @@ function renderResearchExperiments(items,run,enabled,serverTime){
  }
 }
 let researchObservationsKey='';
-function renderResearchObjectives(items){
+async function selectResearchObjective(id){
+ if(researchBusy)return;
+ researchBusy=true;
+ try{
+ const response=await fetch('/api/research/status',{method:'POST',headers:{'Content-Type':'application/json','X-Research-Control':'1'},body:JSON.stringify({selected_objective:id})});
+ const data=await response.json();if(!response.ok)throw Error(data.error||'Could not select investigation');
+ setText('research-selection-note',id?'Investigation selected.':'Investigation paused. Evidence retained.');
+ }catch(e){setText('research-selection-note',e.message);}
+ finally{researchBusy=false;await refreshResearch();}
+}
+function renderResearchObjectives(items,selected,enabled,ready){
  const root=$('research-objectives');root.replaceChildren();
- const names={queued:'Queued',researching:'Researching',testing:'Testing',waiting_user:'Waiting for information',parked:'Deferred',rejected:'Rejected',candidate:'Candidate',validated:'Validated'};
- for(const item of Array.isArray(items)?items:[]){
- const p=document.createElement('p');p.className='metric-note';
- const strong=document.createElement('strong');strong.textContent=item.signal;
- p.append(strong,document.createTextNode(' · '+(names[item.state]||item.state)));root.append(p);
+ const names={queued:'Available',researching:'Researching',testing:'Testing',waiting_user:'Waiting for information',parked:'Deferred',rejected:'Rejected',candidate:'Candidate',validated:'Validated'};
+ const list=Array.isArray(items)?items:[];
+ const pause=document.createElement('button');pause.type='button';pause.textContent='Pause selected investigation';pause.disabled=!selected||!ready;pause.addEventListener('click',()=>selectResearchObjective(0));root.append(pause);
+ for(const item of list){
+ const card=document.createElement('div');card.className='panel';card.style.padding='14px';card.style.margin='10px 0';
+ const title=document.createElement('strong');title.textContent=item.signal;card.append(title);
+ const p=document.createElement('p');p.className='metric-note';p.textContent=(item.id===selected?'Selected · ':'')+(names[item.state]||item.state)+' · Priority '+item.priority;card.append(p);
+ const goal=document.createElement('p');goal.textContent=item.goal;card.append(goal);
+ const start=document.createElement('button');start.type='button';start.textContent=item.id===selected?'Selected':item.state==='queued'?'Select investigation':'Resume investigation';
+ start.disabled=!ready||item.id===selected||['validated','rejected'].includes(item.state);
+ start.addEventListener('click',()=>selectResearchObjective(item.id));card.append(start);
+ root.append(card);
  }
+}
+function renderResearchHistory(items){
+ const root=$('research-history');root.replaceChildren();
+ const list=Array.isArray(items)?items:[];
+ if(!list.length){const p=document.createElement('p');p.className='metric-note';p.textContent='No recorded steps yet.';root.append(p);return;}
+ for(const item of list){const card=document.createElement('details');card.style.margin='8px 0';const heading=document.createElement('summary');heading.textContent='Step '+item.id+' · '+item.kind+' · '+item.state;card.append(heading);const date=document.createElement('p');date.className='metric-note';date.textContent=item.created_at+' UTC · Objective '+item.objective_id;card.append(date);const result=document.createElement('pre');result.style.whiteSpace='pre-wrap';result.style.overflowWrap='anywhere';result.textContent=item.result||'No result recorded.';card.append(result);root.append(card);}
 }
 async function submitResearchObservation(id,answer,share){
  if(researchBusy)return;
@@ -1711,7 +1734,8 @@ async function refreshResearch(){
  renderResearchAgent(s);
  renderResearchLimit(s);
  renderResearchExperiments(s.experiments,s.active_run,s.enabled,s.server_time);
- renderResearchObjectives(s.objectives);
+ renderResearchObjectives(s.objectives,s.selected_objective,s.enabled,s.ready!==false);
+ renderResearchHistory(s.history);
  renderResearchObservations(s.observations);
  renderResearchScriptReviews(s.script_reviews);
  renderResearchValidation(s.validation_candidates,s.registered_decoders,s.enabled);
