@@ -1,0 +1,16 @@
+[Unit]
+Description=CAN Intelligence OTA %i
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/libexec/can-ota %i
+StateDirectory=can-ota
+StateDirectoryMode=0700
+UMask=0077
+Nice=15
+CPUWeight=10
+IOWeight=10
+TimeoutStartSec=600
+PrivateTmp=true
