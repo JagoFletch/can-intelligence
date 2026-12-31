@@ -33,12 +33,16 @@ jobs:
           awk '/^<script>$/ { inside=1; next } /^<\/script>$/ { inside=0 } inside' main.go > /tmp/can-intelligence-ui.js
           node --check /tmp/can-intelligence-ui.js
       - name: Check manual activity UI/API contract
+        if: ${{ !cancelled() }}
         run: node scripts/check-ui-contract.js
       - name: Check dataset export script syntax
+        if: ${{ !cancelled() }}
         run: bash -n scripts/export-dataset.sh
       - name: Install Python OLED test dependency
+        if: ${{ !cancelled() }}
         run: sudo apt-get update && sudo apt-get install -y python3-pil
       - name: Test networking and OLED
+        if: ${{ !cancelled() }}
         run: |
           /usr/bin/python3 -m unittest discover -s deploy/tests -v
           /usr/bin/python3 -m unittest discover -s mileage_logger -v
@@ -47,10 +51,14 @@ jobs:
           python3 -c "from pathlib import Path; Path('/tmp/network-settings.js').write_text(Path('web/network-settings.html').read_text().split('<script>')[1].split('</script>')[0])"
           node --check /tmp/network-settings.js
       - name: Run tests
+        if: ${{ !cancelled() }}
         run: go test ./...
       - name: Run race detector
+        if: ${{ !cancelled() }}
         run: go test -race ./...
       - name: Vet Go code
+        if: ${{ !cancelled() }}
         run: go vet ./...
       - name: Build application
+        if: ${{ !cancelled() }}
         run: go build ./...
