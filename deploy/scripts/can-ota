@@ -210,24 +210,24 @@ def install(force=False):
         raise ValueError("Staged binary failed integrity verification")
     verify_provenance(binary, stage / "provenance.json", candidate["revision"])
     safe()
-    # The capture supervisor drains on SIGTERM. Until capture-session
-    # continuation is supported, defer if a user recording is active.
-    active = command("/usr/bin/curl", "-fsS", "--max-time", "3",
-                     "http://127.0.0.1:8090/api/activity-sessions")
-    if any(s.get("status") == "active" for s in json.loads(active).get("sessions", [])):
-        status("waiting", "Downloaded; finish the active Signal Activity recording first",
-               installed=current, available=candidate)
-        return
     was_running = subprocess.run(["systemctl","is-active","--quiet","can-research.service"]).returncode == 0
+    marker = STATE / "maintenance"
+    marker.touch(mode=0o600)
     status("installing", "CAN capture is temporarily disabled whilst updates are installed.",
            installed=current, available=candidate)
     try:
+        command("/usr/bin/curl", "-fsS", "--max-time", "5", "-X", "POST",
+                "-H", "X-OTA-Control: 1",
+                "http://127.0.0.1:8090/api/ota/prepare-recordings")
+        # Allow connected dashboards to receive the maintenance notice.
+        time.sleep(3)
         command("systemctl", "stop", "can-research.service")
         safe()
         command("/usr/bin/bash", "/usr/local/libexec/can-ota-activate", str(stage), "--parked")
         if installed() != candidate["revision"]:
             raise ValueError("Activated revision mismatch")
     finally:
+        marker.unlink(missing_ok=True)
         if was_running:
             command("systemctl", "start", "can-research.service")
     (STATE / "pending.json").unlink()
