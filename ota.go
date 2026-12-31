@@ -20,7 +20,7 @@ func otaInstalledVersion()string{
  return ""
 }
 func otaActive()bool{
- for _,unit:=range []string{"can-ota@check.service","can-ota@install.service"}{
+ for _,unit:=range []string{"can-ota@check.service","can-ota@download.service","can-ota@install.service","can-ota@scheduled.service","can-ota@cancel.service"}{
   out,e:=exec.Command("/usr/bin/systemctl","show","-p","ActiveState","--value",unit).Output()
   if e!=nil{return true}
   switch string(out){case "inactive\n","failed\n":default:return true}
@@ -50,9 +50,9 @@ func handleOTA(w http.ResponseWriter,r *http.Request){
  var request struct{Action string `json:"action"`;Revision string `json:"revision"`}
  d:=json.NewDecoder(http.MaxBytesReader(w,r.Body,1024));d.DisallowUnknownFields()
  if d.Decode(&request)!=nil||d.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Invalid request"});return}
- if request.Action!="check"&&request.Action!="install"{writeJSON(w,400,map[string]string{"error":"Unknown update operation"});return}
+ if request.Action!="check"&&request.Action!="download"&&request.Action!="install"&&request.Action!="cancel"{writeJSON(w,400,map[string]string{"error":"Unknown update operation"});return}
  if _,e:=os.Stat("/usr/local/libexec/can-ota");e!=nil||otaActive(){writeJSON(w,409,map[string]string{"error":"Updater unavailable or busy"});return}
- if request.Action=="install"{
+ if request.Action=="download"{
   if !otaRevision.MatchString(request.Revision){writeJSON(w,400,map[string]string{"error":"Select a verified release"});return}
   s:=otaStatus();a,ok:=s["available"].(map[string]any)
   if !ok||s["state"]!="available"||a["revision"]!=request.Revision{writeJSON(w,409,map[string]string{"error":"Check for updates first"});return}
