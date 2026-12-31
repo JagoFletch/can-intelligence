@@ -25,20 +25,32 @@ func proxyResearchProviderAdmin(w http.ResponseWriter,req *http.Request){
  if req.Method!=http.MethodGet&&req.Method!=http.MethodPost{writeJSON(w,405,map[string]string{"error":"Method not allowed"});return}
  if req.Method==http.MethodPost&&(req.Header.Get("X-Research-Control")!="1"||!strings.HasPrefix(req.Header.Get("Content-Type"),"application/json")){writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
  select{case researchProxySlots<-struct{}{}:defer func(){<-researchProxySlots}();default:writeJSON(w,503,map[string]string{"error":"Research service busy"});return}
- upstream,err:=http.NewRequestWithContext(req.Context(),req.Method,"http://localhost/internal/provider-admin",http.MaxBytesReader(w,req.Body,4096))
+ target:="http://localhost/internal/provider-admin"
+ if req.Method==http.MethodGet&&req.URL.Query().Get("models")=="1"{target+="?models=1"}
+ upstream,err:=http.NewRequestWithContext(req.Context(),req.Method,target,http.MaxBytesReader(w,req.Body,4096))
  if err!=nil{writeJSON(w,400,map[string]string{"error":"Invalid request"});return}
  upstream.Header.Set("X-Research-Control","1");upstream.Header.Set("Content-Type","application/json")
  response,err:=researchProxyClient.Do(upstream)
  if err!=nil{writeJSON(w,503,map[string]string{"error":"Research service unavailable"});return}
  defer response.Body.Close()
- data,err:=io.ReadAll(io.LimitReader(response.Body,8193))
- if err!=nil||len(data)>8192{writeJSON(w,503,map[string]string{"error":"Provider settings unavailable"});return}
+ data,err:=io.ReadAll(io.LimitReader(response.Body,65537))
+ if err!=nil||len(data)>65536{writeJSON(w,503,map[string]string{"error":"Provider settings unavailable"});return}
  w.Header().Set("Content-Type","application/json");w.WriteHeader(response.StatusCode);_,_=w.Write(data)
 }
 
 func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Request){
  w.Header().Set("Cache-Control","no-store")
- if req.Method==http.MethodGet{writeJSON(w,200,researchProviderPublicSettings());return}
+ if req.Method==http.MethodGet{
+ if req.URL.Query().Get("models")=="1"{
+ r.mu.Lock();busy:=r.enabled||r.cancel!=nil;r.mu.Unlock()
+ if busy{writeJSON(w,409,map[string]string{"error":"Disable automatic discovery before refreshing model options"});return}
+ settings:=researchProviderPublicSettings()
+ options,err:=researchOpenRouterModels(req.Context(),settings.Paid)
+ if err!=nil{writeJSON(w,503,map[string]string{"error":err.Error()});return}
+ writeJSON(w,200,map[string]any{"models":options});return
+ }
+ writeJSON(w,200,researchProviderPublicSettings());return
+ }
  if req.Method!=http.MethodPost||req.Header.Get("X-Research-Control")!="1"{writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
  var input struct{
  Test bool `json:"test,omitempty"`
