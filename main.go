@@ -1622,15 +1622,22 @@ function renderResearchObjectives(items,selected,enabled,ready){
  const root=$('research-objectives');root.replaceChildren();
  const names={queued:'Available',researching:'Researching',testing:'Testing',waiting_user:'Waiting for information',parked:'Deferred',rejected:'Rejected',candidate:'Candidate',validated:'Validated'};
  const list=Array.isArray(items)?items:[];
+ const byName=new Map(list.map(item=>[item.signal.toLowerCase(),item]));
  const pause=document.createElement('button');pause.type='button';pause.textContent='Pause selected investigation';pause.disabled=!selected||!ready;pause.addEventListener('click',()=>selectResearchObjective(0));root.append(pause);
  for(const item of list){
  const card=document.createElement('div');card.className='panel';card.style.padding='14px';card.style.margin='10px 0';
  const title=document.createElement('strong');title.textContent=item.signal;card.append(title);
- const p=document.createElement('p');p.className='metric-note';p.textContent=(item.id===selected?'Selected · ':'')+(names[item.state]||item.state)+' · Priority '+item.priority;card.append(p);
+ const p=document.createElement('p');p.className='metric-note';p.textContent=(item.id===selected?'Selected · ':'')+(names[item.state]||item.state)+' · '+(item.advice?.origin==='ai'?'AI-suggested opportunity':'Initial opportunity');card.append(p);
  const goal=document.createElement('p');goal.textContent=item.goal;card.append(goal);
+ const advice=item.advice||{};
+ const unlocks=Number(advice.unlocks)||0;
+ if(unlocks>0){const priority=document.createElement('p');priority.textContent='Recommended foundation · could support '+unlocks+' other investigation'+(unlocks===1?'':'s');card.append(priority);}
+ const missing=(Array.isArray(advice.requires)?advice.requires:[]).filter(name=>byName.get(name.toLowerCase())?.state!=='validated');
+ if(missing.length){const prerequisites=document.createElement('p');prerequisites.className='metric-note';prerequisites.textContent='Consider first: '+missing.join(', ');card.append(prerequisites);}
+ if(advice.baseline){const baseline=document.createElement('p');baseline.className='metric-note';baseline.textContent='Suggested baseline: '+advice.baseline;card.append(baseline);}
  const start=document.createElement('button');start.type='button';start.textContent=item.id===selected?'Selected':item.state==='queued'?'Select investigation':'Resume investigation';
  start.disabled=!ready||item.id===selected||['validated','rejected'].includes(item.state);
- start.addEventListener('click',()=>selectResearchObjective(item.id));card.append(start);
+ start.addEventListener('click',()=>{if(missing.length&&!window.confirm('Consider establishing '+missing.join(', ')+' first. Continue with '+item.signal+' anyway?'))return;selectResearchObjective(item.id);});card.append(start);
  root.append(card);
  }
 }
