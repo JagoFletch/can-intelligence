@@ -40,6 +40,7 @@ type CaptureManager struct {
 	sessionOnly bool
 	recording map[string]bool
 	activityMu sync.Mutex
+ catalogue *signalCatalogue
 }
 
 type captureSession struct {
@@ -644,6 +645,8 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 			}
 			m.statuses[session.interfaceName] = status
 			m.mu.Unlock()
+            // Existing live decoders have already processed this frame.
+            m.catalogue.offer(frame,session.id)
 			if len(batch) >= 100 && !flush() {
 				storageFailed = true
 				session.cancel()
