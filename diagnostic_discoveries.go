@@ -2,6 +2,8 @@ package main
 
 import (
  "context"
+ "crypto/sha256"
+ "io"
  "database/sql"
  "encoding/hex"
  "encoding/json"
@@ -59,6 +61,7 @@ type diagnosticEntry struct {
 type diagnosticState struct {
  mu sync.Mutex
  samples map[string]diagnosticReading
+ confirmation transmissionConfirmation
 }
 func initDiagnosticDiscoveries(db *sql.DB) error {
  _,err:=db.Exec(`CREATE TABLE IF NOT EXISTS confirmed_diagnostic_discoveries (
@@ -75,9 +78,30 @@ func decodeDiagnosticReading(c diagnosticCandidate,p []byte)(diagnosticReading,e
  for _,b:=range p[3:]{v=v<<8|uint32(b)}
  return diagnosticReading{Value:float64(v)*c.Scale+c.Offset,Raw:strings.ToUpper(hex.EncodeToString(p)),At:time.Now().UTC().Format(time.RFC3339Nano)},nil
 }
-func (a *App) readDiagnosticCandidate(ctx context.Context,c diagnosticCandidate)(reading diagnosticReading,retErr error){
+// This scope is for a one-use manual test only, not a vehicle-verified approval.
+func diagnosticManualScope(c diagnosticCandidate)string{
+ return fmt.Sprintf("manual-pcm-read-v1:%s:%04x:can0:500000:parked-engine-off",c.ID,c.DID)
+}
+func (a *App) readDiagnosticCandidate(ctx context.Context,c diagnosticCandidate,tokens ...string)(reading diagnosticReading,retErr error){
  if !canControlMutex.TryLock(){return reading,fmt.Errorf("CAN interface is busy; try again")}
  defer canControlMutex.Unlock()
+ // Only the compiled read catalogue is eligible. Do not accept arbitrary
+ // request data or treat a successful response as durable permission.
+ eligible:=false
+ for _,known:=range diagnosticCandidates{if known==c{eligible=true;break}}
+ scope:=diagnosticManualScope(c)
+ digest:=fmt.Sprintf("%x",sha256.Sum256([]byte(scope)))
+ if !eligible||len(tokens)!=1||!a.diagnostics.confirmation.consume(scope,tokens[0],time.Now()){
+  _,_=a.db.ExecContext(ctx,"INSERT INTO transmission_audit(scope_digest,action,reason) VALUES(?,'blocked','Manual diagnostic confirmation missing or invalid')",digest)
+  return reading,errors.New("A fresh single-use operator confirmation is required")
+ }
+ if _,err:=a.db.ExecContext(ctx,"INSERT INTO transmission_audit(scope_digest,action,reason) VALUES(?,'attempt',?)",digest,"Operator-confirmed manual read: "+c.ID);err!=nil{return reading,errors.New("Transmission blocked: audit unavailable")}
+ defer func(){
+  auditCtx,stop:=context.WithTimeout(context.Background(),2*time.Second);defer stop()
+  action,reason:="completed","Manual read returned expected response; not a safety approval"
+  if retErr!=nil{action,reason="failed","Manual read did not complete successfully"}
+  if _,e:=a.db.ExecContext(auditCtx,"INSERT INTO transmission_audit(scope_digest,action,reason) VALUES(?,?,?)",digest,action,reason);e!=nil{retErr=errors.Join(retErr,errors.New("Transmission audit outcome could not be saved"))}
+ }()
  mode,err:=readMileageMode()
  if err!=nil || mode!="VAN"{return reading,fmt.Errorf("Verified VAN mode required")}
  var source captureSource
@@ -138,16 +162,28 @@ func (a *App) handleDiagnosticDiscoveries(w http.ResponseWriter,r *http.Request)
   writeJSON(w,200,entries);return
  }
  if r.Method!=http.MethodPost{fail(405,fmt.Errorf("GET or POST required"));return}
- var req struct{ ID string `json:"id"`; Action string `json:"action"`; Overview bool `json:"overview"` }
- if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096)).Decode(&req);err!=nil{fail(400,err);return}
+ var req struct{ ID string `json:"id"`; Action string `json:"action"`; Overview bool `json:"overview"`; Confirmation string `json:"confirmation"`; Parked bool `json:"parked"` }
+ dec:=json.NewDecoder(http.MaxBytesReader(w,r.Body,4096));dec.DisallowUnknownFields()
+ if err:=dec.Decode(&req);err!=nil{fail(400,err);return}
+ if dec.Decode(new(any))!=io.EOF{fail(400,errors.New("Invalid diagnostic request"));return}
+ if req.Action=="test"||req.Action=="prepare_test"{
+  if !researchAdminLoopback(r)||r.Header.Get("X-Research-Control")!="1"||!strings.HasPrefix(r.Header.Get("Content-Type"),"application/json"){fail(403,errors.New("Manual tests require the local administrative SSH tunnel"));return}
+ }
  var c diagnosticCandidate
  for _,item:=range diagnosticCandidates{if item.ID==req.ID{c=item;break}}
  if c.ID==""{fail(400,fmt.Errorf("Unknown candidate"));return}
  switch req.Action{
+ case "prepare_test":
+  if req.Confirmation!=""||req.Parked{fail(400,errors.New("Prepare the test before confirming"));return}
+  token,err:=a.diagnostics.confirmation.issue(diagnosticManualScope(c),time.Now())
+  if err!=nil{fail(503,errors.New("Confirmation unavailable"));return}
+  w.Header().Set("Cache-Control","no-store")
+  writeJSON(w,200,map[string]any{"confirmation":token,"expires_seconds":45,"description":"One manual read of "+c.Name+"; HS-CAN capture is briefly paused. No permanent approval is granted."});return
  case "test":
+  if !req.Parked{fail(409,errors.New("Confirm that the vehicle is safely parked, engine off, ignition on"));return}
   a.diagnostics.mu.Lock();delete(a.diagnostics.samples,c.ID);a.diagnostics.mu.Unlock()
   ctx,cancel:=context.WithTimeout(r.Context(),8*time.Second);defer cancel()
-  sample,err:=a.readDiagnosticCandidate(ctx,c)
+  sample,err:=a.readDiagnosticCandidate(ctx,c,req.Confirmation)
   if err!=nil{fail(409,err);return}
   a.diagnostics.mu.Lock();if a.diagnostics.samples==nil{a.diagnostics.samples=make(map[string]diagnosticReading)};a.diagnostics.samples[c.ID]=sample;a.diagnostics.mu.Unlock()
   // Retesting a saved candidate refreshes its recorded sample, not its confirmation or visibility.
