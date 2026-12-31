@@ -112,22 +112,39 @@ def check():
         status("waiting", "Update already downloaded", **previous)
         return
     current = installed()
-    releases = api("/releases?per_page=30")
-    for release in releases:
-        tag = release.get("tag_name", "")
-        if release.get("draft") or not tag.startswith("pi-") or not SHA.fullmatch(tag[3:]):
-            continue
-        candidate = check_release(tag[3:])
-        if candidate["revision"] == current:
-            status("current", "Software is up to date", installed=current)
-            return
-        # Only permit a descendant of the installed commit. Never downgrade.
-        comparison = api("/compare/" + current + "..." + candidate["revision"])
-        if comparison.get("status") != "ahead":
-            raise ValueError("Release is not a forward update of the installed revision")
-        status("available", "Tested ARM64 update available", installed=current, available=candidate)
-        return
-    status("current", "No published Pi update found", installed=current)
+    # Release publication order is not commit order. Skip older, divergent,
+    # unsigned and incomplete releases; choose the furthest tested descendant.
+    best = None
+    distance = 0
+    for page in range(1, 4):
+        releases = api("/releases?per_page=30&page=" + str(page))
+        for release in releases:
+            tag = release.get("tag_name", "")
+            if release.get("draft") or not tag.startswith("pi-") or not SHA.fullmatch(tag[3:]):
+                continue
+            revision = tag[3:]
+            if revision == current:
+                continue
+            names = {asset.get("name") for asset in release.get("assets", [])}
+            if not {"can-intelligence-linux-arm64", "can-intelligence-linux-arm64.sigstore.json"} <= names:
+                continue
+            comparison = api("/compare/" + current + "..." + revision)
+            if comparison.get("status") != "ahead":
+                continue
+            ahead = comparison.get("ahead_by", 0)
+            if ahead <= distance:
+                continue
+            try:
+                candidate = check_release(revision)
+            except ValueError:
+                continue
+            best, distance = candidate, ahead
+        if len(releases) < 30:
+            break
+    if best is not None:
+        status("available", "Tested ARM64 update available", installed=current, available=best)
+    else:
+        status("current", "No newer tested Pi release found", installed=current)
 
 def download():
     previous = read("status.json")
