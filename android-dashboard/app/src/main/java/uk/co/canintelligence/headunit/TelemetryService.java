@@ -67,19 +67,24 @@ public class TelemetryService extends Service {
  private int clamp(int v,int low,int high){return Math.max(low,Math.min(high,v));}
  private int compactPixels(DisplayMetrics dm){return Math.max(1,dm.heightPixels*clamp(prefs.getInt("bar_height",10),7,25)/100);}
  private boolean isBubble(){return "bubble".equals(visibility)&&!bubbleOpen;}
- private void resizeBar(){if(bar==null||params==null)return;DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);int compact=compactPixels(dm),width=dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,height=expanded?Math.max(compact,dm.heightPixels*clamp(prefs.getInt("bar_expanded",55),30,80)/100):compact;
+ private void resizeBar(){if(bar==null||params==null)return;DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);int compact=compactPixels(dm),width=dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,height=compact;
+ int statusInset=0;int resource=getResources().getIdentifier("status_bar_height","dimen","android");if(!carplay&&resource>0)statusInset=getResources().getDimensionPixelSize(resource);
+ android.graphics.Rect usable=new android.graphics.Rect();bar.getWindowVisibleDisplayFrame(usable);int available=Math.max(compact,dm.heightPixels-statusInset);if(usable.height()>compact&&usable.height()<available)available=usable.height();
+ if(expanded)height=Math.min(available,compact+(fittedPanelDp>0?Math.round(fittedPanelDp*dm.density):Math.max(1,available-compact)));
+ int fitLimit=Math.max(40,Math.round((available-compact)/dm.density));
  boolean bubble=isBubble();if(bubble){width=height=Math.round(48*dm.density);}
  int flags=WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|(carplay?WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN:0);
  int gravity=Gravity.TOP|(bubble?Gravity.LEFT:Gravity.CENTER_HORIZONTAL);
  boolean changed=params.width!=width||params.height!=height||params.gravity!=gravity||params.flags!=flags;
  if(changed){params.width=width;params.height=height;params.gravity=gravity;params.flags=flags;try{wm.updateViewLayout(bar,params);}catch(RuntimeException e){removeBar();return;}}
- if(loaded){int dp=Math.round(compact/dm.density);if(dp!=lastCompactDp){lastCompactDp=dp;js("setCompactHeight("+dp+")");}if(bubble!=lastBubble){lastBubble=bubble;js("setBubble("+bubble+")");}}
+ if(loaded){if(fitLimit!=lastFitLimit){lastFitLimit=fitLimit;js("setFitLimit("+fitLimit+")");}int dp=Math.round(compact/dm.density);if(dp!=lastCompactDp){lastCompactDp=dp;js("setCompactHeight("+dp+")");}if(bubble!=lastBubble){lastBubble=bubble;js("setBubble("+bubble+")");}}
  }
- private boolean lastBubble;
+ private boolean lastBubble;private int fittedPanelDp=0,lastFitLimit=-1;
  private final class Host {
   @JavascriptInterface public void openBubble(){ui.post(()->{bubbleOpen=true;resizeBar();});}
   @JavascriptInterface public void minimiseBubble(){ui.post(()->{if("bubble".equals(visibility)){bubbleOpen=false;expanded=false;js("resetBar()");resizeBar();}});}
-  @JavascriptInterface public void expand(boolean value){ui.post(()->{expanded=value;resizeBar();});}
+  @JavascriptInterface public void fitHeight(int dp){ui.post(()->{if(expanded){fittedPanelDp=Math.max(40,Math.min(4000,dp));resizeBar();}});}
+  @JavascriptInterface public void expand(boolean value){ui.post(()->{expanded=value;fittedPanelDp=0;resizeBar();});}
   @JavascriptInterface public void saveSelection(String json){if(json.length()>16000)return;try{JSONArray a=new JSONArray(json);if(a.length()>128)return;for(int i=0;i<a.length();i++){if(!(a.get(i) instanceof String)||a.getString(i).length()>128)return;}prefs.edit().putString("bar_selection",a.toString()).apply();}catch(Exception ignored){}}
   @JavascriptInterface public void dimensions(int width,int compact,int full){ui.post(()->{prefs.edit().putInt("bar_width",clamp(width,40,100)).putInt("bar_height",clamp(compact,7,25)).putInt("bar_expanded",clamp(full,30,80)).apply();resizeBar();});}
   @JavascriptInterface public void autoParking(boolean enabled){ui.post(()->{autoParking=enabled;prefs.edit().putBoolean("overlay",enabled).apply();});}
@@ -93,7 +98,7 @@ public class TelemetryService extends Service {
   DisplayMetrics dm=new DisplayMetrics();wm.getDefaultDisplay().getRealMetrics(dm);params=new WindowManager.LayoutParams(dm.widthPixels*clamp(prefs.getInt("bar_width",100),40,100)/100,compactPixels(dm),WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY,WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE|WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL|WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,PixelFormat.TRANSLUCENT);params.gravity=Gravity.TOP|Gravity.CENTER_HORIZONTAL;
   wm.addView(view,params);view.loadUrl("file:///android_asset/telemetry-bar.html");
  }catch(RuntimeException e){removeBar();}}
- private void removeBar(){loaded=false;expanded=false;lastCompactDp=-1;lastBubble=false;bubbleOpen=false;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
+ private void removeBar(){loaded=false;expanded=false;lastCompactDp=-1;lastFitLimit=-1;fittedPanelDp=0;lastBubble=false;bubbleOpen=false;if(bar!=null){try{if(wm!=null)wm.removeView(bar);}catch(RuntimeException ignored){}bar.destroy();bar=null;}params=null;}
  @Override public void onConfigurationChanged(Configuration config){super.onConfigurationChanged(config);resizeBar();}
  @Override public void onDestroy(){running=false;generation++;ui.removeCallbacks(tick);removeBar();recoveryWorker.shutdownNow();signalWorker.shutdownNow();parkingWorker.shutdownNow();calibrationWorker.shutdownNow();super.onDestroy();}
 }
