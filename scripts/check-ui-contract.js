@@ -200,10 +200,10 @@ const getElement=id=>{
   if(!elements.has(id))elements.set(id,new FakeElement('div',id));
   return elements.get(id);
 };
-const navButtons=['dashboard','signal-activity','discoveries','parking-calibration','research'].map(view=>{
+const navButtons=viewTargets.map(view=>{
   const item=new FakeElement('button');item.dataset.view=view;return item;
 });
-const sections=['dashboard','signal-activity','discoveries','parking-calibration','research'].map(id=>getElement(id));
+const sections=viewTargets.map(id=>getElement(id));
 const document={
   getElementById:getElement,
   createElement:tag=>new FakeElement(tag),
