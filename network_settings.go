@@ -75,7 +75,7 @@ func networkHeaders(w http.ResponseWriter) {
 
 func (a *App) handleNetworkSettings(w http.ResponseWriter,r *http.Request) {
  networkHeaders(w)
- if !hotspotRequest(r) && !upstreamSettingsRequest(r) { http.Error(w,"Connect directly to MileagePi or the same upstream Wi-Fi network",http.StatusForbidden); return }
+ if !hotspotRequest(r) && !upstreamSettingsRequest(r) && !researchAdminLoopback(r) { http.Error(w,"Connect directly to MileagePi or the same upstream Wi-Fi network",http.StatusForbidden); return }
  if r.Method!=http.MethodGet { w.Header().Set("Allow","GET"); http.Error(w,"GET required",405);return }
  body,err:=networkSettingsFS.ReadFile("web/network-settings.html")
  if err!=nil {http.Error(w,"Settings unavailable",500);return}
