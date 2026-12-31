@@ -159,7 +159,7 @@ park: explain insufficient evidence or existing coverage. Do not repeat complete
  case strings.HasPrefix(detail,"Provider HTTP "):
  var status int
  if _,e:=fmt.Sscanf(detail,"Provider HTTP %d",&status);e==nil&&status>=100&&status<=599{result=fmt.Sprintf("Provider HTTP %d; no decision completed",status)}
- case detail=="Provider connection failed",detail=="Provider response timed out",detail=="Provider returned empty content",detail=="Provider returned truncated content",detail=="Provider returned invalid JSON",detail=="All approved free models are cooling down",detail=="Invalid provider response size",detail=="Invalid provider response",detail=="Provider returned invalid decision JSON",detail=="Provider decision missing valid action or reason",detail=="identical completed operation; choose a different next step",detail=="unsupported objective action":
+ case detail=="Provider connection failed",detail=="Provider response timed out",detail=="Provider returned empty content",detail=="Provider returned truncated content",detail=="Provider returned invalid JSON",detail=="All approved models are cooling down",detail=="Invalid provider response size",detail=="Invalid provider response",detail=="Provider returned invalid decision JSON",detail=="Provider decision missing valid action or reason",detail=="identical completed operation; choose a different next step",detail=="unsupported objective action":
  result=detail
  default:result="Bounded research operation failed; no conclusion established."
  }
