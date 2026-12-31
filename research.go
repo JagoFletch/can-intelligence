@@ -37,6 +37,7 @@ type researchStatus struct {
  ScriptActive bool `json:"script_active"`
  ActivityHistory researchActivityHistory `json:"activity_history"`
  LLMConfigured bool `json:"llm_configured"`
+ ProviderSettings researchProviderSettings `json:"provider_settings"`
  ProviderHealth []researchProviderHealth `json:"provider_health"`
  LLMActivity string `json:"llm_activity"`
  LastPlanState string `json:"last_plan_state"`
@@ -117,7 +118,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s.ValidationCandidates,err=r.validationCandidates(ctx);if err!=nil{return s,err}
  s.RegisteredDecoders,err=r.registeredDecoders(ctx);if err!=nil{return s,err}
  s.ActiveRun,err=r.activeRun(ctx);if err!=nil{return s,err}
- s.LLMConfigured=os.Getenv("CAN_RESEARCH_KEY")!=""&&strings.HasSuffix(os.Getenv("CAN_RESEARCH_MODEL"),":free")
+ s.ProviderSettings=researchProviderPublicSettings();s.LLMConfigured=s.ProviderSettings.Configured
  s.LLMActive=r.activityKind=="llm"
  s.ScriptActive=r.activityKind=="script"
  s.ActivityHistory,err=r.activityHistory(ctx,time.Now().UnixMilli());if err!=nil{return s,err}
@@ -134,11 +135,11 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  case r.state=="objective_testing":s.LLMActivity="Executing a bounded technical research operation."
  case s.LLMActive:s.LLMActivity="Reviewing investigation evidence."
  case r.state=="analysing":s.LLMActivity="Running a generated analysis script locally on the Pi."
- case !s.LLMConfigured:s.LLMActivity="A free AI model needs configuring."
+ case !s.LLMConfigured:s.LLMActivity="An AI provider needs configuring."
  case r.state=="awaiting_objective_planner":s.LLMActivity="Waiting for the objective-driven investigation planner. Sequential historical scanning is disabled."
  case r.state=="worker_error":s.LLMActivity="Local research encountered an error. Waiting to retry."
  case s.SelectedObjective==0:s.LLMActivity="Choose an investigation to start. No objective is selected."
- case s.RequestsToday>=10:s.LLMActivity="Daily AI request allowance reached. Local processing can continue."
+ case s.RequestsToday>=s.ProviderSettings.DailyLimit:s.LLMActivity="Daily AI request allowance reached. Local processing can continue."
  case s.LastPlanState=="failed":s.LLMActivity="The last AI request was unsuccessful. Waiting for the next eligible investigation."
  case s.LastPlanState=="interrupted"||s.LastPlanState=="requested":s.LLMActivity="The last AI investigation was interrupted."
  default:s.LLMActivity="Waiting for the next eligible investigation step."
