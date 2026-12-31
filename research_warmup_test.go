@@ -38,3 +38,22 @@ func TestResearchWarmupControl(t *testing.T){
  var steps int
  if err=r.db.QueryRow("SELECT COUNT(*) FROM research_objective_steps").Scan(&steps);err!=nil||steps!=0{t.Fatalf("unexpected investigations: %d %v",steps,err)}
 }
+
+func TestResearchStartupReadinessGate(t *testing.T){
+ var g researchStartupGate
+ start:=time.Unix(1000,0)
+ check:=func(at time.Duration,reason string,wantSeconds int64,wantReady bool,wantChecking bool){
+  t.Helper()
+  state,ready:=g.observe(start.Add(at),reason)
+  if ready!=wantReady||state.Seconds!=wantSeconds||state.Checking!=wantChecking||state.Reason!=reason{
+   t.Fatalf("at %v: %+v ready=%v",at,state,ready)
+  }
+ }
+ check(0,"Core service slow or unavailable",0,false,false)
+ check(time.Second,"",5,false,true)
+ check(3*time.Second,"",3,false,true)
+ check(4*time.Second,"High system load",0,false,false)
+ check(5*time.Second,"",5,false,true)
+ check(9*time.Second,"",1,false,true)
+ check(10*time.Second,"",0,true,true)
+}
