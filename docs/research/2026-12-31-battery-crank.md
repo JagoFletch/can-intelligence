@@ -17,3 +17,6 @@ HS 010 B2 varies from 0 to 254 even during stable ignition-on, and roughly 9 to 
 
 ## Accessory-load cross-check
 HS 117 B5–6 BE minus 32768: 666 frames per 10-second stage (~66.6 Hz). Baseline -16 throughout (F9 A4 80 2E 7F F0 80 2E); lights median -16 (605 frames -16, 61 -15); lights+blower median -15 (454 frames -15, 212 -16); recovery -15 throughout. No substantial load-dependent response or recovery. Downgrade battery current hypothesis; engine-management/torque-related data is an alternative, unverified. Do not decode as amperes. Next screen stable physically plausible voltage fields across baseline and running windows without requiring shutdown or crank drop; consider packed fields and independent measurements.
+
+## Physically plausible voltage screen
+HS 494 B6 U8 x0.1 V: ignition-on median 12.8, running median 13.3, range 12.8–13.3, median absolute deviation sum zero. The only other matches were overlapping B5–6 LE and B6–7 BE x1/2560, not independent evidence. Candidate may represent measured voltage, requested alternator voltage or unrelated state; unusually stable values warrant caution. Inspect complete payloads and transitions including crank and accessory tests; compare with independent battery terminal voltage or FORScan. Prior HS 494 B1/B3 lighting correlations remain provisional. No confirmed battery SoC or voltage widget.
