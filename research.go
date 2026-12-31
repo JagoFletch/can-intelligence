@@ -35,7 +35,7 @@ type researchStatus struct {
  Frames int64 `json:"frames"`
  LLMActive bool `json:"llm_active"`
  ScriptActive bool `json:"script_active"`
- ActivityHistory []researchActivityInterval `json:"activity_history,omitempty"`
+ ActivityHistory researchActivityHistory `json:"activity_history"`
  LLMConfigured bool `json:"llm_configured"`
  LLMActivity string `json:"llm_activity"`
  LastPlanState string `json:"last_plan_state"`
