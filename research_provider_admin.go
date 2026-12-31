@@ -59,17 +59,20 @@ func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Req
  Key string `json:"key"`
  Paid bool `json:"paid_authorised"`
  DailyLimit int `json:"daily_limit"`
+ DailyBudgetPence int64 `json:"daily_budget_pence"`
+ MonthlyBudgetPence int64 `json:"monthly_budget_pence"`
+ ReservePence int64 `json:"reserve_pence"`
  }
  dec:=json.NewDecoder(http.MaxBytesReader(w,req.Body,4096));dec.DisallowUnknownFields()
  if dec.Decode(&input)!=nil||dec.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Invalid configuration"});return}
  if input.Test{
- if input.Provider!=""||input.Model!=""||input.Key!=""||input.Paid||input.DailyLimit!=0{writeJSON(w,400,map[string]string{"error":"Test the saved configuration only"});return}
+ if input.Provider!=""||input.Model!=""||input.Key!=""||input.Paid||input.DailyLimit!=0||input.DailyBudgetPence!=0||input.MonthlyBudgetPence!=0||input.ReservePence!=0{writeJSON(w,400,map[string]string{"error":"Test the saved configuration only"});return}
  r.startProviderTest(w,req);return
  }
  r.mu.Lock();defer r.mu.Unlock()
  if r.enabled||r.cancel!=nil{writeJSON(w,409,map[string]string{"error":"Disable automatic discovery and wait for the current operation to stop first"});return}
  path:=researchProviderConfigPath();if path==""{writeJSON(w,503,map[string]string{"error":"Private provider storage unavailable"});return}
- c:=researchProviderConfig{Provider:input.Provider,Model:strings.TrimSpace(input.Model),Key:strings.TrimSpace(input.Key),Paid:input.Paid,DailyLimit:input.DailyLimit}
+ c:=researchProviderConfig{Provider:input.Provider,Model:strings.TrimSpace(input.Model),Key:strings.TrimSpace(input.Key),Paid:input.Paid,DailyLimit:input.DailyLimit,DailyBudgetPence:input.DailyBudgetPence,MonthlyBudgetPence:input.MonthlyBudgetPence,ReservePence:input.ReservePence}
  if c.Key==""{old,_:=loadResearchProviderConfig();if old.Provider==c.Provider{c.Key=old.Key}}
  if err:=validateResearchProviderConfig(c);err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return}
  if err:=saveResearchProviderConfig(path,c);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save provider configuration"});return}
@@ -102,7 +105,7 @@ func(r *researchService) executeProviderTest(ctx context.Context,cancel context.
  // The normal resource watchdog also covers this manually requested test.
  r.guardedCycle(ctx,func(cycle context.Context){
  finish:=r.beginActivity("llm")
- raw,err:=requestResearchProviderJSON(cycle,c.Provider,c.Model,c.Key,`Return exactly the JSON object {"ok":true}. Do not include Markdown.`,"Connection test. No vehicle information is supplied.")
+ raw,err:=r.accountedProviderCall(cycle,c,c.Model,`Return exactly the JSON object {"ok":true}. Do not include Markdown.`,"Connection test. No vehicle information is supplied.")
  finish()
  if err!=nil{outcome,_,_=providerOutcome(err);return}
  var answer struct{OK bool `json:"ok"`}
