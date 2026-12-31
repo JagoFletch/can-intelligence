@@ -74,6 +74,8 @@ jobs:
     runs-on: ubuntu-24.04-arm
     permissions:
       contents: write
+      id-token: write
+      attestations: write
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -84,8 +86,16 @@ jobs:
           CGO_ENABLED=1 go test ./...
           CGO_ENABLED=1 go build -trimpath -buildvcs=true -o /tmp/can-intelligence-linux-arm64 .
           go run ./cmd/ota-version /tmp/can-intelligence-linux-arm64 | grep -Fx "$GITHUB_SHA"
+      - name: Sign ARM64 build provenance
+        id: attest
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: /tmp/can-intelligence-linux-arm64
       - name: Publish Pi-only prerelease
         env:
           GH_TOKEN: ${{ github.token }}
+          ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
         run: |
-          gh release create "pi-$GITHUB_SHA" /tmp/can-intelligence-linux-arm64 --target "$GITHUB_SHA" --prerelease --title "Pi development ${GITHUB_SHA:0:12}" --notes "Tested native ARM64 core, commit $GITHUB_SHA. Requires the installed OTA helper."
+          cp "$ATTESTATION_BUNDLE" /tmp/can-intelligence-linux-arm64.sigstore.json
+          gh attestation verify /tmp/can-intelligence-linux-arm64 --repo "$GITHUB_REPOSITORY" --bundle /tmp/can-intelligence-linux-arm64.sigstore.json --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/go.yml" --source-ref refs/heads/feature/ai-bridge --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          gh release create "pi-$GITHUB_SHA" /tmp/can-intelligence-linux-arm64 /tmp/can-intelligence-linux-arm64.sigstore.json --target "$GITHUB_SHA" --prerelease --title "Pi development ${GITHUB_SHA:0:12}" --notes "Tested native ARM64 core, commit $GITHUB_SHA. Requires the installed OTA helper."
