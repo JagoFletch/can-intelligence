@@ -111,7 +111,7 @@ func(r *researchService) opportunityStep(parent context.Context)(bool,error){
  err:=r.db.QueryRowContext(ctx,`SELECT (SELECT objective_id FROM research_selection WHERE id=1),
  (SELECT COUNT(*) FROM research_objective_steps WHERE kind='catalogue' AND day=?),
  (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day,day).Scan(&selected,&attempts,&total)
- if err!=nil||selected!=0||attempts>0||total>=config.DailyLimit{r.mu.Unlock();return false,err}
+ if err!=nil||selected!=0||attempts>0||config.allowanceReached(total){r.mu.Unlock();return false,err}
  r.cancel=cancel;r.mu.Unlock()
  defer func(){r.mu.Lock();r.cancel=nil;if r.enabled{r.state="gathering"};r.mu.Unlock()}()
  existing,err:=r.objectives(ctx);if err!=nil{return false,err}
