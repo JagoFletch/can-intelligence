@@ -90,7 +90,7 @@ func(r *researchService) executeProviderTest(ctx context.Context,cancel context.
  // The normal resource watchdog also covers this manually requested test.
  r.guardedCycle(ctx,func(cycle context.Context){
  finish:=r.beginActivity("llm")
- raw,err:=requestResearchProviderJSON(cycle,c.Provider,c.Model,c.Key,"Return exactly the JSON object {\\"ok\\":true}. Do not include Markdown.","Connection test. No vehicle information is supplied.")
+ raw,err:=requestResearchProviderJSON(cycle,c.Provider,c.Model,c.Key,`Return exactly the JSON object {"ok":true}. Do not include Markdown.`,"Connection test. No vehicle information is supplied.")
  finish()
  if err!=nil{outcome,_,_=providerOutcome(err);return}
  var answer struct{OK bool `json:"ok"`}
