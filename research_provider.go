@@ -76,14 +76,24 @@ func(r *researchService) requestWithFallback(ctx context.Context,preferred,key,s
 }
 type researchProviderCall func(context.Context,string,string,string,string)(string,error)
 func(r *researchService) requestWithFallbackUsing(ctx context.Context,preferred,key,system,summary string,call researchProviderCall)(string,error){
- models:=researchProviderOrder(preferred)
- if len(models)==0||key==""{return "",errors.New("No approved free provider configured")}
+ return r.requestProviderPool(ctx,researchProviderConfig{Provider:"openrouter",Model:preferred,Key:key,DailyLimit:10},system,summary,call)
+}
+
+func(r *researchService) requestConfiguredProvider(ctx context.Context,c researchProviderConfig,system,summary string)(string,error){
+ return r.requestProviderPool(ctx,c,system,summary,func(ctx context.Context,model,key,system,summary string)(string,error){return requestResearchProviderJSON(ctx,c.Provider,model,key,system,summary)})
+}
+
+func(r *researchService) requestProviderPool(ctx context.Context,c researchProviderConfig,system,summary string,call researchProviderCall)(string,error){
+ var models []string
+ if c.Provider=="openrouter"&&strings.HasSuffix(c.Model,":free"){models=researchProviderOrder(c.Model)}else if c.Paid&&(c.Provider=="openrouter"||c.Provider=="openai"||c.Provider=="anthropic")&&validResearchModel(c.Model){models=[]string{c.Model}}
+ if len(models)==0||c.Key==""{return "",errors.New("No approved provider configured")}
  attempts:=0
  var last error
  for _,model:=range models{
  if ctx.Err()!=nil{return "",ctx.Err()}
+ healthKey:=model;if c.Provider!="openrouter"{healthKey=c.Provider+":"+model}
  var until int64
- err:=r.db.QueryRowContext(ctx,"SELECT cooldown_until FROM research_provider_health WHERE model=?",model).Scan(&until)
+ err:=r.db.QueryRowContext(ctx,"SELECT cooldown_until FROM research_provider_health WHERE model=?",healthKey).Scan(&until)
  if err!=nil&&!errors.Is(err,sql.ErrNoRows){return "",err}
  if until>time.Now().Unix(){continue}
  if attempts>=2{break}
@@ -95,21 +105,21 @@ func(r *researchService) requestWithFallbackUsing(ctx context.Context,preferred,
  day:=time.Now().UTC().Format("2006-01-02")
  var count int
  err=r.db.QueryRowContext(ctx,`SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day).Scan(&count)
- if err!=nil||count>=10{r.mu.Unlock();break}
+ if err!=nil||count>=c.DailyLimit{r.mu.Unlock();break}
  res,e:=r.db.ExecContext(ctx,"INSERT INTO research_objective_steps(objective_id,kind,request,state,day) VALUES(0,'provider_retry','{}','running',?)",day)
  if e!=nil{r.mu.Unlock();return "",e};retryID,e=res.LastInsertId();if e!=nil{r.mu.Unlock();return "",e}
  }
  r.mu.Unlock()
  attempts++
- raw,callErr:=call(ctx,model,key,system,summary)
+ raw,callErr:=call(ctx,model,c.Key,system,summary)
  outcome,delay,retry:=providerOutcome(callErr)
  // Persist even on cancellation using a short independent context. Do not
  // store the prompt, API key, provider body or any private vehicle data.
  save,stop:=context.WithTimeout(context.Background(),2*time.Second)
  success:=0;if callErr==nil{success=1}
  _,saveErr:=r.db.ExecContext(save,`INSERT INTO research_provider_health(model,cooldown_until,outcome,updated_at,attempts,successes)
- VALUES(?,?,?,?,1,?) ON CONFLICT(model) DO UPDATE SET cooldown_until=excluded.cooldown_until,outcome=excluded.outcome,updated_at=excluded.updated_at,attempts=attempts+1,successes=successes+excluded.successes`,model,time.Now().Add(delay).Unix(),outcome,time.Now().Unix(),success)
- if retryID!=0{state:="failed";if callErr==nil{state="completed"};if ctx.Err()!=nil{state="interrupted"};_,e:=r.db.ExecContext(save,"UPDATE research_objective_steps SET state=?,result=? WHERE id=?",state,model+": "+outcome,retryID);if saveErr==nil{saveErr=e}}
+ VALUES(?,?,?,?,1,?) ON CONFLICT(model) DO UPDATE SET cooldown_until=excluded.cooldown_until,outcome=excluded.outcome,updated_at=excluded.updated_at,attempts=attempts+1,successes=successes+excluded.successes`,healthKey,time.Now().Add(delay).Unix(),outcome,time.Now().Unix(),success)
+ if retryID!=0{state:="failed";if callErr==nil{state="completed"};if ctx.Err()!=nil{state="interrupted"};_,e:=r.db.ExecContext(save,"UPDATE research_objective_steps SET state=?,result=? WHERE id=?",state,healthKey+": "+outcome,retryID);if saveErr==nil{saveErr=e}}
  stop()
  if saveErr!=nil{return "",saveErr}
  if callErr==nil{return raw,nil}
@@ -117,5 +127,5 @@ func(r *researchService) requestWithFallbackUsing(ctx context.Context,preferred,
  if !retry{return "",callErr}
  }
  if last!=nil{return "",last}
- return "",errors.New("All approved free models are cooling down")
+ return "",errors.New("All approved models are cooling down")
 }
