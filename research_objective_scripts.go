@@ -75,7 +75,7 @@ func(r *researchService) runObjectiveScript(parent context.Context,executor rese
  if active,err:=r.activeRun(parent);err!=nil||active!=nil{r.mu.Unlock();return false,err}
  ctx,cancel:=context.WithTimeout(parent,30*time.Second)
  var id,objective int64;var raw string
- err:=r.db.QueryRowContext(ctx,"SELECT id,objective_id,request FROM research_objective_scripts WHERE state='queued' ORDER BY id LIMIT 1").Scan(&id,&objective,&raw)
+ err:=r.db.QueryRowContext(ctx,"SELECT id,objective_id,request FROM research_objective_scripts WHERE state='queued' AND objective_id=(SELECT objective_id FROM research_selection WHERE id=1) ORDER BY id LIMIT 1").Scan(&id,&objective,&raw)
  if err!=nil{cancel();r.mu.Unlock();if errors.Is(err,sql.ErrNoRows){return false,nil};return true,err}
  // Recheck the execution allowance if the setting changed after queuing.
  var allowed bool
