@@ -107,7 +107,7 @@ func(r *researchService) runObjectiveScript(parent context.Context,executor rese
  for _,f:=range data.Frames{t,e:=time.Parse(time.RFC3339Nano,f.Timestamp);if e!=nil{continue};if base.IsZero(){base=t};samples=append(samples,sample{f.Data,t.Sub(base).Seconds(),f.DLC})}
  if len(samples)==0{err=errors.New("no usable evidence")}else{
  input,e:=json.Marshal(map[string]any{"hypothesis":h,"samples":samples,"truncated":data.Truncated})
- if e!=nil{err=e}else{output,err=executor.execute(ctx,req.Script,input)}
+ if e!=nil{err=e}else{endActivity:=r.beginActivity("script");output,err=executor.execute(ctx,req.Script,input);endActivity()}
  }
  }
  }
