@@ -99,6 +99,7 @@ func (a *App) handleActivitySessionStart(w http.ResponseWriter, r *http.Request)
 	}
 	a.capture.activityMu.Lock()
 	defer a.capture.activityMu.Unlock()
+ if otaInstalling(){writeJSON(w,409,map[string]string{"error":"CAN capture is paused for software installation"});return}
 	var request struct {
 		AnalysisMode string `json:"analysis_mode"`
 		Interface    string `json:"interface"`
@@ -214,6 +215,7 @@ func (a *App) handleActivitySessionEnd(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if a.capture != nil { a.capture.activityMu.Lock(); defer a.capture.activityMu.Unlock() }
+ if otaInstalling(){writeJSON(w,409,map[string]string{"error":"CAN capture is paused for software installation"});return}
 	// Resolve the selected session's network before draining that receiver.
 	var interfaceName string
 	if err := a.db.QueryRow(`SELECT interface FROM activity_sessions WHERE id = ? AND status = 'active'`, request.SessionID).Scan(&interfaceName); err != nil {
