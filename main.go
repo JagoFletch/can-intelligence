@@ -117,6 +117,7 @@ func main() {
 	mux.HandleFunc("/api/health", app.handleHealth)
 	mux.HandleFunc("/settings", app.handleNetworkSettings)
 	mux.HandleFunc("/api/ota", handleOTA)
+ mux.HandleFunc("/api/ota/maintenance",handleOTAMaintenance)
 	mux.HandleFunc("/api/network/status", app.handleNetworkStatus)
 	mux.HandleFunc("/api/network/manage", app.handleNetworkManagement)
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
@@ -1217,6 +1218,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 </style>
 </head>
 <body>
+<div id="ota-maintenance-overlay" hidden role="status" aria-live="polite" style="position:fixed;inset:0;z-index:10000;background:#141517;color:#f5f5f5;display:grid;place-items:center;padding:24px;text-align:center"><div style="max-width:360px"><h2>Installing software update</h2><p>CAN capture is temporarily disabled whilst updates are installed.</p><p style="opacity:.65">Normal operation will resume automatically.</p></div></div>
 <div class="site-top">
 <header>
   <div class="brand">
@@ -1510,6 +1512,19 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 
 <script>
 const $ = id => document.getElementById(id);
+let otaMaintenanceBusy=false,otaMaintenanceSeen=false;
+async function refreshOTAMaintenance(){
+ if(otaMaintenanceBusy)return;otaMaintenanceBusy=true;
+ try{
+ const r=await fetch('/api/ota/maintenance',{cache:'no-store',signal:AbortSignal.timeout(2000)});
+ if(!r.ok)return;
+ const s=await r.json();
+ $('ota-maintenance-overlay').hidden=!s.installing;
+ if(s.installing)otaMaintenanceSeen=true;
+ else if(otaMaintenanceSeen){location.reload();}
+ }catch(e){}finally{otaMaintenanceBusy=false;}
+}
+refreshOTAMaintenance();setInterval(refreshOTAMaintenance,1000);
 
 // Explicit state for the manual Signal Activity workflow.
 let manualSelectedSessionID = 0;
