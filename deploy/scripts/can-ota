@@ -16,7 +16,6 @@ import urllib.parse
 import time
 
 REPO = "JagoFletch/can-intelligence"
-API = "https://api.github.com/repos/" + REPO
 STATE = Path("/var/lib/can-ota")
 BINARY = Path("/opt/can-intelligence/can-intelligence")
 MAX_BINARY = 64 * 1024 * 1024
@@ -241,7 +240,23 @@ def main():
             elif sys.argv[1:] == ["install"]:
                 install(force=True)
             elif sys.argv[1:] == ["scheduled"]:
-                install()
+                if (STATE / "pending.json").exists():
+                    install()
+                else:
+                    # Spread background checks over six-hour windows, including
+                    # failed checks; never download or install without selection.
+                    try:
+                        next_check = int(read("channel-next-check.json").get("at", 0))
+                    except (OSError, ValueError, TypeError):
+                        next_check = 0
+                    now = int(time.time())
+                    if now >= next_check:
+                        import secrets
+                        if not next_check:
+                            write("channel-next-check.json", {"at": now + 60 + secrets.randbelow(1800)})
+                        else:
+                            write("channel-next-check.json", {"at": now + 21600 + secrets.randbelow(1800)})
+                            check()
             elif sys.argv[1:] == ["cancel"]:
                 (STATE / "pending.json").unlink(missing_ok=True)
                 shutil.rmtree(STATE / "pending", ignore_errors=True)
