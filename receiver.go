@@ -122,6 +122,7 @@ func (a *App) runReceiverSupervisor(ctx context.Context) {
 						status = a.capture.getStatusForInterface(source.interfaceName)
 					}
 					if status.Running {
+                        if err:=a.capture.resumeOTARecording(source.interfaceName);err!=nil{log.Printf("OTA recording restoration: %v",err)}
 						continue
 					}
 
