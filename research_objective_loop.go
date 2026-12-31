@@ -70,7 +70,7 @@ func(r *researchService) objectiveStep(parent context.Context)error{
  if !r.enabled||ctx.Err()!=nil{r.mu.Unlock();return ctx.Err()}
  var count int
  err=r.db.QueryRowContext(ctx,`SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day).Scan(&count)
- if err!=nil||count>=config.DailyLimit{r.mu.Unlock();return err}
+ if err!=nil||config.allowanceReached(count){r.mu.Unlock();return err}
  // Cool down after consecutive failed decisions.
  var recentFailures int
  err=r.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM (SELECT state,created_at FROM research_objective_steps WHERE objective_id=? ORDER BY id DESC LIMIT 2) WHERE state IN ('failed','interrupted') AND datetime(created_at)>datetime('now','-30 minutes')",o.ID).Scan(&recentFailures)
