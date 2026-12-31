@@ -63,7 +63,7 @@ func providerOutcome(err error)(string,time.Duration,bool){
  }
  switch err.Error(){
  case "Paid research reservation budget reached","Paid usage needs a GBP budget and per-request reservation":return err.Error(),0,false
- case "Provider connection failed","Provider response timed out","Invalid provider response size","Invalid provider response","Provider returned empty content","Provider returned truncated content","Provider returned invalid JSON":
+ case "Provider connection failed","Provider response timed out","Invalid provider response size","Provider response read failed","Provider response exceeds envelope limit","Provider JSON content exceeds limit","Invalid provider response","Provider returned empty content","Provider returned truncated content","Provider returned invalid JSON":
  return err.Error(),5*time.Minute,true
  default:return "Provider request unsuccessful",5*time.Minute,false
  }
