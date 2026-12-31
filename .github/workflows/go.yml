@@ -62,3 +62,30 @@ jobs:
       - name: Build application
         if: ${{ !cancelled() }}
         run: go build ./...
+
+      - name: Check OTA helper syntax
+        run: |
+          python3 -m py_compile deploy/scripts/can-ota
+          bash -n deploy/install-ota.sh deploy/update-research-trial.sh
+
+  publish-pi:
+    needs: test
+    if: github.event_name == 'push' && github.ref == 'refs/heads/feature/ai-bridge'
+    runs-on: ubuntu-24.04-arm
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.24.4'
+      - name: Build native ARM64 release
+        run: |
+          CGO_ENABLED=1 go test ./...
+          CGO_ENABLED=1 go build -trimpath -buildvcs=true -o /tmp/can-intelligence-linux-arm64 .
+          go run ./cmd/ota-version /tmp/can-intelligence-linux-arm64 | grep -Fx "$GITHUB_SHA"
+      - name: Publish Pi-only prerelease
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "pi-$GITHUB_SHA" /tmp/can-intelligence-linux-arm64 --target "$GITHUB_SHA" --prerelease --title "Pi development ${GITHUB_SHA:0:12}" --notes "Tested native ARM64 core, commit $GITHUB_SHA. Requires the installed OTA helper."
