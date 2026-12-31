@@ -213,7 +213,7 @@ def install(force=False):
     # The capture supervisor drains on SIGTERM. Until capture-session
     # continuation is supported, defer if a user recording is active.
     active = command("/usr/bin/curl", "-fsS", "--max-time", "3",
-                     "http://127.0.0.1:8090/api/activity/sessions")
+                     "http://127.0.0.1:8090/api/activity-sessions")
     if any(s.get("status") == "active" for s in json.loads(active).get("sessions", [])):
         status("waiting", "Downloaded; finish the active Signal Activity recording first",
                installed=current, available=candidate)
