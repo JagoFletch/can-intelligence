@@ -27,11 +27,12 @@ func loadResearchProviderConfig()(researchProviderConfig,error){
  Model:strings.TrimSpace(os.Getenv("CAN_RESEARCH_MODEL")),
  Key:strings.TrimSpace(os.Getenv("CAN_RESEARCH_KEY")),
  Paid:os.Getenv("CAN_RESEARCH_ALLOW_PAID")=="true",
- DailyLimit:10,
+ DailyLimit:0,
  }
  if c.Provider==""{c.Provider="openrouter"}
+ if c.Paid{c.DailyLimit=10}
  if v:=os.Getenv("CAN_RESEARCH_DAILY_LIMIT");v!=""{
- n,e:=strconv.Atoi(v);if e!=nil||n<1||n>100{return c,errors.New("Invalid daily request limit")};c.DailyLimit=n
+ n,e:=strconv.Atoi(v);if e!=nil||n<0||n>100{return c,errors.New("Invalid daily request limit")};c.DailyLimit=n
  }
  for name,target:=range map[string]*int64{"CAN_RESEARCH_DAILY_BUDGET_PENCE":&c.DailyBudgetPence,"CAN_RESEARCH_MONTHLY_BUDGET_PENCE":&c.MonthlyBudgetPence,"CAN_RESEARCH_RESERVE_PENCE":&c.ReservePence}{if v:=os.Getenv(name);v!=""{n,e:=strconv.ParseInt(v,10,64);if e!=nil{return c,errors.New("Invalid GBP budget")};*target=n}}
  if path:=researchProviderConfigPath();path!=""{if saved,err:=readResearchProviderConfig(path);err==nil{return saved,validateResearchProviderConfig(saved)}else if !os.IsNotExist(err){return researchProviderConfig{},errors.New("Saved provider configuration unavailable")}}
@@ -41,7 +42,7 @@ func loadResearchProviderConfig()(researchProviderConfig,error){
 func validateResearchProviderConfig(c researchProviderConfig)error{
  if c.DailyBudgetPence<0||c.DailyBudgetPence>10000000||c.MonthlyBudgetPence<0||c.MonthlyBudgetPence>10000000||c.ReservePence<0||c.ReservePence>10000000{return errors.New("Invalid GBP budget")}
  if researchPaidCall(c.Provider,c.Model)&&c.Paid&&(c.ReservePence<1||c.DailyBudgetPence<c.ReservePence||c.MonthlyBudgetPence<c.ReservePence){return errors.New("Set a daily and monthly GBP budget and per-request reservation")}
- if c.DailyLimit<1||c.DailyLimit>100{return errors.New("Invalid daily request limit")}
+ if c.DailyLimit<0||c.DailyLimit>100||(c.Paid&&c.DailyLimit==0){return errors.New("Invalid daily request limit")}
  // The request ceiling applies equally to free and paid configurations.
  // Payment eligibility is independently enforced below.
  if c.Key==""||len(c.Key)>2048||!validResearchModel(c.Model){return errors.New("Provider credentials or model missing or invalid")}
@@ -55,6 +56,8 @@ func validateResearchProviderConfig(c researchProviderConfig)error{
  }
  return nil
 }
+// A zero daily limit is unlimited only for a validated free-only configuration.
+func(c researchProviderConfig) allowanceReached(count int)bool{return (c.DailyLimit>0&&count>=c.DailyLimit)||(c.Paid&&c.DailyLimit<=0)}
 func validResearchModel(model string)bool{
  if len(model)==0||len(model)>160{return false}
  for _,c:=range model{if !(c>='a'&&c<='z'||c>='A'&&c<='Z'||c>='0'&&c<='9'||strings.ContainsRune("-_.:/~",c)){return false}}
