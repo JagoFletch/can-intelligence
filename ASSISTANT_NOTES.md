@@ -135,3 +135,7 @@ Important interpretation for the 2014 Transit investigation:
 
 - Automatically collect passive physical CAN evidence independent of raw recording and research service. Live telemetry remains higher priority. Preserve existing raw SQLite history and aggregate catalogue data.
 - Sampled history is bounded and starts prospectively; do not infer intermediate values from min/max or claim sampled distributions cover every raw frame. Distinguish observed evidence from validated signal identity.
+
+## Semantic application versions
+
+- VERSION is the single source of truth, strict MAJOR.MINOR.PATCH. Start at 0.5.0; 0.x.x is development (including 0.99.x), 1.0.0 is first stable release. Increment patch for fixes, minor for features, major for breaking stable releases. Every published release must advance the version. Keep Git revision and provenance for verification and troubleshooting; never use display version as a security identifier. The signed channel carries the version. Legacy OTA helpers must be upgraded separately to retain it.

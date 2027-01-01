@@ -21,6 +21,7 @@ BINARY = Path("/opt/can-intelligence/can-intelligence")
 MAX_BINARY = 64 * 1024 * 1024
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+SEMVER = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
 
 def command(*args):
     return subprocess.run(args, check=True, text=True, capture_output=True, timeout=90).stdout.strip()
@@ -94,7 +95,13 @@ def channel_candidate(current):
             raise ValueError("Channel is not a forward update of the installed revision")
         if revision == current:
             return None
-        return dict(revision=revision, digest=digest, size=size)
+        candidate = dict(revision=revision, digest=digest, size=size)
+        version = metadata.get("version")
+        if version is not None:
+            if not isinstance(version, str) or not SEMVER.fullmatch(version):
+                raise ValueError("Invalid semantic release version")
+            candidate["version"] = version
+        return candidate
 
 def safe():
     # Strict first-version interlock: unplug both physical CAN USB interfaces.
@@ -134,7 +141,7 @@ def download():
     if current != previous["installed"]:
         raise ValueError("Installed revision changed; check again")
     candidate = channel_candidate(current)
-    if candidate is None or candidate != previous["available"]:
+    if candidate is None or any(candidate.get(k) != previous["available"].get(k) for k in ("revision", "digest", "size")):
         raise ValueError("Release changed; check again")
     status("downloading", "Downloading and verifying update", installed=current, available=candidate)
     with tempfile.TemporaryDirectory(dir=STATE) as tmp:

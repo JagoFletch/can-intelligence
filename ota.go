@@ -28,7 +28,7 @@ func otaActive()bool{
  return false
 }
 func otaStatus()map[string]any{
- s:=map[string]any{"state":"idle","message":"Check for updates","installed":otaInstalledVersion()}
+ s:=map[string]any{"state":"idle","message":"Check for updates","installed":otaInstalledVersion(),"installed_version":applicationVersion()}
  if raw,err:=os.ReadFile(filepath.Join(otaStateDir,"status.json"));err==nil&&len(raw)<8192{
   var saved map[string]any
   if json.Unmarshal(raw,&saved)==nil{for _,k:=range []string{"state","message","available","detail"}{if v,ok:=saved[k];ok{s[k]=v}}}
