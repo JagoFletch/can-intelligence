@@ -65,6 +65,11 @@ func main() {
 		dbPath = defaultDB
 	}
 
+ if len(os.Args)==3 && os.Args[1]=="--historical-catalogue" {
+ if err:=runHistoricalCatalogue(dbPath,os.Args[2]);err!=nil{log.Fatalf("Historical catalogue: %v",err)}
+ return
+ }
+
 	if len(os.Args)==2 && os.Args[1]=="--research-daemon" {
  if err:=runResearchDaemon(dbPath);err!=nil{log.Fatalf("Research daemon: %v",err)}
  return
