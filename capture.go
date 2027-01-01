@@ -20,6 +20,14 @@ type CaptureManager struct {
 	mu       sync.Mutex
 	sessions map[string]*captureSession
 	statuses map[string]CaptureStatus
+	gpsPosition gpsPositionSample
+	gpsFixAt time.Time
+	gpsFixCaptureID int64
+	gpsFaultAt time.Time
+	gpsFaultCaptureID int64
+	gpsFault bool
+	liveSignals map[string]map[string]liveSignalSample
+ gear gearObservation
 	passiveOdometerKM uint32
 	passiveOdometerAt time.Time
 	passiveOdometerCaptureID int64
@@ -621,6 +629,8 @@ func (m *CaptureManager) runCapture(session *captureSession, cmd *exec.Cmd, stdo
 				m.passiveOdometerAt = time.Now()
 				m.passiveOdometerCaptureID = session.id
 			}
+			m.observeLiveSignalsLocked(frame, session.id, time.Now())
+			m.observeGPSLocked(frame,session.id,time.Now())
 			if reading, ok := decodeParkingReading(frame); ok {
 				now:=time.Now()
 				for i:=range reading.Raw {
@@ -958,4 +968,175 @@ func (m *CaptureManager) receiveTotals() (int64, bool) {
   if status.Running { received += status.FramesReceived; recording = recording || m.recording[name] }
  }
  return received,recording
+}
+
+// Passive signal catalogue. Add validated decoders here; the Overview and API
+// enumerate this same catalogue. No diagnostic requests are sent.
+type liveSignalSource struct {
+ Interface string `json:"interface"`
+ CANID uint32 `json:"can_id"`
+ Decode func(parsedCANFrame) (float64, bool) `json:"-"`
+}
+type liveSignalDefinition struct {
+ ID string `json:"id"`
+ Name string `json:"name"`
+ Unit string `json:"unit"`
+ Precision int `json:"precision"`
+ Confidence string `json:"confidence"`
+ Sources []liveSignalSource `json:"sources"`
+}
+type liveSignalSample struct {
+ value float64
+ at time.Time
+ captureID int64
+}
+type liveSignalReading struct {
+ liveSignalDefinition
+ Value *float64 `json:"value"`
+ Source string `json:"source,omitempty"`
+ UpdatedAt string `json:"updated_at,omitempty"`
+ State string `json:"state"`
+}
+func decodeAmbientTemperature(f parsedCANFrame) (float64, bool) {
+ if f.extended || f.remote || f.error || f.dlc != 8 || len(f.data) != 8 { return 0,false }
+ pos := 0
+ switch {
+ case f.iface=="can0" && f.canID==0x339: pos=6
+ case f.iface=="can1" && f.canID==0x321: pos=5
+ default: return 0,false
+ }
+ raw := (uint16(f.data[pos])<<8 | uint16(f.data[pos+1])) & 0x03ff
+ v := float64(raw)*0.25-128
+ // Reserved/implausible values must not become dashboard readings.
+ return v, v>=-60 && v<=85
+}
+// decodeFuelSenderRaw reports the observed fuel-related byte, without
+// assuming volume, percentage, resistance or a calibrated transfer function.
+func decodeFuelSenderRaw(f parsedCANFrame) (float64, bool) {
+ if f.extended || f.remote || f.error || f.dlc != 8 || len(f.data)!=8 {return 0,false}
+ switch {
+ case f.iface=="can0" && f.canID==0x264: return float64(f.data[7]),true
+ case f.iface=="can1" && f.canID==0x1EA: return float64(f.data[5]),true
+ default:return 0,false
+ }
+}
+// Steering magnitude and sign independently matched the controlled stationary
+// 30 December 2026 test. Scale is inferred from manually set wheel angles.
+func decodeSteeringAngle(f parsedCANFrame) (float64, bool) {
+ if f.extended || f.remote || f.error || f.dlc!=8 || len(f.data)!=8 {return 0,false}
+ var right bool
+ switch {
+ case f.iface=="can0" && f.canID==0x010: right=f.data[4]&0x80!=0
+ case f.iface=="can1" && f.canID==0x090: right=f.data[3]&0x01!=0
+ default:return 0,false
+ }
+ raw:=uint16(f.data[6])<<8|uint16(f.data[7])
+ if raw<0x8000 || raw==0xffff{return 0,false}
+ angle:=float64(raw-0x8000)*360/8192
+ if angle>1080{return 0,false}
+ if !right {angle=-angle}
+ return angle,true
+}
+var liveSignalCatalogue = []liveSignalDefinition{
+ {ID:"ambient_temperature",Name:"Outside temperature",Unit:"°C",Precision:0,Confidence:"validated on recorded journey",Sources:[]liveSignalSource{
+  {Interface:"can0",CANID:0x339,Decode:decodeAmbientTemperature},
+  {Interface:"can1",CANID:0x321,Decode:decodeAmbientTemperature},
+ }},
+ {ID:"fuel_sender_raw",Name:"Fuel sender (uncalibrated)",Unit:"raw",Precision:0,Confidence:"provisional fuel-related field; scaling and units unverified",Sources:[]liveSignalSource{
+  {Interface:"can0",CANID:0x264,Decode:decodeFuelSenderRaw},
+  {Interface:"can1",CANID:0x1EA,Decode:decodeFuelSenderRaw},
+ }},
+ {ID:"current_gear",Name:"Current gear",Unit:"",Precision:0,Confidence:"provisional transmission ratio; 1–5 matched recorded driving; sixth and reverse require live validation",Sources:[]liveSignalSource{
+  {Interface:"can0",CANID:0x25C},
+  {Interface:"can0",CANID:0x22A},
+  {Interface:"can0",CANID:0x253},
+ }},
+ {ID:"steering_angle",Name:"Steering wheel angle",Unit:"°",Precision:1,Confidence:"direction and magnitude validated in stationary test; scale estimated from manual angles",Sources:[]liveSignalSource{
+  {Interface:"can0",CANID:0x010,Decode:decodeSteeringAngle},
+  {Interface:"can1",CANID:0x090,Decode:decodeSteeringAngle},
+ }},
+}
+func (m *CaptureManager) observeLiveSignalsLocked(f parsedCANFrame, captureID int64, now time.Time) {
+ m.gear.observe(f,captureID,now)
+ for _,def := range liveSignalCatalogue {
+  for _,source := range def.Sources {
+   if source.Decode==nil || f.iface!=source.Interface || f.canID!=source.CANID { continue }
+   if m.liveSignals==nil { m.liveSignals=make(map[string]map[string]liveSignalSample) }
+   if m.liveSignals[def.ID]==nil { m.liveSignals[def.ID]=make(map[string]liveSignalSample) }
+   if value,ok:=source.Decode(f); ok {
+    m.liveSignals[def.ID][f.iface]=liveSignalSample{value:value,at:now,captureID:captureID}
+   } else { delete(m.liveSignals[def.ID],f.iface) }
+  }
+ }
+}
+func (m *CaptureManager) liveSignalReadings(now time.Time) []liveSignalReading {
+ m.mu.Lock()
+ defer m.mu.Unlock()
+ readings:=make([]liveSignalReading,0,len(liveSignalCatalogue))
+ for _,def:=range liveSignalCatalogue {
+  reading:=liveSignalReading{liveSignalDefinition:def,State:"unavailable"}
+  if def.ID=="current_gear" { readings=append(readings,m.gear.reading(def,m.statuses["can0"],now));continue }
+  for _,source:=range def.Sources {
+   sample,ok:=m.liveSignals[def.ID][source.Interface]
+   if !ok { continue }
+   status:=m.statuses[source.Interface]
+   if !status.Running || status.CaptureID!=sample.captureID || now.Sub(sample.at)>5*time.Second || now.Before(sample.at) {
+    reading.State="stale"
+    continue
+   }
+   value:=sample.value
+   reading.Value=&value
+   reading.Source=source.Interface
+   reading.UpdatedAt=sample.at.UTC().Format(time.RFC3339Nano)
+   reading.State="live"
+   break
+  }
+  readings=append(readings,reading)
+ }
+ return readings
+}
+
+type gpsPositionSample struct {
+ latitude, longitude float64
+ at time.Time
+ captureID int64
+}
+func decodeGPSPosition(f parsedCANFrame)(float64,float64,bool){
+ if f.iface!="can1"||f.canID!=0x465||f.extended||f.remote||f.error||f.dlc!=8||len(f.data)!=8{return 0,0,false}
+ d:=f.data
+ // Ford CGEA 1.2 GPS_Data_Nav_1. Motorola degrees/minutes/fraction.
+ latDeg:=int(d[0])-89
+ lonDeg:=int(uint16(d[4])<<1|uint16(d[5]>>7))-179
+ latMin:=float64(d[1]>>2)+float64((uint16(d[2])<<8|uint16(d[3]))>>2)/10000
+ lonMin:=float64((d[5]>>1)&63)+float64((uint16(d[6])<<8|uint16(d[7]))>>2)/10000
+ // The observed northern/western hemisphere codes are 2/0. Reject
+ // ambiguous zero-degree cases until hemisphere codes are fully validated.
+ if latDeg < -90 || latDeg >90 || lonDeg < -180 || lonDeg >180 || latMin>=60 || lonMin>=60 || (uint16(d[2])<<8|uint16(d[3]))>>2>=10000 || (uint16(d[6])<<8|uint16(d[7]))>>2>=10000 || latDeg==0 || lonDeg==0{return 0,0,false}
+ lat,lon:=float64(latDeg),float64(lonDeg)
+ if latDeg<0{lat-=latMin/60}else{lat+=latMin/60}
+ if lonDeg<0{lon-=lonMin/60}else{lon+=lonMin/60}
+ if lat < -90 || lat>90 || lon < -180 || lon>180{return 0,0,false}
+ return lat,lon,true
+}
+func(m *CaptureManager) observeGPSLocked(f parsedCANFrame,captureID int64,now time.Time){
+ if f.iface!="can1"||f.extended||f.remote||f.error||f.dlc!=8||len(f.data)!=8{return}
+ switch f.canID {
+ case 0x466:
+  m.gpsFault=f.data[0]&4!=0
+  m.gpsFaultAt=now
+  m.gpsFaultCaptureID=captureID
+  return
+ case 0x467:
+  // Require the locally observed dimension code and at least three satellites.
+  if f.data[0]&7==2 && f.data[0]>>3>=3 {m.gpsFixAt=now;m.gpsFixCaptureID=captureID}else{m.gpsFixAt=time.Time{}}
+  return
+ case 0x465:
+ default:return
+ }
+ if lat,lon,ok:=decodeGPSPosition(f);ok{m.gpsPosition=gpsPositionSample{latitude:lat,longitude:lon,at:now,captureID:captureID}}else{m.gpsPosition=gpsPositionSample{}}
+}
+func(m *CaptureManager) freshGPSPosition(now time.Time)(gpsPositionSample,bool){
+ m.mu.Lock();defer m.mu.Unlock()
+ p:=m.gpsPosition;s:=m.statuses["can1"]
+ return p,s.Running&&p.captureID==s.CaptureID&&!p.at.IsZero()&&!now.Before(p.at)&&now.Sub(p.at)<=3*time.Second && m.gpsFixCaptureID==s.CaptureID && !m.gpsFixAt.IsZero() && now.Sub(m.gpsFixAt)<=3*time.Second && m.gpsFaultCaptureID==s.CaptureID && !m.gpsFaultAt.IsZero() && now.Sub(m.gpsFaultAt)<=3*time.Second && !m.gpsFault
 }

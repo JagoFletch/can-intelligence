@@ -3,6 +3,7 @@ name: Go tests
 on:
   push:
     branches:
+      - feature/automatic-mileage-sync
       - feature/concurrent-networking
       - feature/message-discovery
       - feature/unified-capture-controller
@@ -11,6 +12,7 @@ on:
       - feature/signal-definitions
   pull_request:
     branches:
+      - feature/concurrent-networking
       - feature/message-discovery
       - feature/unified-capture-controller
 

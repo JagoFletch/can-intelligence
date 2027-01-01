@@ -7,12 +7,16 @@ import (
 	"fmt"
 	"log"
 	"net/http"
+	"net"
 	"os"
 	"os/exec"
 	"os/signal"
 	"strconv"
 	"strings"
 	"syscall"
+ "sync"
+ "unsafe"
+ "errors"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -29,6 +33,7 @@ type App struct {
 	odometer *OdometerState
 	odometerTest *OdometerDiscoveryState
 	diagnostics diagnosticState
+ battery batteryDiagnosticState
 }
 
 type Status struct {
@@ -97,6 +102,9 @@ func main() {
 		app.runReceiverSupervisor(receiverContext)
 	}()
 
+	fuelDone := make(chan struct{})
+	go func(){defer close(fuelDone);app.runFuelCalibration(receiverContext)}()
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("/", app.handleHome)
 	mux.HandleFunc("/api/health", app.handleHealth)
@@ -105,6 +113,11 @@ func main() {
 	mux.HandleFunc("/api/network/manage", app.handleNetworkManagement)
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
+	mux.HandleFunc("/api/signals/live", app.handleLiveSignals)
+ mux.HandleFunc("/api/battery/refresh", app.handleBatteryRefresh)
+	mux.HandleFunc("/api/fuel/calibration", app.handleFuelCalibration)
+	mux.HandleFunc("/api/interesting-places", app.handleInterestingPlaces)
+	mux.HandleFunc("/api/signals/overview", app.handleLiveSignalOverview)
 	mux.HandleFunc("/api/parking", app.handleParkingReading)
 	mux.HandleFunc("/api/parking/calibration", app.handleParkingCalibration)
 	mux.HandleFunc("/api/odometer", app.handleOdometerDiscovery)
@@ -146,6 +159,7 @@ func main() {
 	shutdown := func(reason string) {
 		log.Printf("Shutting down CAN Intelligence: %s", reason)
 		receiverCancel()
+		select {case <-fuelDone: case <-time.After(6*time.Second):log.Printf("Fuel calibration worker did not stop within six seconds")}
 		select {
 		case <-receiverDone:
 		case <-time.After(6 * time.Second):
@@ -319,7 +333,10 @@ func initialiseDatabase(db *sql.DB) error {
 		return err
 	}
 	if err := initDiagnosticDiscoveries(db); err != nil { return err }
+	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS live_signal_overview (signal_id TEXT PRIMARY KEY, position INTEGER NOT NULL)"); err!=nil {return err}
+	if _,err:=db.Exec("CREATE TABLE IF NOT EXISTS interesting_places (id INTEGER PRIMARY KEY, saved_at TEXT NOT NULL, latitude REAL NOT NULL, longitude REAL NOT NULL)");err!=nil{return err}
 	if err := initParkingCalibration(db); err != nil { return err }
+	if err := initFuelCalibration(db); err != nil { return err }
 	_, err = db.Exec(`
 		CREATE TABLE IF NOT EXISTS vehicle_baselines (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1173,7 +1190,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 .parking-values small{font-size:11px;color:var(--muted)}
 .parking-panel .parking-note{margin:14px 0 0;font-size:11px;line-height:1.5}
 @media(max-width:680px){.parking-panel{padding:16px}.parking-values strong{font-size:16px}}
-@media(max-width:680px){nav{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(max-width:680px){nav{grid-template-columns:repeat(5,minmax(0,1fr))}nav button{font-size:10px;padding:6px 2px}}
 .calibration-panel{padding:20px;margin:16px 0;border-radius:24px}
 .calibration-panel h3{font-weight:500;font-size:16px;margin:0 0 12px}
 .cal-parking-graphic{display:block;width:100%;max-width:390px;height:auto;margin:12px auto;overflow:hidden}
@@ -1196,8 +1213,8 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
     <div class="logo" aria-hidden="true"><svg viewBox="0 0 32 32" fill="none"><path d="M3 18h7l5-10 5 16 4-8h5" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"/></svg></div>
     <div><h1>CAN Intelligence</h1><div class="subtitle">Transit CAN discovery system</div></div>
   </div>
-  <a href="/settings" aria-label="General settings" title="General settings" style="color:inherit;display:inline-flex;padding:8px"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z"/><circle cx="12" cy="12" r="3"/></svg></a>
-  <div class="header-status" id="system-header-status" role="status" aria-live="polite"><span class="dot" id="system-status-dot"></span><span id="odometer-header">Waiting</span><span id="clock">Connecting…</span></div>
+  <a href="/settings" aria-label="General settings" title="General settings" style="color:inherit;display:inline-flex;padding:8px;margin-left:auto"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z"/><circle cx="12" cy="12" r="3"/></svg></a>
+  <div class="header-status" role="status"><span id="clock">Connecting…</span></div>
 </header>
 </div>
 <nav aria-label="Primary navigation">
@@ -1205,6 +1222,7 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
   <button data-view="signal-activity" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg><span>Signal Activity</span></button>
   <button data-view="discoveries" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg><span>Discoveries</span></button>
   <button data-view="parking-calibration" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16v14H4zM8 5v5m4-5v3m4-3v5"/></svg><span>Parking</span></button>
+  <button data-view="interesting-places" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 9c0 6-8 12-8 12S4 15 4 9a8 8 0 1 1 16 0Z"/><circle cx="12" cy="9" r="2.5"/></svg><span>Places</span></button>
 </nav>
 <main>
   <section id="dashboard">
@@ -1306,6 +1324,8 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
       </div>
       <p class="metric-note parking-note"><span id="parking-distance-method">Uncalibrated estimate</span> · Experimental. Use factory warnings and direct observation. Zero does not establish clearance.</p>
     </div>
+    <section class="glass" style="padding:16px;margin:16px 0" id="live-signal-panel"><div class="traffic-head"><h3>Live signals</h3><button type="button" id="live-signal-customise">Customise</button></div><div id="live-signal-widgets" class="diagnostic-overview-grid"></div><div id="live-signal-options" hidden></div><p class="metric-note" id="live-signal-status" role="status"></p></section>
+    <section class="glass" style="padding:16px;margin:16px 0" id="fuel-calibration-overview" hidden><h3>Fuel calibration</h3><p id="fuel-calibration-summary" class="metric-note"></p><button type="button" id="fuel-calibration-open">Open calibration</button></section>
     <section id="diagnostic-overview" hidden><h3>Confirmed signals</h3><div id="diagnostic-overview-list" class="diagnostic-overview-grid"></div><p class="metric-note">Last confirmed or manually tested readings · not live</p></section>
     <details class="overview-detail">
       <summary>Technical details</summary>
@@ -1317,9 +1337,12 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
     </details>
   </section>
 
+  <section id="interesting-places" hidden><h2>Interesting places</h2><p class="metric-note">Potential filming locations saved using B2. Coordinates stay on this Pi unless you open a map link.</p><button type="button" id="places-refresh">Refresh</button><div id="places-list" class="panel" style="margin-top:14px" aria-live="polite"></div></section>
   <section id="discoveries" hidden>
     
     <h2>Discoveries</h2>
+    <details class="panel" id="fuel-calibration-panel" style="padding:14px;margin:14px 0"><summary><strong>Automatic fuel calibration</strong></summary><p class="metric-note">Start once. The Pi watches for a sustained fuel sender rise, even when no recording session is active. No CAN requests are sent.</p><p id="fuel-calibration-state" role="status">Loading…</p><button type="button" id="fuel-calibration-start">Start calibration</button> <button type="button" id="fuel-calibration-cancel" hidden>Cancel session</button><div id="fuel-calibration-receipt" hidden><p id="fuel-calibration-detected"></p><label>Exact litres added<input id="fuel-calibration-litres" type="number" min="0.01" max="200" step="0.01" inputmode="decimal"></label><label>Receipt date and time (UK)<input id="fuel-calibration-date" type="datetime-local"></label><button type="button" id="fuel-calibration-complete">Complete calibration</button> <button type="button" id="fuel-calibration-resume">Not a refuelling event</button></div><p class="metric-note" id="fuel-calibration-error" role="status"></p><div id="fuel-calibration-history"></div><p class="metric-note">Each completed session establishes a measured change in litres per raw count. Absolute fuel volume is not yet calibrated.</p></details>
+    <div class="panel" style="margin:14px 0"><div class="panel-head"><strong>Live passive signals</strong></div><div class="panel-body" id="live-signal-discoveries">Loading…</div></div>
     <details class="diagnostic-lab" id="diagnostic-lab"><summary>Diagnostic testing <span class="metric-note">FORScan candidates</span></summary><p class="metric-note">Park safely, ignition on. Each test sends one read-only PCM request and briefly pauses HS-CAN capture. Nothing is polled automatically. Confirm only if the result matches the vehicle.</p><div id="diagnostic-candidates">Loading…</div></details>
     
     <div class="panel discoveries-panel" style="margin:14px 0">
@@ -1846,6 +1869,140 @@ async function diagnosticAction(entry,action,show){
 }
 $('diagnostic-lab').addEventListener('toggle',()=>{if($('diagnostic-lab').open&&!diagnosticBusy)loadDiagnosticEntries();});
 loadDiagnosticEntries();
+let liveSignalState=null,liveSignalBusy=false,liveSignalSaving=false;
+function liveSignalNode(tag,cls,value){const el=document.createElement(tag);if(cls)el.className=cls;if(value!==undefined)el.textContent=value;return el;}
+function gearGateWidget(signal){
+ const ns='http://www.w3.org/2000/svg';
+ const make=(name,attrs)=>{const el=document.createElementNS(ns,name);for(const [k,v] of Object.entries(attrs))el.setAttribute(k,String(v));return el;};
+ const active=signal.state==='live'&&signal.value!==null?(signal.value===-1?'R':String(signal.value)):'';
+ const svg=make('svg',{viewBox:'0 0 200 160',role:'img','aria-label':active?'Current gear '+active:'Current gear unknown'});
+ svg.style.cssText='display:block;width:100%;max-width:200px;height:auto;margin:6px auto;color:inherit';
+ svg.append(make('path',{d:'M25 48 V80 H175 M75 48 V112 M125 48 V112 M175 48 V112',fill:'none',stroke:'currentColor','stroke-opacity':'.55','stroke-width':7,'stroke-linecap':'square','stroke-linejoin':'miter'}));
+ for(const [label,x,y] of [['R',25,30],['1',75,30],['3',125,30],['5',175,30],['2',75,148],['4',125,148],['6',175,148]]){
+  const selected=label===active;
+  if(selected)svg.append(make('rect',{x:x-19,y:y-26,width:38,height:34,rx:7,fill:'#2675bc'}));
+  const text=make('text',{x,y,'text-anchor':'middle','font-size':28,'font-weight':800,fill:selected?'#ffffff':'currentColor',opacity:selected?1:.62});
+  text.textContent=label;svg.append(text);
+ }
+ return svg;
+}
+function renderLiveSignals(){
+ const state=liveSignalState;if(!state)return;
+ const widgets=$('live-signal-widgets'),options=$('live-signal-options'),discoveries=$('live-signal-discoveries');
+ widgets.replaceChildren();discoveries.replaceChildren();
+ const byId=new Map(state.signals.map(s=>[s.id,s]));
+ for(const id of state.selected){const s=byId.get(id);if(!s)continue;
+  const cell=liveSignalNode('div');
+  cell.append(liveSignalNode('div','metric-label',s.name));
+  if(s.id==='starter_battery_soc'){
+   const value=s.value===null?null:Number(s.value),battery=liveSignalNode('div');battery.style.cssText='position:relative;border:2px solid currentColor;border-radius:6px;height:42px;max-width:160px;margin:8px 9px 8px 0;overflow:hidden';
+   if(value!==null){const fill=liveSignalNode('div');fill.style.cssText='position:absolute;inset:3px auto 3px 3px;width:calc('+Math.max(0,Math.min(100,value))+'% - 6px);max-width:calc(100% - 6px);background:'+(value>=80?'#2785bc':value>=50?'#d6a044':'#c45151')+';border-radius:3px;opacity:.65';battery.append(fill);}
+   const label=liveSignalNode('div','',value===null?'—':value.toFixed(0)+'%');label.style.cssText='position:relative;text-align:center;line-height:38px;font-weight:700;font-size:24px';battery.append(label);cell.append(battery);
+   const volts=byId.get('starter_battery_voltage_1');cell.append(liveSignalNode('div','metric-note',volts&&volts.value!==null?Number(volts.value).toFixed(2)+' V':'Voltage unavailable'));
+   cell.append(liveSignalNode('div','metric-note',s.updated_at?'Last read '+new Date(s.updated_at).toLocaleTimeString('en-GB')+' · '+s.state:s.state));
+   const refresh=liveSignalNode('button','','Refresh battery');refresh.type='button';refresh.disabled=s.state==='reading';refresh.onclick=async()=>{refresh.disabled=true;try{const response=await fetch('/api/battery/refresh',{method:'POST'});if(!response.ok){const result=await response.json();setText('live-signal-status',result.error||'Battery refresh unavailable');}else{await refreshLiveSignals();}}catch(e){setText('live-signal-status','Battery refresh unavailable');}finally{refresh.disabled=false;}};cell.append(refresh);
+  }else if(s.id==='current_gear'){
+   cell.append(gearGateWidget(s),liveSignalNode('div','metric-note',s.state==='live'?'Inferred gear · '+s.source:'Gear unknown / stationary'));
+  }else{
+   cell.append(liveSignalNode('div','diagnostic-overview-value',s.value===null?'—':Number(s.value).toFixed(s.precision)+' '+s.unit),liveSignalNode('div','metric-note',s.state==='live'?'Live · '+s.source:s.state));
+  }
+  widgets.append(cell);
+ }
+ if(!widgets.children.length)widgets.append(liveSignalNode('div','metric-note','Choose which live discoveries to show.'));
+ for(const s of state.signals){
+  const row=liveSignalNode('div','status-row');const info=liveSignalNode('div');
+  info.append(liveSignalNode('strong','',s.name),liveSignalNode('div','metric-note',s.confidence+' · '+s.sources.map(x=>x.interface+' 0x'+x.can_id.toString(16).toUpperCase()).join(' / ')));
+  const label=liveSignalNode('label');const check=document.createElement('input');check.type='checkbox';check.checked=state.selected.includes(s.id);check.disabled=liveSignalSaving;
+  check.onchange=()=>saveLiveSignalSelection(check.checked?[...state.selected,s.id]:state.selected.filter(x=>x!==s.id));label.append(check,document.createTextNode(' Overview'));row.append(info,label);discoveries.append(row);
+ }
+ if(options.hidden)return;
+ options.replaceChildren();
+ const order=[...state.selected,...state.signals.map(s=>s.id).filter(id=>!state.selected.includes(id))];
+ for(const id of order){const s=byId.get(id);if(!s)continue;
+  const row=liveSignalNode('div','status-row'),label=liveSignalNode('label'),check=document.createElement('input');
+  check.type='checkbox';check.checked=state.selected.includes(id);check.disabled=liveSignalSaving;
+  check.onchange=()=>saveLiveSignalSelection(check.checked?[...state.selected,id]:state.selected.filter(x=>x!==id));label.append(check,document.createTextNode(' '+s.name));row.append(label);
+  if(check.checked){const controls=liveSignalNode('div');for(const delta of [-1,1]){const b=liveSignalNode('button','',delta<0?'↑':'↓');b.type='button';b.setAttribute('aria-label',delta<0?'Move '+s.name+' up':'Move '+s.name+' down');const i=state.selected.indexOf(id),j=i+delta;b.disabled=liveSignalSaving||j<0||j>=state.selected.length;b.onclick=()=>{const next=[...state.selected];[next[i],next[j]]=[next[j],next[i]];saveLiveSignalSelection(next);};controls.append(b);}row.append(controls);}
+  options.append(row);
+ }
+}
+async function refreshLiveSignals(){
+ if(liveSignalBusy||liveSignalSaving)return;liveSignalBusy=true;
+ try{const res=await fetch('/api/signals/overview',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);const state=await res.json();if(!liveSignalSaving){liveSignalState=state;renderLiveSignals();setText('live-signal-status','');}}
+ catch(e){if(liveSignalState){liveSignalState.signals=liveSignalState.signals.map(s=>({...s,value:null,state:'unavailable'}));renderLiveSignals();}setText('live-signal-status','Live signals unavailable');}
+ finally{liveSignalBusy=false;}
+}
+async function saveLiveSignalSelection(selected){
+ if(liveSignalSaving)return;liveSignalSaving=true;renderLiveSignals();
+ try{const res=await fetch('/api/signals/overview',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({selected})});if(!res.ok)throw Error('HTTP '+res.status);liveSignalState=await res.json();setText('live-signal-status','Saved');}
+ catch(e){setText('live-signal-status','Could not save selection');}
+ finally{liveSignalSaving=false;renderLiveSignals();}
+}
+$('live-signal-customise').onclick=()=>{const el=$('live-signal-options');el.hidden=!el.hidden;renderLiveSignals();};
+refreshLiveSignals();setInterval(refreshLiveSignals,2000);
+let fuelSession=null,fuelBusy=false,fuelReceiptID=null;
+function ukFuelDate(value){return new Date(value).toLocaleString('en-GB',{timeZone:'Europe/London'});}
+function ukFuelInput(value){
+ const parts=new Intl.DateTimeFormat('en-GB',{timeZone:'Europe/London',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'}).formatToParts(new Date(value));
+ const p=Object.fromEntries(parts.map(x=>[x.type,x.value]));return p.year+'-'+p.month+'-'+p.day+'T'+p.hour+':'+p.minute;
+}
+function fuelReceiptISO(value){
+ // Interpret the receipt's wall clock in Europe/London, independent of client timezone.
+ const target=Date.parse(value+'Z');if(!Number.isFinite(target))throw Error('Enter a receipt date and time');
+ for(const offset of [0,3600000]){const candidate=new Date(target-offset);if(ukFuelInput(candidate)===value)return candidate.toISOString();}
+ throw Error('Invalid UK receipt time');
+}
+function renderFuelCalibration(data){
+ const list=data.sessions||[];fuelSession=list.find(s=>s.state==='monitoring'||s.state==='receipt_pending')||null;
+ const s=fuelSession,pending=s&&s.state==='receipt_pending';
+ $('fuel-calibration-start').hidden=!!s;$('fuel-calibration-cancel').hidden=!s;
+ $('fuel-calibration-receipt').hidden=!pending;
+ $('fuel-calibration-overview').hidden=!s;
+ const message=!s?'No active session.':pending?'Possible refuelling detected. Receipt details required.':s.baseline===null?'Monitoring: waiting for a stable baseline.':s.candidate!==null?'Monitoring: checking whether the rise persists.':'Monitoring: baseline '+s.baseline+' raw; waiting for refuelling.';
+ setText('fuel-calibration-state',message);setText('fuel-calibration-summary',message);
+ if(pending){
+  setText('fuel-calibration-detected',ukFuelDate(s.candidate_at)+' · '+s.baseline+' → '+s.candidate+' raw. Confirm that this matches your receipt.');
+  if(fuelReceiptID!==s.id){$('fuel-calibration-litres').value='';$('fuel-calibration-date').value=ukFuelInput(s.candidate_at);fuelReceiptID=s.id;}
+ }else{fuelReceiptID=null;}
+ const history=$('fuel-calibration-history');history.replaceChildren();
+ for(const item of list.filter(x=>x.state==='complete')){
+  const row=liveSignalNode('div','status-row');const delta=item.candidate-item.baseline;
+  row.append(liveSignalNode('span','',ukFuelDate(item.receipt_at)+' · '+item.litres.toFixed(2)+' L'),liveSignalNode('span','metric-note',item.baseline+' → '+item.candidate+' raw · '+(item.litres/delta).toFixed(4)+' L/raw'));history.append(row);
+ }
+}
+async function refreshFuelCalibration(){
+ if(fuelBusy)return;fuelBusy=true;
+ try{const res=await fetch('/api/fuel/calibration',{cache:'no-store'});if(!res.ok)throw Error('Could not load calibration');renderFuelCalibration(await res.json());}
+ catch(e){setText('fuel-calibration-error',e.message);}
+ finally{fuelBusy=false;}
+}
+async function fuelCalibrationAction(action){
+ if(fuelBusy)return;fuelBusy=true;setText('fuel-calibration-error','');
+ try{
+  const body={action,id:fuelSession?fuelSession.id:0};
+  if(action==='complete'){body.litres=Number($('fuel-calibration-litres').value);body.receipt_at=fuelReceiptISO($('fuel-calibration-date').value);}
+  const res=await fetch('/api/fuel/calibration',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  const data=await res.json();if(!res.ok)throw Error(data.error||'Could not save calibration');renderFuelCalibration(data);
+ }catch(e){setText('fuel-calibration-error',e.message);}
+ finally{fuelBusy=false;}
+}
+$('fuel-calibration-start').onclick=()=>fuelCalibrationAction('start');
+$('fuel-calibration-cancel').onclick=()=>fuelCalibrationAction('cancel');
+$('fuel-calibration-complete').onclick=()=>fuelCalibrationAction('complete');
+$('fuel-calibration-resume').onclick=()=>fuelCalibrationAction('resume');
+$('fuel-calibration-open').onclick=()=>{document.querySelector('nav [data-view="discoveries"]').click();$('fuel-calibration-panel').open=true;$('fuel-calibration-panel').scrollIntoView({block:'start'});};
+refreshFuelCalibration();setInterval(refreshFuelCalibration,5000);
+
+async function refreshPlaces(){
+ const root=$('places-list');
+ try{const res=await fetch('/api/interesting-places',{cache:'no-store'});if(!res.ok)throw Error('HTTP '+res.status);const data=await res.json();root.replaceChildren();
+ if(!data.places.length){root.append(liveSignalNode('p','metric-note','No saved places yet. Press B2 when it is not needed by the mileage logger.'));return;}
+ for(const p of data.places){const row=liveSignalNode('div','status-row');row.style.padding='12px';const info=liveSignalNode('div');const coords=p.latitude.toFixed(6)+', '+p.longitude.toFixed(6);info.append(liveSignalNode('strong','','Place '+p.id),liveSignalNode('div','metric-note',new Date(p.saved_at).toLocaleString('en-GB')),liveSignalNode('div','',coords));const link=liveSignalNode('a','','Open map');link.href='https://www.google.com/maps/search/?api=1&query='+encodeURIComponent(coords);link.target='_blank';link.rel='noopener noreferrer';row.append(info,link);root.append(row);}
+ }catch(e){root.textContent='Saved places unavailable';}
+}
+$('places-refresh').onclick=refreshPlaces;
+document.querySelector('nav [data-view="interesting-places"]')?.addEventListener('click',refreshPlaces);
+
 
 async function refresh() {
   if(overviewRefreshBusy)return;
@@ -1857,7 +2014,6 @@ async function refresh() {
     const odoMiles = s.odometer_ready ? Math.floor(s.odometer_miles).toLocaleString('en-GB') + ' mi' : '—';
     setText('live-odometer', odoMiles);
     setText('live-odometer-note', s.odometer_ready ? s.odometer_km.toLocaleString('en-GB') + ' km · HS-CAN 0x342 · provisional' : s.odometer_status);
-    setText('odometer-header', s.network_type==='virtual'?'Virtual CAN':s.receiver_running?'CAN receiver on':'Receiver waiting');
     updateTraffic(s);
 
     if($('manual-vcan-panel'))$('manual-vcan-panel').hidden=s.network_type!=='virtual';
@@ -1874,8 +2030,6 @@ async function refresh() {
     setText('messages', s.database_messages.toLocaleString());
     setText('receiver-status',s.receiver_running?'Running':'Waiting');
     setText('recording-state',s.recording_active?'Discovery recording active':'Recording paused · live listening');
-    const statusDot=$('system-status-dot');
-    if(statusDot)statusDot.className='dot '+(s.receiver_running?'good':'warn');
     setText('usb-detail', s.adapter_connected ? 'Detected · 1d50:606f' : 'Not detected');
     setText('can-detail', s.capture_interface_exists ? s.capture_interface_state : 'Not present');
     setText('clock',new Date(s.server_time).toLocaleTimeString());
@@ -1886,12 +2040,9 @@ async function refresh() {
     setText('refresh-state', 'Connection lost');
     setText('live-odometer', '—');
     setText('live-odometer-note', 'Connection lost');
-    setText('odometer-header', 'Offline');
     resetTraffic();
     $('overview-mode-dot').className='dot bad';
     setText('clock', 'Offline');
-    const statusDot=$('system-status-dot');
-    if(statusDot)statusDot.className='dot bad';
   } finally { overviewRefreshBusy=false; }
 }
 
@@ -2683,3 +2834,164 @@ setInterval(()=>{
 </script>
 </body>
 </html>`
+
+func (a *App) currentLiveSignals() []liveSignalReading {
+ if a.capture==nil { return (*CaptureManager)(&CaptureManager{}).liveSignalReadings(time.Now()) }
+ return append(a.capture.liveSignalReadings(time.Now()), a.battery.readings(time.Now())...)
+}
+func (a *App) handleLiveSignals(w http.ResponseWriter,r *http.Request){
+ if r.Method!=http.MethodGet {w.Header().Set("Allow","GET");writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"GET required"});return}
+ w.Header().Set("Cache-Control","no-store")
+ writeJSON(w,http.StatusOK,map[string]interface{}{"signals":a.currentLiveSignals()})
+}
+func (a *App) handleLiveSignalOverview(w http.ResponseWriter,r *http.Request){
+ w.Header().Set("Cache-Control","no-store")
+ if r.Method!=http.MethodGet && r.Method!=http.MethodPost {w.Header().Set("Allow","GET, POST");writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"GET or POST required"});return}
+ fail:=func(){writeJSON(w,http.StatusInternalServerError,map[string]string{"error":"Could not access live signal preferences"})}
+ if r.Method==http.MethodPost {
+  var req struct{Selected []string `json:"selected"`}
+  if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,16384)).Decode(&req);err!=nil || req.Selected==nil {writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid selection"});return}
+  known:=map[string]bool{};for _,def:=range a.currentLiveSignals(){known[def.ID]=true}
+  seen:=map[string]bool{};for _,id:=range req.Selected{if !known[id]||seen[id]{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Unknown or duplicate signal"});return};seen[id]=true}
+  tx,err:=a.db.BeginTx(r.Context(),nil);if err!=nil{fail();return}
+  defer tx.Rollback()
+  if _,err=tx.ExecContext(r.Context(),"DELETE FROM live_signal_overview");err!=nil{fail();return}
+  for i,id:=range req.Selected{if _,err=tx.ExecContext(r.Context(),"INSERT INTO live_signal_overview(signal_id,position) VALUES(?,?)",id,i);err!=nil{fail();return}}
+  if err=tx.Commit();err!=nil{fail();return}
+ }
+ rows,err:=a.db.QueryContext(r.Context(),"SELECT signal_id FROM live_signal_overview ORDER BY position");if err!=nil{fail();return}
+ selected:=[]string{}
+ for rows.Next(){var id string;if err=rows.Scan(&id);err!=nil{rows.Close();fail();return};selected=append(selected,id)}
+ err=rows.Err();rows.Close();if err!=nil{fail();return}
+ writeJSON(w,http.StatusOK,map[string]interface{}{"signals":a.currentLiveSignals(),"selected":selected})
+}
+
+type interestingPlace struct {
+ ID int64 `json:"id"`
+ SavedAt string `json:"saved_at"`
+ Latitude float64 `json:"latitude"`
+ Longitude float64 `json:"longitude"`
+}
+func(a *App) handleInterestingPlaces(w http.ResponseWriter,r *http.Request){
+ w.Header().Set("Cache-Control","no-store")
+ fail:=func(status int,msg string){writeJSON(w,status,map[string]string{"error":msg})}
+ switch r.Method{
+ case http.MethodPost:
+  // Only the local GPIO logger may create a bookmark. No client coordinates.
+  host,_,err:=net.SplitHostPort(r.RemoteAddr)
+  ip:=net.ParseIP(host)
+  if err!=nil||ip==nil||!ip.IsLoopback(){fail(http.StatusForbidden,"Local button only");return}
+  if a.capture==nil{fail(http.StatusServiceUnavailable,"GPS unavailable");return}
+  p,ok:=a.capture.freshGPSPosition(time.Now())
+  if !ok{fail(http.StatusServiceUnavailable,"No fresh GPS position");return}
+  place:=interestingPlace{SavedAt:time.Now().UTC().Format(time.RFC3339Nano),Latitude:p.latitude,Longitude:p.longitude}
+  result,err:=a.db.ExecContext(r.Context(),"INSERT INTO interesting_places(saved_at,latitude,longitude) VALUES(?,?,?)",place.SavedAt,place.Latitude,place.Longitude)
+  if err!=nil{fail(http.StatusInternalServerError,"Could not save place");return}
+  place.ID,_=result.LastInsertId()
+  writeJSON(w,http.StatusCreated,place)
+ case http.MethodGet:
+  rows,err:=a.db.QueryContext(r.Context(),"SELECT id,saved_at,latitude,longitude FROM interesting_places ORDER BY id DESC")
+  if err!=nil{fail(http.StatusInternalServerError,"Could not read places");return}
+  defer rows.Close()
+  places:=[]interestingPlace{}
+  for rows.Next(){var p interestingPlace;if err=rows.Scan(&p.ID,&p.SavedAt,&p.Latitude,&p.Longitude);err!=nil{fail(http.StatusInternalServerError,"Could not read places");return};places=append(places,p)}
+  if rows.Err()!=nil{fail(http.StatusInternalServerError,"Could not read places");return}
+  writeJSON(w,http.StatusOK,map[string]interface{}{"places":places})
+ default:
+  w.Header().Set("Allow","GET, POST");fail(http.StatusMethodNotAllowed,"GET or POST required")
+ }
+}
+
+ 
+// BCMii diagnostic reads, deliberately on demand so a parked vehicle is not
+// periodically woken. Values remain timestamped last-known readings.
+type batteryDiagnosticState struct {
+ mu sync.Mutex
+ running bool
+ lastAttempt time.Time
+ values map[uint16]batteryDiagnosticSample
+ status string
+}
+type batteryDiagnosticSample struct { value float64; at time.Time }
+type batteryParameter struct { did uint16; id,name,unit string; precision int }
+var batteryParameters = []batteryParameter{
+ {0xEF5E,"starter_battery_soc","Starter battery","%",0},
+ {0xEF27,"starter_battery_voltage_1","Starter battery voltage 1","V",2},
+ {0xEF28,"starter_battery_voltage_2","Starter battery voltage 2","V",2},
+ {0xEFCD,"starter_battery_soc_status","Battery SoC status (raw)","raw",0},
+}
+func (b *batteryDiagnosticState) readings(now time.Time) []liveSignalReading {
+ b.mu.Lock(); defer b.mu.Unlock()
+ out:=make([]liveSignalReading,0,len(batteryParameters))
+ for _,p:=range batteryParameters {
+  r:=liveSignalReading{liveSignalDefinition:liveSignalDefinition{ID:p.id,Name:p.name,Unit:p.unit,Precision:p.precision,Confidence:fmt.Sprintf("FORScan USB capture DID 0x%04X; Pi response and ignition-off availability unverified",p.did),Sources:[]liveSignalSource{{Interface:"can0",CANID:0x72E}}},State:"unavailable"}
+  if sample,ok:=b.values[p.did];ok {v:=sample.value;r.Value=&v;r.UpdatedAt=sample.at.UTC().Format(time.RFC3339Nano);r.Source="BCMii";r.State="last known";if now.Sub(sample.at)<=30*time.Second{r.State="live"}}
+  if b.running {r.State="reading"} else if b.status!="" {r.State=b.status}
+  out=append(out,r)
+ }
+ return out
+}
+func (a *App) handleBatteryRefresh(w http.ResponseWriter,r *http.Request){
+ w.Header().Set("Cache-Control","no-store")
+ if r.Method!=http.MethodPost {w.Header().Set("Allow","POST");writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"POST required"});return}
+ if a.capture==nil {writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"CAN receiver unavailable"});return}
+ b:=&a.battery;b.mu.Lock()
+ if b.running||time.Since(b.lastAttempt)<30*time.Second {b.mu.Unlock();writeJSON(w,http.StatusConflict,map[string]string{"error":"Battery refresh already running or cooling down (30 seconds)"});return}
+ b.running=true;b.lastAttempt=time.Now();b.status="";b.mu.Unlock()
+ go a.readBatteryDiagnostics()
+ writeJSON(w,http.StatusAccepted,map[string]string{"status":"Reading battery"})
+}
+func (a *App) readBatteryDiagnostics(){
+ b:=&a.battery
+ var resultErr error
+ defer func(){b.mu.Lock();defer b.mu.Unlock();b.running=false;if resultErr!=nil{b.status="Last read failed: "+resultErr.Error();log.Printf("Battery diagnostics: %v",resultErr)}}()
+ if !canControlMutex.TryLock(){resultErr=fmt.Errorf("CAN control busy");return};defer canControlMutex.Unlock()
+ _,recording:=a.capture.receiveTotals()
+ if recording{resultErr=fmt.Errorf("recording active; try after recording");return}
+ source,err:=selectedCaptureSource()
+ if err!=nil||source.networkType!="physical"||source.interfaceName!="can0"{resultErr=fmt.Errorf("physical HS-CAN unavailable");return}
+ if !canAdapterPresent()||!canInterfacePresent()||!canInterfaceUp()||!canDetailsAreSafe(canInterfaceDetails()){resultErr=fmt.Errorf("verified listen-only HS-CAN unavailable");return}
+ wasRunning:=a.capture.getStatusForInterface("can0").Running
+ if wasRunning{
+  if err=a.capture.stopAndWaitInterface("can0");err!=nil{resultErr=err;return}
+  defer func(){if err:=ensureAutomaticCaptureSource(source);err!=nil{resultErr=fmt.Errorf("receiver restoration: %w",err);return};if err:=a.capture.startSource(source);err!=nil{resultErr=fmt.Errorf("receiver restart: %w",err)}}()
+ }
+ // Restore passive mode even if enabling transmission or socket setup fails.
+ defer func(){if err:=setCANListenOnly(automaticHSCanBitrate,true);err!=nil{resultErr=fmt.Errorf("listen-only restoration failed: %w",err)}}()
+ if err=setCANListenOnly(automaticHSCanBitrate,false);err!=nil{resultErr=err;return}
+ fd,err:=openBatteryDiagnosticSocket();if err!=nil{resultErr=err;return};defer syscall.Close(fd)
+ for _,p:=range batteryParameters{
+  current,e:=selectedCaptureSource();if e!=nil||current.networkType!="physical"||current.interfaceName!="can0"{resultErr=fmt.Errorf("CAN mode changed");return}
+  v,e:=readBatteryDID(fd,p.did);if e!=nil{resultErr=e;return}
+  b.mu.Lock();if b.values==nil{b.values=make(map[uint16]batteryDiagnosticSample)};b.values[p.did]=batteryDiagnosticSample{value:v,at:time.Now()};b.mu.Unlock()
+ }
+}
+func openBatteryDiagnosticSocket()(int,error){
+ iface,err:=net.InterfaceByName("can0");if err!=nil{return -1,err}
+ fd,err:=syscall.Socket(canAddressFamily,syscall.SOCK_DGRAM,canProtocolISOTP);if err!=nil{return -1,err}
+ fail:=func(e error)(int,error){syscall.Close(fd);return -1,e}
+ if err=syscall.SetsockoptString(fd,106,1,"\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00");err!=nil{return fail(err)}
+ addr:=sockaddrCANISOTP{Family:canAddressFamily,Ifindex:int32(iface.Index),RxID:0x72E,TxID:0x726}
+ _,_,errno:=syscall.Syscall(syscall.SYS_BIND,uintptr(fd),uintptr(unsafe.Pointer(&addr)),unsafe.Sizeof(addr));if errno!=0{return fail(errno)}
+ for _,opt:=range []int{syscall.SO_RCVTIMEO,syscall.SO_SNDTIMEO}{if err=syscall.SetsockoptTimeval(fd,syscall.SOL_SOCKET,opt,&syscall.Timeval{Usec:150000});err!=nil{return fail(err)}}
+ return fd,nil
+}
+func readBatteryDID(fd int,did uint16)(float64,error){
+ req:=[]byte{0x22,byte(did>>8),byte(did)}
+ n,err:=syscall.Write(fd,req);if err!=nil{return 0,err};if n!=len(req){return 0,fmt.Errorf("short battery request")}
+ deadline:=time.Now().Add(450*time.Millisecond)
+ buf:=make([]byte,64)
+ for time.Now().Before(deadline){
+  n,e:=syscall.Read(fd,buf)
+  if e!=nil{if errors.Is(e,syscall.EAGAIN)||errors.Is(e,syscall.EINTR){continue};return 0,e}
+  if n>=3&&buf[0]==0x7F&&buf[1]==0x22 {if buf[2]==0x78{continue};return 0,fmt.Errorf("BCMii NRC 0x%02X",buf[2])}
+  if n<3||buf[0]!=0x62||buf[1]!=req[1]||buf[2]!=req[2]{continue}
+  switch did{
+  case 0xEF5E:if n==4&&buf[3]<=100{return float64(buf[3]),nil}
+  case 0xEF27,0xEF28:if n==5{v:=float64(uint16(buf[3])<<8|uint16(buf[4]))/16;if v>=0&&v<=20{return v,nil}}
+  case 0xEFCD:if n==4{return float64(buf[3]),nil}
+  }
+  return 0,fmt.Errorf("invalid BCMii response for DID 0x%04X",did)
+ }
+ return 0,fmt.Errorf("no BCMii response for DID 0x%04X",did)
+}
