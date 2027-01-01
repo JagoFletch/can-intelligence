@@ -58,7 +58,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 ## Repository and operating boundaries
 
 - Work only in `JagoFletch/can-intelligence`.
-- Concurrent networking development branch: `feature/concurrent-networking`, based on `feature/unified-capture-controller` at 447a1a3.
+- Canonical Pi development and signed OTA release branch: `feature/ai-bridge`. Other branches are experimental; integrate into this branch before deployment. Verify the signed `pi-development-channel` manifest revision matches the intended commit and CI is successful before calling a release ready. Never weaken provenance or ancestry checks.
 - Inspect committed/pushed GitHub source rather than asking the user to paste source code.
 - Do not start physical CAN capture or perform vehicle tests during code changes. Never transmit CAN unless the user has explicitly authorised the specific test. The user has explicitly authorised bounded, read-only UDS odometer reads, including IPC DID `0x6180`; do not broaden this authorisation to other diagnostic or control requests.
 - Do not deploy to the Raspberry Pi without explicit user approval.
@@ -71,7 +71,7 @@ A message can contain multiple unrelated functions. Preserve message-level and f
 - Service: `can-intelligence`; HTTP port 8090; health endpoint `/api/health`.
 - Database: `/var/lib/can-intelligence/can-intelligence.db`.
 - Pi: Raspberry Pi 3, Debian 13/Trixie arm64, Go 1.24.4.
-- Last verified deployed checkout: `feature/unified-capture-controller` at 447a1a3. The concurrent networking branch is not deployed until explicitly approved.
+- Last verified installed binary: `7c299037497f06218b47a44c9e08da626af87afd` (1 January 2027). Binary revision is authoritative; source checkout may differ.
 - Before deployment, verify branch, local commit, upstream commit and clean worktree. Back up the live executable only; do not back up the large SQLite database during routine updates. Verify the executable backup, deploy, restart and verify health/capture/session endpoints.
 - Preserve receive-only HS-CAN and MS-CAN safeguards. Networking is now designed to be independent of CAN selection.
 
@@ -130,3 +130,8 @@ Important interpretation for the 2014 Transit investigation:
 - The pin 1/8 infotainment CAN pair is a possible additional network worth investigating only after the two existing pairs are understood and safe physical access is established. The webpage does not establish its bitrate or whether it is present/accessible on this Transit.
 - Do not transmit or apply test signals to unknown/vendor-option pins. Pins 12 and 13 are specifically identified as EEPROM/programming-related; do not probe them with CAN transmitters.
 - The page's caution that manufacturer-option pins can carry other networks reinforces the need to distinguish connector pin assignment from network topology. Passive listening and verified wiring documentation should precede any active diagnostic experiment.
+
+## Continuous signal catalogue
+
+- Automatically collect passive physical CAN evidence independent of raw recording and research service. Live telemetry remains higher priority. Preserve existing raw SQLite history and aggregate catalogue data.
+- Sampled history is bounded and starts prospectively; do not infer intermediate values from min/max or claim sampled distributions cover every raw frame. Distinguish observed evidence from validated signal identity.

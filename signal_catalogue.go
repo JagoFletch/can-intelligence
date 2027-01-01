@@ -19,7 +19,7 @@ import (
 // payload length. Never keep an ever-growing list of observed payloads.
 const catalogueMaxProfiles=2048
 const catalogueQueueSize=256
-const catalogueMaxFile=16*1024*1024
+const catalogueMaxFile=32*1024*1024
 const catalogueGapNS=int64(5*time.Second)
 
 type catalogueKey struct {
@@ -62,6 +62,7 @@ type catalogueProfile struct {
  PayloadChanges uint64 `json:"payload_changes"`
  Bytes [8]catalogueByte `json:"bytes"`
  Bits [64]catalogueBit `json:"bits"`
+ History *catalogueHistory `json:"history,omitempty"`
  // Continuity is deliberately not persisted across process restarts.
  last [8]byte
  session int64
@@ -142,6 +143,8 @@ func(c *signalCatalogue) load() catalogueDisk{
  if err!=nil||len(data)>catalogueMaxFile||json.Unmarshal(data,&d)!=nil||d.Schema!=1||len(d.Profiles)>catalogueMaxProfiles{
  log.Printf("Signal catalogue snapshot invalid; preserving file and disabling profiling");return catalogueDisk{}
  }
+ historyProfiles:=0
+ for _,p:=range d.Profiles{if p.History!=nil{historyProfiles++;if historyProfiles>catalogueHistoryMaxProfiles||!p.History.valid(){return catalogueDisk{}}}}
  for _,p:=range d.Profiles{if catalogueBus(p.Key.Bus)<0||p.Key.DLC<0||p.Key.DLC>8||p.Key.ID>0x1fffffff||(!p.Key.Extended&&p.Key.ID>0x7ff){return catalogueDisk{}}}
  return d
 }
@@ -159,13 +162,15 @@ func(c *signalCatalogue) run(ctx context.Context){
  c.accepting.Store(true);defer c.accepting.Store(false)
  var previous,epochs [2]uint64
  var accepted,uncatalogued uint64
+ historyProfiles:=0
+ for _,p:=range profiles{if p.History!=nil{historyProfiles++}}
  dirty:=false
  var lastSavedDrops uint64
  publish:=func(){
  if !dirty&&c.dropped.Load()==lastSavedDrops{return}
  // Separate bounded file: never acquire the main SQLite connection.
  next:=&catalogueDisk{Schema:1,Accepted:d.Accepted+accepted,Dropped:d.Dropped+c.dropped.Load(),Uncatalogued:d.Uncatalogued+uncatalogued,UpdatedAt:time.Now().Unix(),Profiles:make([]catalogueProfile,0,len(profiles))}
- for _,p:=range profiles{next.Profiles=append(next.Profiles,*p)}
+ for _,p:=range profiles{copyProfile:=*p;if p.History!=nil{h:=*p.History;copyProfile.History=&h};next.Profiles=append(next.Profiles,copyProfile)}
  sort.Slice(next.Profiles,func(i,j int)bool{a,b:=next.Profiles[i].Key,next.Profiles[j].Key;if a.Bus!=b.Bus{return a.Bus<b.Bus};if a.ID!=b.ID{return a.ID<b.ID};if a.Extended!=b.Extended{return !a.Extended};return a.DLC<b.DLC})
  c.snapshot.Store(next)
  if err:=c.persist(next);err!=nil{log.Printf("Signal catalogue checkpoint failed (live decoding unaffected): %v",err);return}
@@ -184,7 +189,10 @@ func(c *signalCatalogue) run(ctx context.Context){
  previous[bus]=f.sequence
  p:=profiles[f.key]
  if p==nil{if len(profiles)>=catalogueMaxProfiles{uncatalogued++;dirty=true;break};p=&catalogueProfile{Key:f.key};profiles[f.key]=p}
- p.observe(f,epochs[bus]);accepted++;dirty=true
+ p.observe(f,epochs[bus])
+ if p.History==nil&&historyProfiles<catalogueHistoryMaxProfiles{p.History=&catalogueHistory{};historyProfiles++}
+ if p.History!=nil{p.History.observe(f)}
+ accepted++;dirty=true
  batch++
  if batch>=64{if time.Since(started)>2*time.Millisecond{select{case <-ctx.Done():c.accepting.Store(false);publish();return;case <-time.After(8*time.Millisecond):}};batch=0;started=time.Now()}
  }
