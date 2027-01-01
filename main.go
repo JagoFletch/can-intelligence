@@ -30,6 +30,7 @@ type App struct {
 	odometer *OdometerState
 	odometerTest *OdometerDiscoveryState
 	diagnostics diagnosticState
+ battery batteryDiagnosticState
 }
 
 type Status struct {
@@ -138,6 +139,7 @@ func main() {
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/signals/live", app.handleLiveSignals)
+ mux.HandleFunc("/api/battery/refresh", app.handleBatteryRefresh)
 	mux.HandleFunc("/api/fuel/calibration", app.handleFuelCalibration)
 	mux.HandleFunc("/api/interesting-places", app.handleInterestingPlaces)
 	mux.HandleFunc("/api/signals/overview", app.handleLiveSignalOverview)
@@ -2564,7 +2566,14 @@ function renderLiveSignals(){
  for(const id of state.selected){const s=byId.get(id);if(!s)continue;
   const cell=liveSignalNode('div');
   cell.append(liveSignalNode('div','metric-label',s.name));
-  if(s.id==='current_gear'){
+  if(s.id==='starter_battery_soc'){
+   const value=s.value===null?null:Number(s.value),battery=liveSignalNode('div');battery.style.cssText='position:relative;border:2px solid currentColor;border-radius:6px;height:42px;max-width:160px;margin:8px 9px 8px 0;overflow:hidden';
+   if(value!==null){const fill=liveSignalNode('div');fill.style.cssText='position:absolute;inset:3px auto 3px 3px;width:calc('+Math.max(0,Math.min(100,value))+'% - 6px);max-width:calc(100% - 6px);background:'+(value>=80?'#2785bc':value>=50?'#d6a044':'#c45151')+';border-radius:3px;opacity:.65';battery.append(fill);}
+   const label=liveSignalNode('div','',value===null?'—':value.toFixed(0)+'%');label.style.cssText='position:relative;text-align:center;line-height:38px;font-weight:700;font-size:24px';battery.append(label);cell.append(battery);
+   const volts=byId.get('starter_battery_voltage_1');cell.append(liveSignalNode('div','metric-note',volts&&volts.value!==null?Number(volts.value).toFixed(2)+' V':'Voltage unavailable'));
+   cell.append(liveSignalNode('div','metric-note',s.updated_at?'Last read '+new Date(s.updated_at).toLocaleTimeString('en-GB')+' · '+s.state:s.state));
+   const refresh=liveSignalNode('button','','Refresh battery');refresh.type='button';refresh.disabled=s.state==='reading';refresh.onclick=async()=>{refresh.disabled=true;try{const response=await fetch('/api/battery/refresh',{method:'POST'});if(!response.ok){const result=await response.json();setText('live-signal-status',result.error||'Battery refresh unavailable');}else{await refreshLiveSignals();}}catch(e){setText('live-signal-status','Battery refresh unavailable');}finally{refresh.disabled=false;}};cell.append(refresh);
+  }else if(s.id==='current_gear'){
    cell.append(gearGateWidget(s),liveSignalNode('div','metric-note',s.state==='live'?'Inferred gear · '+s.source:'Gear unknown / stationary'));
   }else{
    cell.append(liveSignalNode('div','diagnostic-overview-value',s.value===null?'—':Number(s.value).toFixed(s.precision)+' '+s.unit),liveSignalNode('div','metric-note',s.state==='live'?'Live · '+s.source:s.state));
@@ -2664,7 +2673,7 @@ async function refreshPlaces(){
  }catch(e){root.textContent='Saved places unavailable';}
 }
 $('places-refresh').onclick=refreshPlaces;
-document.querySelector('nav [data-view="interesting-places"]').addEventListener('click',refreshPlaces);
+document.querySelector('nav [data-view="interesting-places"]')?.addEventListener('click',refreshPlaces);
 
 
 async function refresh() {
@@ -3500,7 +3509,7 @@ setInterval(()=>{
 
 func (a *App) currentLiveSignals() []liveSignalReading {
  if a.capture==nil { return (*CaptureManager)(&CaptureManager{}).liveSignalReadings(time.Now()) }
- return a.capture.liveSignalReadings(time.Now())
+ return append(a.capture.liveSignalReadings(time.Now()),a.battery.readings(time.Now())...)
 }
 func (a *App) handleLiveSignals(w http.ResponseWriter,r *http.Request){
  if r.Method!=http.MethodGet {w.Header().Set("Allow","GET");writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"GET required"});return}
