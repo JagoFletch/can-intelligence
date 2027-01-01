@@ -10,6 +10,8 @@ func initResearchSelection(db *sql.DB) error {
  _,err:=db.Exec(`CREATE TABLE IF NOT EXISTS research_selection (
  id INTEGER PRIMARY KEY CHECK(id=1), objective_id INTEGER NOT NULL DEFAULT 0);
  INSERT OR IGNORE INTO research_selection VALUES(1,0);`)
+ if err!=nil{return err}
+ _,err=db.Exec(`CREATE TABLE IF NOT EXISTS research_step_rationale(step_id INTEGER PRIMARY KEY,reason TEXT NOT NULL)`)
  return err
 }
 
@@ -34,6 +36,7 @@ func(r *researchService) selectObjective(ctx context.Context,id int64)error{
 }
 
 type objectiveHistoryItem struct{
+ Reason string `json:"reason,omitempty"`
  ID int64 `json:"id"`
  ObjectiveID int64 `json:"objective_id"`
  Kind string `json:"kind"`
@@ -42,9 +45,9 @@ type objectiveHistoryItem struct{
  CreatedAt string `json:"created_at"`
 }
 func(r *researchService) recentObjectiveHistory(ctx context.Context)([]objectiveHistoryItem,error){
- rows,err:=r.db.QueryContext(ctx,"SELECT id,objective_id,kind,state,substr(result,1,600),created_at FROM research_objective_steps ORDER BY id DESC LIMIT 12")
+ rows,err:=r.db.QueryContext(ctx,"SELECT s.id,s.objective_id,s.kind,s.state,substr(s.result,1,600),s.created_at,COALESCE(r.reason,'') FROM research_objective_steps s LEFT JOIN research_step_rationale r ON r.step_id=s.id ORDER BY s.id DESC LIMIT 12")
  if err!=nil{return nil,err};defer rows.Close()
  out:=[]objectiveHistoryItem{}
- for rows.Next(){var s objectiveHistoryItem;if err=rows.Scan(&s.ID,&s.ObjectiveID,&s.Kind,&s.State,&s.Result,&s.CreatedAt);err!=nil{return nil,err};out=append(out,s)}
+ for rows.Next(){var s objectiveHistoryItem;if err=rows.Scan(&s.ID,&s.ObjectiveID,&s.Kind,&s.State,&s.Result,&s.CreatedAt,&s.Reason);err!=nil{return nil,err};out=append(out,s)}
  return out,rows.Err()
 }

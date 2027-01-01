@@ -24,11 +24,15 @@ type researchService struct {
  enabled bool
  state string
  protection string
+ currentOperation string
+ currentObjective int64
  activityKind string
  activityStart int64
 }
 
 type researchStatus struct {
+ CurrentOperation string `json:"current_operation,omitempty"`
+ CurrentObjective int64 `json:"current_objective,omitempty"`
  HistoricalComparison historicalComparison `json:"historical_comparison"`
  HypothesisAssessments []hypothesisAssessment `json:"hypothesis_assessments"`
  AlignedReferences []alignedDiagnosticSeries `json:"aligned_references"`
@@ -123,7 +127,7 @@ func (r *researchService) setEnabled(ctx context.Context, enabled bool) error {
 
 func (r *researchService) status(ctx context.Context)(researchStatus,error){
  r.mu.Lock();defer r.mu.Unlock()
- s:=researchStatus{Enabled:r.enabled,State:r.state,ServerTime:time.Now().Unix(),ProtectionReason:r.protection}
+ s:=researchStatus{CurrentOperation:r.currentOperation,CurrentObjective:r.currentObjective,Enabled:r.enabled,State:r.state,ServerTime:time.Now().Unix(),ProtectionReason:r.protection}
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
  s.HistoricalComparison,err=r.historicalComparison(ctx);if err!=nil{return s,err}
@@ -241,8 +245,12 @@ func (r *researchService) run(ctx context.Context){
  // Execute a queued hypothesis-specific script before another planning request.
  if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""{if handled,err:=r.runObjectiveScript(cycle,researchSandbox{image:image});handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Objective script: %v",err)};return}}
  // Index one small local evidence chunk; keep planner and telemetry responsive.
+ finishIndex:=r.showOperation("Checking historical evidence index",0)
  if err:=r.evidenceIndexStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Evidence index: %v",err)}
+ finishIndex()
+ finishComparison:=r.showOperation("Checking historical experiment comparisons",0)
  if err:=r.historicalComparisonStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Historical comparison: %v",err)}
+ finishComparison()
  // Catalogue suggestions do not authorise detailed investigations.
  if handled,err:=r.opportunityStep(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Opportunity catalogue: %v",err)};return}
  // Only objective-led steps run automatically. Legacy scanning stays disconnected.
@@ -275,4 +283,9 @@ func (r *researchService) handle(w http.ResponseWriter,req *http.Request){
  }
  status,err:=r.status(ctx);if err!=nil{writeJSON(w,503,map[string]string{"error":"Research status unavailable"});return}
  writeJSON(w,200,status)
+}
+
+func(r *researchService) showOperation(label string,objective int64)func(){
+ r.mu.Lock();r.currentOperation=label;r.currentObjective=objective;r.mu.Unlock()
+ return func(){r.mu.Lock();r.currentOperation="";r.currentObjective=0;r.mu.Unlock()}
 }
