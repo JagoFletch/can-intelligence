@@ -14,6 +14,9 @@ import (
 	"strconv"
 	"strings"
 	"syscall"
+ "sync"
+ "unsafe"
+ "errors"
 	"time"
 
 	_ "github.com/mattn/go-sqlite3"
@@ -30,6 +33,7 @@ type App struct {
 	odometer *OdometerState
 	odometerTest *OdometerDiscoveryState
 	diagnostics diagnosticState
+ battery batteryDiagnosticState
 }
 
 type Status struct {
@@ -110,6 +114,7 @@ func main() {
 	mux.HandleFunc("/api/diagnostics/report", app.handleDiagnosticReport)
 	mux.HandleFunc("/api/status", app.handleStatus)
 	mux.HandleFunc("/api/signals/live", app.handleLiveSignals)
+ mux.HandleFunc("/api/battery/refresh", app.handleBatteryRefresh)
 	mux.HandleFunc("/api/fuel/calibration", app.handleFuelCalibration)
 	mux.HandleFunc("/api/interesting-places", app.handleInterestingPlaces)
 	mux.HandleFunc("/api/signals/overview", app.handleLiveSignalOverview)
@@ -1889,7 +1894,14 @@ function renderLiveSignals(){
  for(const id of state.selected){const s=byId.get(id);if(!s)continue;
   const cell=liveSignalNode('div');
   cell.append(liveSignalNode('div','metric-label',s.name));
-  if(s.id==='current_gear'){
+  if(s.id==='starter_battery_soc'){
+   const value=s.value===null?null:Number(s.value),battery=liveSignalNode('div');battery.style.cssText='position:relative;border:2px solid currentColor;border-radius:6px;height:42px;max-width:160px;margin:8px 9px 8px 0;overflow:hidden';
+   if(value!==null){const fill=liveSignalNode('div');fill.style.cssText='position:absolute;inset:3px auto 3px 3px;width:calc('+Math.max(0,Math.min(100,value))+'% - 6px);max-width:calc(100% - 6px);background:'+(value>=80?'#2785bc':value>=50?'#d6a044':'#c45151')+';border-radius:3px;opacity:.65';battery.append(fill);}
+   const label=liveSignalNode('div','',value===null?'—':value.toFixed(0)+'%');label.style.cssText='position:relative;text-align:center;line-height:38px;font-weight:700;font-size:24px';battery.append(label);cell.append(battery);
+   const volts=byId.get('starter_battery_voltage_1');cell.append(liveSignalNode('div','metric-note',volts&&volts.value!==null?Number(volts.value).toFixed(2)+' V':'Voltage unavailable'));
+   cell.append(liveSignalNode('div','metric-note',s.updated_at?'Last read '+new Date(s.updated_at).toLocaleTimeString('en-GB')+' · '+s.state:s.state));
+   const refresh=liveSignalNode('button','','Refresh battery');refresh.type='button';refresh.disabled=s.state==='reading';refresh.onclick=async()=>{refresh.disabled=true;try{const response=await fetch('/api/battery/refresh',{method:'POST'});if(!response.ok){const result=await response.json();setText('live-signal-status',result.error||'Battery refresh unavailable');}else{await refreshLiveSignals();}}catch(e){setText('live-signal-status','Battery refresh unavailable');}finally{refresh.disabled=false;}};cell.append(refresh);
+  }else if(s.id==='current_gear'){
    cell.append(gearGateWidget(s),liveSignalNode('div','metric-note',s.state==='live'?'Inferred gear · '+s.source:'Gear unknown / stationary'));
   }else{
    cell.append(liveSignalNode('div','diagnostic-overview-value',s.value===null?'—':Number(s.value).toFixed(s.precision)+' '+s.unit),liveSignalNode('div','metric-note',s.state==='live'?'Live · '+s.source:s.state));
@@ -2825,7 +2837,7 @@ setInterval(()=>{
 
 func (a *App) currentLiveSignals() []liveSignalReading {
  if a.capture==nil { return (*CaptureManager)(&CaptureManager{}).liveSignalReadings(time.Now()) }
- return a.capture.liveSignalReadings(time.Now())
+ return append(a.capture.liveSignalReadings(time.Now()), a.battery.readings(time.Now())...)
 }
 func (a *App) handleLiveSignals(w http.ResponseWriter,r *http.Request){
  if r.Method!=http.MethodGet {w.Header().Set("Allow","GET");writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"GET required"});return}
@@ -2839,7 +2851,7 @@ func (a *App) handleLiveSignalOverview(w http.ResponseWriter,r *http.Request){
  if r.Method==http.MethodPost {
   var req struct{Selected []string `json:"selected"`}
   if err:=json.NewDecoder(http.MaxBytesReader(w,r.Body,16384)).Decode(&req);err!=nil || req.Selected==nil {writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Invalid selection"});return}
-  known:=map[string]bool{};for _,def:=range liveSignalCatalogue{known[def.ID]=true}
+  known:=map[string]bool{};for _,def:=range a.currentLiveSignals(){known[def.ID]=true}
   seen:=map[string]bool{};for _,id:=range req.Selected{if !known[id]||seen[id]{writeJSON(w,http.StatusBadRequest,map[string]string{"error":"Unknown or duplicate signal"});return};seen[id]=true}
   tx,err:=a.db.BeginTx(r.Context(),nil);if err!=nil{fail();return}
   defer tx.Rollback()
@@ -2888,4 +2900,98 @@ func(a *App) handleInterestingPlaces(w http.ResponseWriter,r *http.Request){
  default:
   w.Header().Set("Allow","GET, POST");fail(http.StatusMethodNotAllowed,"GET or POST required")
  }
+}
+
+ 
+// BCMii diagnostic reads, deliberately on demand so a parked vehicle is not
+// periodically woken. Values remain timestamped last-known readings.
+type batteryDiagnosticState struct {
+ mu sync.Mutex
+ running bool
+ lastAttempt time.Time
+ values map[uint16]batteryDiagnosticSample
+ status string
+}
+type batteryDiagnosticSample struct { value float64; at time.Time }
+type batteryParameter struct { did uint16; id,name,unit string; precision int }
+var batteryParameters = []batteryParameter{
+ {0xEF5E,"starter_battery_soc","Starter battery","%",0},
+ {0xEF27,"starter_battery_voltage_1","Starter battery voltage 1","V",2},
+ {0xEF28,"starter_battery_voltage_2","Starter battery voltage 2","V",2},
+ {0xEFCD,"starter_battery_soc_status","Battery SoC status (raw)","raw",0},
+}
+func (b *batteryDiagnosticState) readings(now time.Time) []liveSignalReading {
+ b.mu.Lock(); defer b.mu.Unlock()
+ out:=make([]liveSignalReading,0,len(batteryParameters))
+ for _,p:=range batteryParameters {
+  r:=liveSignalReading{liveSignalDefinition:liveSignalDefinition{ID:p.id,Name:p.name,Unit:p.unit,Precision:p.precision,Confidence:fmt.Sprintf("FORScan USB capture DID 0x%04X; Pi response and ignition-off availability unverified",p.did),Sources:[]liveSignalSource{{Interface:"can0",CANID:0x72E}}},State:"unavailable"}
+  if sample,ok:=b.values[p.did];ok {v:=sample.value;r.Value=&v;r.UpdatedAt=sample.at.UTC().Format(time.RFC3339Nano);r.Source="BCMii";r.State="last known";if now.Sub(sample.at)<=30*time.Second{r.State="live"}}
+  if b.running {r.State="reading"} else if b.status!="" {r.State=b.status}
+  out=append(out,r)
+ }
+ return out
+}
+func (a *App) handleBatteryRefresh(w http.ResponseWriter,r *http.Request){
+ w.Header().Set("Cache-Control","no-store")
+ if r.Method!=http.MethodPost {w.Header().Set("Allow","POST");writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"POST required"});return}
+ if a.capture==nil {writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"CAN receiver unavailable"});return}
+ b:=&a.battery;b.mu.Lock()
+ if b.running||time.Since(b.lastAttempt)<30*time.Second {b.mu.Unlock();writeJSON(w,http.StatusConflict,map[string]string{"error":"Battery refresh already running or cooling down (30 seconds)"});return}
+ b.running=true;b.lastAttempt=time.Now();b.status="";b.mu.Unlock()
+ go a.readBatteryDiagnostics()
+ writeJSON(w,http.StatusAccepted,map[string]string{"status":"Reading battery"})
+}
+func (a *App) readBatteryDiagnostics(){
+ b:=&a.battery
+ var resultErr error
+ defer func(){b.mu.Lock();defer b.mu.Unlock();b.running=false;if resultErr!=nil{b.status="Last read failed: "+resultErr.Error();log.Printf("Battery diagnostics: %v",resultErr)}}()
+ if !canControlMutex.TryLock(){resultErr=fmt.Errorf("CAN control busy");return};defer canControlMutex.Unlock()
+ _,recording:=a.capture.receiveTotals()
+ if recording{resultErr=fmt.Errorf("recording active; try after recording");return}
+ source,err:=selectedCaptureSource()
+ if err!=nil||source.networkType!="physical"||source.interfaceName!="can0"{resultErr=fmt.Errorf("physical HS-CAN unavailable");return}
+ if !canAdapterPresent()||!canInterfacePresent()||!canInterfaceUp()||!canDetailsAreSafe(canInterfaceDetails()){resultErr=fmt.Errorf("verified listen-only HS-CAN unavailable");return}
+ wasRunning:=a.capture.getStatusForInterface("can0").Running
+ if wasRunning{
+  if err=a.capture.stopAndWaitInterface("can0");err!=nil{resultErr=err;return}
+  defer func(){if err:=ensureAutomaticCaptureSource(source);err!=nil{resultErr=fmt.Errorf("receiver restoration: %w",err);return};if err:=a.capture.startSource(source);err!=nil{resultErr=fmt.Errorf("receiver restart: %w",err)}}()
+ }
+ // Restore passive mode even if enabling transmission or socket setup fails.
+ defer func(){if err:=setCANListenOnly(automaticHSCanBitrate,true);err!=nil{resultErr=fmt.Errorf("listen-only restoration failed: %w",err)}}()
+ if err=setCANListenOnly(automaticHSCanBitrate,false);err!=nil{resultErr=err;return}
+ fd,err:=openBatteryDiagnosticSocket();if err!=nil{resultErr=err;return};defer syscall.Close(fd)
+ for _,p:=range batteryParameters{
+  current,e:=selectedCaptureSource();if e!=nil||current.networkType!="physical"||current.interfaceName!="can0"{resultErr=fmt.Errorf("CAN mode changed");return}
+  v,e:=readBatteryDID(fd,p.did);if e!=nil{resultErr=e;return}
+  b.mu.Lock();if b.values==nil{b.values=make(map[uint16]batteryDiagnosticSample)};b.values[p.did]=batteryDiagnosticSample{value:v,at:time.Now()};b.mu.Unlock()
+ }
+}
+func openBatteryDiagnosticSocket()(int,error){
+ iface,err:=net.InterfaceByName("can0");if err!=nil{return -1,err}
+ fd,err:=syscall.Socket(canAddressFamily,syscall.SOCK_DGRAM,canProtocolISOTP);if err!=nil{return -1,err}
+ fail:=func(e error)(int,error){syscall.Close(fd);return -1,e}
+ if err=syscall.SetsockoptString(fd,106,1,"\x04\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00\x00");err!=nil{return fail(err)}
+ addr:=sockaddrCANISOTP{Family:canAddressFamily,Ifindex:int32(iface.Index),RxID:0x72E,TxID:0x726}
+ _,_,errno:=syscall.Syscall(syscall.SYS_BIND,uintptr(fd),uintptr(unsafe.Pointer(&addr)),unsafe.Sizeof(addr));if errno!=0{return fail(errno)}
+ for _,opt:=range []int{syscall.SO_RCVTIMEO,syscall.SO_SNDTIMEO}{if err=syscall.SetsockoptTimeval(fd,syscall.SOL_SOCKET,opt,&syscall.Timeval{Usec:150000});err!=nil{return fail(err)}}
+ return fd,nil
+}
+func readBatteryDID(fd int,did uint16)(float64,error){
+ req:=[]byte{0x22,byte(did>>8),byte(did)}
+ n,err:=syscall.Write(fd,req);if err!=nil{return 0,err};if n!=len(req){return 0,fmt.Errorf("short battery request")}
+ deadline:=time.Now().Add(450*time.Millisecond)
+ buf:=make([]byte,64)
+ for time.Now().Before(deadline){
+  n,e:=syscall.Read(fd,buf)
+  if e!=nil{if errors.Is(e,syscall.EAGAIN)||errors.Is(e,syscall.EINTR){continue};return 0,e}
+  if n>=3&&buf[0]==0x7F&&buf[1]==0x22 {if buf[2]==0x78{continue};return 0,fmt.Errorf("BCMii NRC 0x%02X",buf[2])}
+  if n<3||buf[0]!=0x62||buf[1]!=req[1]||buf[2]!=req[2]{continue}
+  switch did{
+  case 0xEF5E:if n==4&&buf[3]<=100{return float64(buf[3]),nil}
+  case 0xEF27,0xEF28:if n==5{v:=float64(uint16(buf[3])<<8|uint16(buf[4]))/16;if v>=0&&v<=20{return v,nil}}
+  case 0xEFCD:if n==4{return float64(buf[3]),nil}
+  }
+  return 0,fmt.Errorf("invalid BCMii response for DID 0x%04X",did)
+ }
+ return 0,fmt.Errorf("no BCMii response for DID 0x%04X",did)
 }
