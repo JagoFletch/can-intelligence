@@ -1,8 +1,10 @@
 {
-  "version": "0.8.7",
+  "version": "0.9.0",
   "changes": [
-    "Concise software update notes",
-    "Compact, expandable investigation rows",
-    "Selection controls remain visible when investigations are collapsed"
+    "Task-oriented navigation and function search",
+    "Fuel and parking calibration together",
+    "Research tasks separate from data and results",
+    "Dedicated advanced diagnostic tools",
+    "Compact Select and Resume controls"
   ]
 }
