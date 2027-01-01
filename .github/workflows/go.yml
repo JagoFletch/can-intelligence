@@ -93,14 +93,35 @@ jobs:
         uses: actions/attest-build-provenance@v3
         with:
           subject-path: /tmp/can-intelligence-linux-arm64
+      - name: Prepare fixed-name OTA helper assets
+        run: |
+          cp deploy/scripts/can-ota /tmp/can-ota-worker
+          cp deploy/update-research-trial.sh /tmp/can-ota-activation
+      - name: Sign OTA worker
+        id: worker
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: /tmp/can-ota-worker
+      - name: Sign OTA activation helper
+        id: activation
+        uses: actions/attest-build-provenance@v3
+        with:
+          subject-path: /tmp/can-ota-activation
       - name: Publish Pi-only prerelease
         env:
           GH_TOKEN: ${{ github.token }}
           ATTESTATION_BUNDLE: ${{ steps.attest.outputs.bundle-path }}
+          WORKER_BUNDLE: ${{ steps.worker.outputs.bundle-path }}
+          ACTIVATION_BUNDLE: ${{ steps.activation.outputs.bundle-path }}
         run: |
           cp "$ATTESTATION_BUNDLE" /tmp/can-intelligence-linux-arm64.sigstore.json
           gh attestation verify /tmp/can-intelligence-linux-arm64 --repo "$GITHUB_REPOSITORY" --bundle /tmp/can-intelligence-linux-arm64.sigstore.json --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/go.yml" --source-ref refs/heads/feature/ai-bridge --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
-          gh release create "pi-$GITHUB_SHA" /tmp/can-intelligence-linux-arm64 /tmp/can-intelligence-linux-arm64.sigstore.json --target "$GITHUB_SHA" --prerelease --title "CAN Intelligence $(cat VERSION) (${GITHUB_SHA:0:12})" --notes "Tested native ARM64 core, commit $GITHUB_SHA. Requires the installed OTA helper."
+          cp "$WORKER_BUNDLE" /tmp/can-ota-worker.sigstore.json
+          cp "$ACTIVATION_BUNDLE" /tmp/can-ota-activation.sigstore.json
+          for helper in can-ota-worker can-ota-activation; do
+            gh attestation verify "/tmp/$helper" --repo "$GITHUB_REPOSITORY" --bundle "/tmp/$helper.sigstore.json" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/go.yml" --source-ref refs/heads/feature/ai-bridge --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
+          done
+          gh release create "pi-$GITHUB_SHA" /tmp/can-intelligence-linux-arm64 /tmp/can-intelligence-linux-arm64.sigstore.json /tmp/can-ota-worker /tmp/can-ota-worker.sigstore.json /tmp/can-ota-activation /tmp/can-ota-activation.sigstore.json --target "$GITHUB_SHA" --prerelease --title "CAN Intelligence $(cat VERSION) (${GITHUB_SHA:0:12})" --notes "Tested native ARM64 core, commit $GITHUB_SHA. Requires the installed OTA helper."
       - name: Create bounded release channel manifest
         run: |
           python3 - <<'PY'
@@ -113,6 +134,7 @@ jobs:
           manifest = dict(schema=1, channel='pi-development', architecture='arm64', revision=revision, version=version,
                           digest='sha256:'+hashlib.sha256(binary.read_bytes()).hexdigest(),
                           size=binary.stat().st_size, ancestors=ancestors)
+          manifest["helpers"] = {name: dict(digest="sha256:"+hashlib.sha256(pathlib.Path("/tmp",name).read_bytes()).hexdigest(), size=pathlib.Path("/tmp",name).stat().st_size) for name in ("can-ota-worker","can-ota-activation")}
           data=json.dumps(manifest,separators=(',',':')).encode()
           if len(data)>2*1024*1024: raise SystemExit('Channel manifest exceeds size bound')
           pathlib.Path('/tmp/pi-channel.json').write_bytes(data)

@@ -49,3 +49,36 @@ class TestOTARecovery(unittest.TestCase):
             self.assertEqual(ota.read("status.json")["progress"], dict(completed=64,total=256,unit="bytes"))
             ota.progress("installing", "Backup saved", "a"*40, {}, 4, 8)
             self.assertEqual(ota.read("status.json")["progress"], dict(completed=4,total=8,unit="stages"))
+
+    def test_helper_transaction_restores_both_files(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = pathlib.Path(tmp)
+            state, lib, stage = (root / n for n in ("state", "lib", "stage"))
+            for directory in (state, lib, stage):
+                directory.mkdir()
+            with patch.object(ota, "STATE", state), patch.object(ota, "LIBEXEC", lib), patch.object(ota, "verify_helpers"):
+                for asset, dest in ota.HELPERS.items():
+                    (lib / dest).write_text("old " + dest)
+                    (stage / asset).write_text("new " + dest)
+                original = ota.replace_helper
+                def fail_once(source, dest):
+                    if source == stage / "can-ota-worker":
+                        raise OSError("simulated replacement failure")
+                    original(source, dest)
+                with patch.object(ota, "replace_helper", side_effect=fail_once):
+                    with self.assertRaises(OSError):
+                        ota.install_helpers(stage, {"revision":"a"*40,"helpers":{n:{} for n in ota.HELPERS}})
+                for dest in ota.HELPERS.values():
+                    self.assertEqual((lib / dest).read_text(), "old " + dest)
+                self.assertFalse((state / "helper-transaction.json").exists())
+                ota.install_helpers(stage, {"revision":"a"*40,"helpers":{n:{} for n in ota.HELPERS}})
+                for dest in ota.HELPERS.values():
+                    self.assertEqual((lib / dest).read_text(), "new " + dest)
+                self.assertFalse((state / "helper-transaction.json").exists())
+
+    def test_invalid_helper_digest_rejected(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            stage = pathlib.Path(tmp)
+            (stage / "can-ota-worker").write_bytes(b"test")
+            with self.assertRaisesRegex(ValueError, "integrity"):
+                ota.verify_helpers(stage, {"revision":"a"*40,"helpers":{"can-ota-worker":{"size":4,"digest":"sha256:"+"0"*64}}})

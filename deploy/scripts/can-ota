@@ -19,6 +19,9 @@ REPO = "JagoFletch/can-intelligence"
 STATE = Path("/var/lib/can-ota")
 BINARY = Path("/opt/can-intelligence/can-intelligence")
 MAX_BINARY = 64 * 1024 * 1024
+MAX_HELPER = 256 * 1024
+HELPERS = {"can-ota-worker": "can-ota", "can-ota-activation": "can-ota-activate"}
+LIBEXEC = Path("/usr/local/libexec")
 SHA = re.compile(r"[0-9a-f]{40}")
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
 SEMVER = re.compile(r"(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)\.(?:0|[1-9][0-9]*)")
@@ -134,7 +137,87 @@ def channel_candidate(current):
             if not isinstance(version, str) or not SEMVER.fullmatch(version):
                 raise ValueError("Invalid semantic release version")
             candidate["version"] = version
+        helpers = metadata.get("helpers")
+        if helpers is not None:
+            if not isinstance(helpers, dict) or set(helpers) != set(HELPERS):
+                raise ValueError("Invalid helper asset list")
+            for asset, item in helpers.items():
+                if not isinstance(item, dict) or set(item) != {"digest", "size"} or not isinstance(item["digest"], str) or not DIGEST.fullmatch(item["digest"]) or type(item["size"]) is not int or not 0 < item["size"] <= MAX_HELPER:
+                    raise ValueError("Invalid helper asset metadata")
+            candidate["helpers"] = helpers
         return candidate
+
+def helper_asset_path(stage, name):
+    if name not in HELPERS:
+        raise ValueError("Unknown helper asset")
+    return stage / name
+
+def verify_helpers(stage, candidate):
+    for name, item in candidate.get("helpers", {}).items():
+        path = helper_asset_path(stage, name)
+        if path.stat().st_size != item["size"] or "sha256:" + hashlib.sha256(path.read_bytes()).hexdigest() != item["digest"]:
+            raise ValueError("Helper asset integrity check failed: " + name)
+        verify_provenance(path, stage / (name + ".sigstore.json"), candidate["revision"])
+    if candidate.get("helpers"):
+        command("/usr/bin/python3", "-c", "import ast,sys;ast.parse(open(sys.argv[1]).read())", str(stage / "can-ota-worker"))
+        command("/usr/bin/bash", "-n", str(stage / "can-ota-activation"))
+
+def download_helpers(stage, candidate):
+    root = "https://github.com/" + REPO + "/releases/download/pi-" + candidate["revision"] + "/"
+    for name in candidate.get("helpers", {}):
+        helper_asset_path(stage, name).write_bytes(read_bounded(root + name, MAX_HELPER))
+        (stage / (name + ".sigstore.json")).write_bytes(read_bounded(root + name + ".sigstore.json", 2 * 1024 * 1024))
+    verify_helpers(stage, candidate)
+
+def replace_helper(source, destination):
+    # Same-filesystem rename; never overwrite the currently executing inode.
+    with tempfile.NamedTemporaryFile(dir=LIBEXEC, prefix=".can-ota-", delete=False) as f:
+        tmp = Path(f.name)
+        try:
+            with source.open("rb") as original:
+                shutil.copyfileobj(original, f)
+            f.flush()
+            os.fchmod(f.fileno(), 0o755)
+            os.fsync(f.fileno())
+            os.replace(tmp, destination)
+        finally:
+            tmp.unlink(missing_ok=True)
+    fd = os.open(LIBEXEC, os.O_DIRECTORY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
+
+def restore_helpers():
+    marker = STATE / "helper-transaction.json"
+    if not marker.exists():
+        return
+    # Fixed names and root-owned backup; never take a path from the journal.
+    backup = STATE / "helper-rollback"
+    for dest in HELPERS.values():
+        replace_helper(backup / dest, LIBEXEC / dest)
+    marker.unlink()
+
+def install_helpers(stage, candidate):
+    if not candidate.get("helpers"):
+        return
+    verify_helpers(stage, candidate)
+    backup = STATE / "helper-rollback"
+    backup.mkdir(mode=0o700, exist_ok=True)
+    for dest in HELPERS.values():
+        shutil.copy2(LIBEXEC / dest, backup / dest)
+        with (backup / dest).open("rb") as f:
+            os.fsync(f.fileno())
+    write("helper-transaction.json", {"revision": candidate["revision"]})
+    try:
+        # Worker last: the next invocation sees either a complete pair or
+        # the journal and restores the previous pair before doing anything.
+        for name in ("can-ota-activation", "can-ota-worker"):
+            replace_helper(stage / name, LIBEXEC / HELPERS[name])
+        (STATE / "helper-transaction.json").unlink()
+    except Exception:
+        restore_helpers()
+        raise
 
 def safe():
     # Strict first-version interlock: unplug both physical CAN USB interfaces.
@@ -211,11 +294,15 @@ def download():
                 raise ValueError("Build provenance bundle too large")
             bundle.write_bytes(data)
         verify_provenance(binary, bundle, candidate["revision"])
+        download_helpers(stage, candidate)
         pending = STATE / "pending"
         if pending.exists():
             shutil.rmtree(pending)
         pending.mkdir(mode=0o700)
-        for name in ("can-intelligence", "commit", "SHA256SUMS", "provenance.json"):
+        names = ["can-intelligence", "commit", "SHA256SUMS", "provenance.json"]
+        for name in candidate.get("helpers", {}):
+            names.extend((name, name + ".sigstore.json"))
+        for name in names:
             os.replace(stage / name, pending / name)
         write("pending.json", dict(installed=current, available=candidate))
         (STATE / "install-failed.json").unlink(missing_ok=True)
@@ -251,6 +338,7 @@ def install(force=False):
     if "sha256:" + digest != candidate["digest"] or binary.stat().st_size != candidate["size"]:
         raise ValueError("Staged binary failed integrity verification")
     verify_provenance(binary, stage / "provenance.json", candidate["revision"])
+    verify_helpers(stage, candidate)
     safe()
     progress("installing", "Integrity and provenance verified", current, candidate, 1, 8)
     service = "can-research.service"
@@ -280,7 +368,8 @@ def install(force=False):
         activation_progress(current, candidate, stage)
         if installed() != candidate["revision"]:
             raise ValueError("Activated revision mismatch")
-        progress("installing", "Installed revision verified", current, candidate, 7, 8)
+        progress("installing", "Installed revision verified; updating OTA helper", current, candidate, 7, 8)
+        install_helpers(stage, candidate)
     finally:
         marker.unlink(missing_ok=True)
         restore_research()
@@ -308,6 +397,7 @@ def main():
             print("Updater already running; no concurrent operation started", file=sys.stderr)
             return
         try:
+            restore_helpers()
             if (STATE / "research-restore.json").exists():
                 restore_research()
                 (STATE / "maintenance").unlink(missing_ok=True)
