@@ -143,3 +143,9 @@ Important interpretation for the 2014 Transit investigation:
 - 0.5.1 OTA helper: lock contention is nonfatal; failed queued installs pause automatic retries; explicit Force update retries. Preserve research service enablement and running state. Existing hardware-disconnection, signed provenance, ancestry, integrity and rollback requirements remain. The helper itself requires one-time commissioning from the exact reviewed source commit; binary-only OTA does not replace it.
 
 - 0.6.1 introduces separately attested fixed-name OTA helper assets. After commissioning the 0.6.1 worker once, future releases can replace the two helpers after core health/revision verification. Never accept arbitrary paths, URLs, or unsigned helper scripts. Keep the original verifier and systemd units outside the self-update path. Preserve the helper rollback pair and transaction recovery journal.
+
+## Automotive interface direction (0.7.0)
+
+- Prioritise glanceable vehicle telemetry over CAN research counters. Technical details and configuration are parked-use workflows. No claim of certified driving-mode lockout; implement verified motion gating separately.
+- Consistent solid low-glare surfaces, large readable tabular numbers, clear labels, blue selection and amber warnings; do not rely on red/green distinctions alone. No decorative animation or blur; retain meaningful diagnostic activity and reduced-motion support. Responsive portrait/landscape layouts and native progress elements. Preserve API contracts and all discovery functions.
+- References: Apple CarPlay HIG https://developer.apple.com/design/human-interface-guidelines/carplay and Android for Cars visual principles https://developers.google.com/cars/design/design-foundations/visual-principles. CSS pixels do not guarantee physical automotive touch-target dimensions; verify on target display.

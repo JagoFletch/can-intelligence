@@ -1234,6 +1234,93 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
 .calibration-panel button{min-height:44px}.calibration-panel button:disabled{opacity:.45}
 #cal-plot{display:block;width:100%;max-width:420px;margin:auto}
 #cal-feedback{position:sticky;bottom:85px;background:var(--surface);padding:8px;border-radius:10px}
+
+/* Cockpit design system: solid low-glare surfaces, legible hierarchy and
+   predictable controls. Technical inspectors remain parked-use tools. */
+:root{color-scheme:dark;--bg:#101214;--surface:#1b1f23;--surface-raised:#292e34;--surface-inset:#111518;--line:#414950;--line-soft:#30363c;--text:#f4f6f8;--muted:#b6c0ca;--accent:#94c8ff;--accent-strong:#72b1f4;--accent-soft:#243c54;--blue:#94c8ff;--orange:#ffc06a;--red:#ff9b9b;--radius:20px;--radius-sm:12px}
+html,body{background:var(--bg);color:var(--text);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:16px;line-height:1.45;letter-spacing:0;scroll-behavior:auto}
+body::before,body::after{display:none}
+.site-top{background:var(--bg);border:0;backdrop-filter:none;-webkit-backdrop-filter:none}
+header{max-width:1280px;min-height:64px;padding:10px 24px;gap:10px}
+h1{font-size:18px;font-weight:650;letter-spacing:-.025em}.subtitle{display:none}
+.logo,.logo svg{color:var(--accent);width:30px;height:30px}
+.logo{display:grid;place-items:center;background:transparent;flex:0 0 30px}
+header a,.icon-button{min-width:56px;min-height:56px;display:inline-flex;align-items:center;justify-content:center;border-radius:16px}
+h2{font-size:clamp(26px,4vw,36px);line-height:1.15;font-weight:650;letter-spacing:-.035em;margin:0 0 12px}
+h3,.panel-head strong{font-size:18px;font-weight:650;letter-spacing:-.015em}
+.metric-note,.intro,small,.subtitle{font-size:14px;color:var(--muted);line-height:1.5}
+.metric-label{font-size:14px;color:var(--muted);font-weight:550;text-transform:none;letter-spacing:0}
+.metric-value,.diagnostic-overview-value,.odo-number{font-variant-numeric:tabular-nums;letter-spacing:-.035em;font-weight:650;color:var(--text)}
+.metric-value,.diagnostic-overview-value{font-size:clamp(25px,4vw,38px);line-height:1.15}
+.card,.panel,.glass,.message-browser,.message-inspector,.discovery-details,.discovery-group,.dual-can-grid-panel,.diagnostic-group,.traffic-card,.odo-block{background:var(--surface);border:0;border-radius:var(--radius);box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+.panel-head{padding:18px 20px;border-bottom:1px solid var(--line-soft)}
+.panel-body{padding:20px}
+button:not(.grid-squircle):not(.bit-grid-cell),.action-button,.signal-activity-filter-button{min-height:52px;border-radius:14px;border:1px solid transparent;background:var(--surface-raised);color:var(--text);font-size:15px;font-weight:600;padding:10px 16px;box-shadow:none;transition:none;touch-action:manipulation}
+button:disabled{opacity:.48;cursor:not-allowed}
+button:focus-visible,a:focus-visible,input:focus-visible,select:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:3px}
+button:active{transform:none}
+button.primary,.action-button.primary{background:var(--accent);color:#101b27;border-color:transparent}
+button.danger,.action-button.danger{background:#43282a;color:#ffd5d5}
+input:not([type=checkbox]):not([type=range]),select,textarea{min-height:52px;font-size:16px;border:1px solid var(--line);border-radius:12px;background:var(--surface-inset);color:var(--text)}
+label{font-size:14px;font-weight:550}
+.status-row{min-height:52px;align-items:center;padding:12px 0;gap:16px;border-bottom:1px solid var(--line-soft)}
+.status-row span:last-child{font-variant-numeric:tabular-nums}
+details>summary{cursor:pointer;min-height:52px;padding:14px 0}
+nav{position:sticky;top:64px;z-index:21;display:flex;justify-content:center;gap:6px;width:min(calc(100% - 40px),1100px);max-width:none;margin:0 auto;padding:6px;border:0;border-radius:20px;background:var(--surface);box-shadow:none;backdrop-filter:none}
+nav button:not(.grid-squircle){flex:1;min-width:0;min-height:60px;display:flex;align-items:center;justify-content:center;gap:8px;padding:8px 10px;background:transparent;color:var(--muted);font-size:14px;border-radius:14px;white-space:normal}
+nav button.active,nav button[aria-current=page]{background:var(--accent-soft);color:var(--accent);box-shadow:none}
+nav button svg{width:23px;height:23px;flex:none}
+main{width:min(calc(100% - 48px),1160px);padding:24px 0 48px}
+#dashboard .overview-top{margin:0 0 18px;flex-wrap:wrap}
+.eyebrow{font-size:13px;letter-spacing:.02em;text-transform:none;color:var(--muted)}
+.overview-mode{font-size:13px;white-space:normal;flex-wrap:wrap}
+.overview-hero{grid-template-columns:1fr;gap:16px;margin:0 0 16px;padding:0}
+.odo-block{min-height:132px;padding:24px}
+.odo-number{font-size:clamp(38px,7vw,68px);margin:6px 0;white-space:normal}
+#live-signal-panel{padding:0!important;margin:0 0 20px!important;background:transparent}
+#live-signal-panel .traffic-head{align-items:center;margin-bottom:10px}
+#live-signal-widgets{grid-template-columns:repeat(auto-fit,minmax(min(100%,160px),1fr));gap:12px;margin:0}
+#live-signal-widgets>.telemetry-tile{background:var(--surface);border-radius:var(--radius);padding:18px;min-width:0;min-height:116px;display:flex;flex-direction:column;justify-content:space-between;gap:6px}
+#live-signal-widgets .diagnostic-overview-value{overflow-wrap:anywhere}
+#live-signal-options{padding:12px 18px;background:var(--surface);border-radius:var(--radius);margin-top:12px}
+#live-signal-options button{min-width:48px}
+.overview-status{grid-template-columns:repeat(3,minmax(0,1fr));margin:12px 0;padding:16px 0}
+.overview-status .metric-value{font-size:20px}.overview-status .metric-note{display:block;font-size:13px}
+.overview-totals{margin:12px 0;gap:12px}.overview-totals .metric-value{font-size:24px}
+.overview-detail{border:0;margin:16px 0;padding:0}
+.overview-detail>summary{font-size:16px;color:var(--text);font-weight:600}
+.traffic-card{min-height:0;padding:20px;margin:12px 0}.traffic-plot{height:86px}
+.parking-panel{padding:20px;margin:16px 0}.parking-body svg{max-height:420px}
+#signal-activity .activity-mode-button.session-action{min-height:56px;width:56px;min-width:56px;flex-basis:56px}
+#signal-activity .activity-mode-switch .activity-mode-button{min-height:52px;min-width:52px}
+#signal-activity #manual-grid-workspace>.signal-activity-toolbar>button{min-height:48px;font-size:14px;border-radius:12px}
+#research button{min-height:48px;font-size:14px}
+#research .research-tabs button{min-height:48px}
+#research .research-card,#research .research-page>.panel,#research .research-page>details{background:var(--surface)}
+#research-ai-indicator{min-height:0!important;min-width:0;width:24px;height:24px;padding:0!important;background:transparent!important}
+@media(max-width:680px){
+ header{min-height:60px;padding:6px 16px}h1{font-size:17px}
+ nav{position:fixed;top:auto;left:8px;right:8px;bottom:0;width:auto;max-width:none;display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:3px;padding:6px 6px calc(6px + env(safe-area-inset-bottom));border-radius:20px 20px 0 0}
+ nav button:not(.grid-squircle){min-height:53px;font-size:12px;flex-direction:column;gap:3px;padding:5px 3px}nav button svg{width:21px;height:21px}
+ main{width:calc(100% - 32px);padding:18px 0 calc(152px + env(safe-area-inset-bottom))}
+ #live-signal-widgets{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+ #live-signal-widgets>.telemetry-tile{padding:14px;min-height:112px}
+ .overview-status{grid-template-columns:1fr;padding:4px 16px}.overview-status>div{padding:12px 0}.overview-status>div+div{border-left:0;border-top:1px solid var(--line-soft)}
+ .overview-totals{grid-template-columns:repeat(2,minmax(0,1fr))}
+ .panel-head,.panel-body{padding:16px}
+ .odo-block{padding:20px}.metric-label{font-size:14px}
+}
+@media(orientation:landscape) and (max-height:550px){
+ .site-top{position:relative}header{min-height:48px;padding:4px 16px}
+ nav{position:sticky;top:0;bottom:auto;left:auto;right:auto;display:flex;width:calc(100% - 24px);margin:0 auto;padding:4px;border-radius:16px}
+ nav button:not(.grid-squircle){min-height:56px;flex-direction:row;gap:5px;font-size:13px;padding:6px}
+ main{width:calc(100% - 32px);padding:14px 0 24px}
+ #live-signal-widgets{grid-template-columns:repeat(auto-fit,minmax(145px,1fr))}
+ .overview-status{grid-template-columns:repeat(3,minmax(0,1fr))}
+ .overview-status>div{padding:0 12px}.overview-status>div+div{border-top:0;border-left:1px solid var(--line-soft)}
+}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+
 </style>
 </head>
 <body>
@@ -1319,32 +1406,13 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
       <div><div class="eyebrow">Ford Transit · 2014</div><h2>Overview</h2></div>
       <div class="overview-mode"><span class="dot" id="overview-mode-dot"></span><strong id="selected-mode">Checking</strong><span>·</span><span id="refresh-state">Connecting</span></div>
     </div>
+    <section class="glass" style="padding:16px;margin:16px 0" id="live-signal-panel"><div class="traffic-head"><h3>Live signals</h3><button type="button" id="live-signal-customise">Customise</button></div><div id="live-signal-widgets" class="diagnostic-overview-grid"></div><div id="live-signal-options" hidden></div><p class="metric-note" id="live-signal-status" role="status"></p></section>
     <div class="overview-hero">
       <div class="odo-block glass">
         <div class="metric-label">Odometer</div>
         <div class="odo-number" id="live-odometer">—</div>
         <div class="metric-note" id="live-odometer-note">Waiting for live HS-CAN 0x342</div>
       </div>
-      <div class="traffic-card glass">
-        <div class="traffic-head"><h3>Live received traffic</h3><span class="traffic-rate" id="traffic-rate">—</span></div>
-        <svg class="traffic-plot" viewBox="0 0 360 126" preserveAspectRatio="none" role="img" aria-label="Received frames per second over recent samples">
-          <defs><linearGradient id="traffic-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ff9252" stop-opacity=".25"/><stop offset="100%" stop-color="#ff9252" stop-opacity="0"/></linearGradient></defs>
-          <path d="M0 30H360M0 70H360M0 110H360" stroke="rgba(255,255,255,.07)" fill="none"/>
-          <path id="traffic-area" fill="url(#traffic-fill)"/>
-          <path id="traffic-line" stroke="#ff9252" stroke-width="2" fill="none" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
-        </svg>
-        <div class="traffic-axis"><span id="traffic-window">Collecting samples</span><span>Now · frames/s</span></div>
-      </div>
-    </div>
-    <div class="overview-status glass">
-      <div><div class="metric-label">Receiver</div><div class="metric-value" id="receiver-status">Checking</div><div class="metric-note" id="recording-state">Recording paused</div></div>
-      <div><div class="metric-label">Capture source</div><div class="metric-value" id="selected-capture-source">—</div><div class="metric-note" id="interface-note">Checking interface</div></div>
-      <div><div class="metric-label">USB adapter</div><div class="metric-value" id="adapter">Checking</div><div class="metric-note" id="adapter-note">CANable V2</div></div>
-    </div>
-    <div class="overview-totals">
-      <div><div class="metric-label">Recorded frames</div><div class="metric-value" id="frames">—</div></div>
-      <div><div class="metric-label">Known CAN IDs</div><div class="metric-value" id="messages">—</div></div>
-      <div><div class="metric-label">Discoveries</div><div class="metric-value" id="manual-overview-discoveries">—</div></div>
     </div>
     <div class="parking-panel glass" id="parking-panel">
       <div class="parking-head"><h3>Parking aid</h3><span class="metric-note" id="parking-state">Waiting for data</span></div>
@@ -1413,11 +1481,32 @@ h2{font-weight:450;letter-spacing:-.05em;font-size:clamp(28px,3vw,40px)}
       </div>
       <p class="metric-note parking-note"><span id="parking-distance-method">Uncalibrated estimate</span> · Experimental. Use factory warnings and direct observation. Zero does not establish clearance.</p>
     </div>
-    <section class="glass" style="padding:16px;margin:16px 0" id="live-signal-panel"><div class="traffic-head"><h3>Live signals</h3><button type="button" id="live-signal-customise">Customise</button></div><div id="live-signal-widgets" class="diagnostic-overview-grid"></div><div id="live-signal-options" hidden></div><p class="metric-note" id="live-signal-status" role="status"></p></section>
+
     <section class="glass" style="padding:16px;margin:16px 0" id="fuel-calibration-overview" hidden><h3>Fuel calibration</h3><p id="fuel-calibration-summary" class="metric-note"></p><button type="button" id="fuel-calibration-open">Open calibration</button></section>
     <section id="diagnostic-overview" hidden><h3>Confirmed signals</h3><div id="diagnostic-overview-list" class="diagnostic-overview-grid"></div><p class="metric-note">Last confirmed or manually tested readings · not live</p></section>
     <details class="overview-detail">
-      <summary>Technical details</summary>
+      <summary>Technical details · parked use</summary>
+      <div class="traffic-card glass">
+        <div class="traffic-head"><h3>Live received traffic</h3><span class="traffic-rate" id="traffic-rate">—</span></div>
+        <svg class="traffic-plot" viewBox="0 0 360 126" preserveAspectRatio="none" role="img" aria-label="Received frames per second over recent samples">
+          <defs><linearGradient id="traffic-fill" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#ff9252" stop-opacity=".25"/><stop offset="100%" stop-color="#ff9252" stop-opacity="0"/></linearGradient></defs>
+          <path d="M0 30H360M0 70H360M0 110H360" stroke="rgba(255,255,255,.07)" fill="none"/>
+          <path id="traffic-area" fill="url(#traffic-fill)"/>
+          <path id="traffic-line" stroke="#ff9252" stroke-width="2" fill="none" vector-effect="non-scaling-stroke" stroke-linejoin="round" stroke-linecap="round"/>
+        </svg>
+        <div class="traffic-axis"><span id="traffic-window">Collecting samples</span><span>Now · frames/s</span></div>
+      </div>
+    <div class="overview-status glass">
+      <div><div class="metric-label">Receiver</div><div class="metric-value" id="receiver-status">Checking</div><div class="metric-note" id="recording-state">Recording paused</div></div>
+      <div><div class="metric-label">Capture source</div><div class="metric-value" id="selected-capture-source">—</div><div class="metric-note" id="interface-note">Checking interface</div></div>
+      <div><div class="metric-label">USB adapter</div><div class="metric-value" id="adapter">Checking</div><div class="metric-note" id="adapter-note">CANable V2</div></div>
+    </div>
+    <div class="overview-totals">
+      <div><div class="metric-label">Recorded frames</div><div class="metric-value" id="frames">—</div></div>
+      <div><div class="metric-label">Known CAN IDs</div><div class="metric-value" id="messages">—</div></div>
+      <div><div class="metric-label">Discoveries</div><div class="metric-value" id="manual-overview-discoveries">—</div></div>
+    </div>
+
       <div class="status-row"><span>USB adapter</span><span id="usb-detail">—</span></div>
       <div class="status-row"><span>Linux interface</span><span id="interface">—</span></div>
       <div class="status-row"><span>Interface state</span><span id="can-detail">—</span></div>
@@ -2564,7 +2653,7 @@ function renderLiveSignals(){
  widgets.replaceChildren();discoveries.replaceChildren();
  const byId=new Map(state.signals.map(s=>[s.id,s]));
  for(const id of state.selected){const s=byId.get(id);if(!s)continue;
-  const cell=liveSignalNode('div');
+  const cell=liveSignalNode('div','telemetry-tile');
   cell.append(liveSignalNode('div','metric-label',s.name));
   if(s.id==='starter_battery_soc'){
    const value=s.value===null?null:Number(s.value),battery=liveSignalNode('div');battery.style.cssText='position:relative;border:2px solid currentColor;border-radius:6px;height:42px;max-width:160px;margin:8px 9px 8px 0;overflow:hidden';
