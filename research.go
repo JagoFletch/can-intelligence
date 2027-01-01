@@ -91,6 +91,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchSelection(db)}
  if err==nil{err=initResearchActivity(db)}
  if err==nil{err=initResearchOpportunities(db)}
+ if err==nil{err=initReviewedEvidence(db)}
  if err==nil{err=initResearchProviders(db)}
  if err==nil{err=initResearchUsage(db)}
  if err==nil{err=initResearchNotifications(db)}
