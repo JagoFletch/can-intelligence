@@ -2001,7 +2001,7 @@ async function refreshPlaces(){
  }catch(e){root.textContent='Saved places unavailable';}
 }
 $('places-refresh').onclick=refreshPlaces;
-document.querySelector('nav [data-view="interesting-places"]').addEventListener('click',refreshPlaces);
+document.querySelector('nav [data-view="interesting-places"]')?.addEventListener('click',refreshPlaces);
 
 
 async function refresh() {
