@@ -28,6 +28,7 @@ type researchService struct {
 }
 
 type researchStatus struct {
+ DiagnosticReferences []diagnosticReference `json:"diagnostic_references"`
  EvidenceLibrary []evidenceFileStatus `json:"evidence_library"`
  Enabled bool `json:"enabled"`
  State string `json:"state"`
@@ -94,6 +95,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchOpportunities(db)}
  if err==nil{err=initReviewedEvidence(db)}
  if err==nil{err=initEvidenceLibrary(db)}
+ if err==nil{err=initDiagnosticReferences(db)}
  if err==nil{err=initResearchProviders(db)}
  if err==nil{err=initResearchUsage(db)}
  if err==nil{err=initResearchNotifications(db)}
@@ -117,6 +119,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s:=researchStatus{Enabled:r.enabled,State:r.state,ServerTime:time.Now().Unix(),ProtectionReason:r.protection}
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
+ s.DiagnosticReferences,err=r.diagnosticReferences(ctx,"");if err!=nil{return s,err}
  s.EvidenceLibrary,err=r.evidenceLibrary(ctx);if err!=nil{return s,err}
  s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}
  s.Objectives,err=r.objectives(ctx);if err!=nil{return s,err}
