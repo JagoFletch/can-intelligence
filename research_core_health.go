@@ -2,6 +2,8 @@ package main
 
 import (
  "context"
+ "database/sql"
+ "errors"
  "encoding/json"
  "io"
  "net"
@@ -10,6 +12,7 @@ import (
 )
 
 type researchCoreHealth struct {
+ PriorityWork string `json:"priority_work,omitempty"`
  Active bool `json:"active"`
  Backlog int64 `json:"backlog"`
  ReceiverError bool `json:"receiver_error"`
@@ -19,6 +22,7 @@ func(a *App) handleResearchCoreHealth(w http.ResponseWriter,r *http.Request){
  if err!=nil||net.ParseIP(host)==nil||!net.ParseIP(host).IsLoopback(){http.Error(w,"Local only",403);return}
  if r.Method!=http.MethodGet{http.Error(w,"GET required",405);return}
  h:=researchCoreHealth{}
+ h.PriorityWork=researchFuelPriority(r.Context(),a.db)
  for _,name:=range []string{"can0","can1"}{
  s:=a.capture.getStatusForInterface(name)
  if !s.Running{continue}
@@ -43,7 +47,21 @@ func probeResearchCore(ctx context.Context,recovering bool)(researchCoreHealth,s
  backlog:=int64(512)
  if recovering{threshold=100*time.Millisecond;backlog=128}
  if time.Since(start)>=threshold{return h,"Core service response latency"}
+ if h.PriorityWork!=""{return h,h.PriorityWork}
  if h.ReceiverError{return h,"CAN receiver reporting an error"}
  if h.Backlog>=backlog{return h,"CAN capture write backlog"}
  return h,""
+}
+
+func researchFuelPriority(ctx context.Context,db *sql.DB)string{
+ if db==nil{return "Fuel calibration state unavailable"}
+ check,cancel:=context.WithTimeout(ctx,75*time.Millisecond);defer cancel()
+ s,err:=activeFuelSession(check,db)
+ if errors.Is(err,sql.ErrNoRows){return ""}
+ if err!=nil{return "Fuel calibration state unavailable"}
+ // Ordinary five-second monitoring may last weeks. Only the active
+ // verification interval must suspend research; the completed receipt
+ // confirmation requires no high-rate sampling.
+ if s.State=="monitoring"&&s.Candidate!=nil{return "Fuel calibration verification has priority"}
+ return ""
 }

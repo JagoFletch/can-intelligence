@@ -16,6 +16,7 @@ import (
 
 // Research has its own database. Capture writes and schema are unchanged.
 type researchService struct {
+ cycleCancel context.CancelFunc
  db *sql.DB
  source *sql.DB
  mu sync.Mutex
@@ -29,6 +30,7 @@ type researchService struct {
 
 type researchStatus struct {
  HistoricalComparison historicalComparison `json:"historical_comparison"`
+ AlignedReferences []alignedDiagnosticSeries `json:"aligned_references"`
  DiagnosticReferences []diagnosticReference `json:"diagnostic_references"`
  EvidenceLibrary []evidenceFileStatus `json:"evidence_library"`
  Enabled bool `json:"enabled"`
@@ -97,6 +99,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initReviewedEvidence(db)}
  if err==nil{err=initEvidenceLibrary(db)}
  if err==nil{err=initDiagnosticReferences(db)}
+ if err==nil{err=initAlignedReferences(db)}
  if err==nil{err=initHistoricalComparison(db)}
  if err==nil{err=initResearchProviders(db)}
  if err==nil{err=initResearchUsage(db)}
@@ -112,7 +115,7 @@ func (r *researchService) setEnabled(ctx context.Context, enabled bool) error {
  r.mu.Lock();defer r.mu.Unlock()
  if _,err:=r.db.ExecContext(ctx,"UPDATE research_settings SET enabled=? WHERE id=1",enabled);err!=nil{return err}
  r.enabled=enabled
- if !enabled {_,_=r.db.ExecContext(ctx,"UPDATE research_runs SET stage='cancelled' WHERE stage IN ('prepare','baseline','action','settle')");if r.cancel!=nil{r.cancel()};r.state="disabled"} else if r.state=="disabled"{r.state="gathering"}
+ if !enabled {_,_=r.db.ExecContext(ctx,"UPDATE research_runs SET stage='cancelled' WHERE stage IN ('prepare','baseline','action','settle')");if r.cancel!=nil{r.cancel()};if r.cycleCancel!=nil{r.cycleCancel()};r.state="disabled"} else if r.state=="disabled"{r.state="gathering"}
  return nil
 }
 
@@ -122,6 +125,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
  s.HistoricalComparison,err=r.historicalComparison(ctx);if err!=nil{return s,err}
+ s.AlignedReferences,err=r.alignedSeries(ctx,"");if err!=nil{return s,err}
  s.DiagnosticReferences,err=r.diagnosticReferences(ctx,"");if err!=nil{return s,err}
  s.EvidenceLibrary,err=r.evidenceLibrary(ctx);if err!=nil{return s,err}
  s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}

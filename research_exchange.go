@@ -113,6 +113,11 @@ func(r *researchService) handleResearchExchange(w http.ResponseWriter,req *http.
  w.Header().Set("Content-Type","application/json");w.Header().Set("Content-Disposition","attachment; filename=can-investigation-knowledge.json");_,_=w.Write(b);return
  }
  if req.Method!=http.MethodPost||req.Header.Get("X-Research-Control")!="1"||!strings.HasPrefix(req.Header.Get("Content-Type"),"application/json"){writeJSON(w,403,map[string]string{"error":"Invalid exchange request"});return}
+ if req.URL.Query().Get("references")=="1"{
+ var in struct{CSV string `json:"csv"`};d:=json.NewDecoder(http.MaxBytesReader(w,req.Body,researchExchangeMax));d.DisallowUnknownFields()
+ if d.Decode(&in)!=nil||d.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Invalid reference import"});return}
+ id,err:=r.importAlignedReferences(ctx,in.CSV);if err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return};writeJSON(w,200,map[string]string{"series_id":id});return
+ }
  if req.URL.Query().Get("leads")=="1"{
  var in struct{Digest string `json:"digest"`;Action string `json:"action"`}
  d:=json.NewDecoder(http.MaxBytesReader(w,req.Body,1024));d.DisallowUnknownFields()
@@ -135,7 +140,7 @@ func proxyResearchExchange(w http.ResponseWriter,req *http.Request){
  if req.Method!=http.MethodGet&&req.Method!=http.MethodPost{writeJSON(w,405,map[string]string{"error":"Method not allowed"});return}
  if req.Method==http.MethodPost&&req.Header.Get("X-Research-Control")!="1"{writeJSON(w,403,map[string]string{"error":"Invalid request"});return}
  select{case researchProxySlots<-struct{}{}:defer func(){<-researchProxySlots}();default:writeJSON(w,503,map[string]string{"error":"Research busy"});return}
- target:="http://localhost/internal/exchange";if req.URL.Query().Get("leads")=="1"{target+="?leads=1"}
+ target:="http://localhost/internal/exchange";if req.URL.Query().Get("references")=="1"{target+="?references=1"}else if req.URL.Query().Get("leads")=="1"{target+="?leads=1"}
  upstream,err:=http.NewRequestWithContext(req.Context(),req.Method,target,http.MaxBytesReader(w,req.Body,researchExchangeMax))
  if err!=nil{writeJSON(w,400,map[string]string{"error":"Invalid request"});return}
  upstream.Header.Set("Content-Type",req.Header.Get("Content-Type"));upstream.Header.Set("X-Research-Control",req.Header.Get("X-Research-Control"))

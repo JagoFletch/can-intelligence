@@ -52,6 +52,8 @@ func(r *researchService) guardedCycle(parent context.Context,work func(context.C
  }
  }
  r.setProtection("")
+ r.mu.Lock();r.cycleCancel=cancel;r.mu.Unlock()
+ defer func(){r.mu.Lock();r.cycleCancel=nil;r.mu.Unlock()}()
  done:=make(chan struct{})
  go func(){
  defer close(done)
@@ -59,6 +61,8 @@ func(r *researchService) guardedCycle(parent context.Context,work func(context.C
  for{select{
  case <-ctx.Done():return
  case <-tick.C:
+ r.mu.Lock();active,e:=r.activeRun(ctx);enabled:=r.enabled;r.mu.Unlock()
+ if !enabled||e!=nil||active!=nil{cancel();return}
  why:=researchPauseReason();if why==""{_,why=probeResearchCore(ctx,false)}
  if why!=""{cancel();r.setProtection(why);return}
  }}

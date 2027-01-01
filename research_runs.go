@@ -39,7 +39,7 @@ func(r *researchService) changeRun(ctx context.Context,id int64,action,expectedS
  if why:=researchResourceReason();why!=""{return errors.New(why)}
  res,err:=r.db.ExecContext(ctx,"INSERT INTO research_runs(candidate_id,stage,since) SELECT id,'prepare',? FROM research_candidates WHERE id=? AND test<>''",now,id)
  if err!=nil{return err};if n,_:=res.RowsAffected();n!=1{return errors.New("experiment not found")}
- if r.cancel!=nil{r.cancel()};return nil
+ if r.cancel!=nil{r.cancel()};if r.cycleCancel!=nil{r.cycleCancel()};return nil
  }
  if active==nil||active.ID!=id{return errors.New("experiment not active")}
  if action=="cancel"{_,err=r.db.ExecContext(ctx,"UPDATE research_runs SET stage='cancelled' WHERE id=?",id);return err}
