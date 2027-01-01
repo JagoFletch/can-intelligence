@@ -1350,6 +1350,44 @@ nav button.active,nav button[aria-current=page]{background:var(--accent-soft);co
 @media(orientation:landscape) and (max-height:550px){nav{bottom:auto;border-radius:18px}main{padding-bottom:24px}}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){nav,.site-top{background:#252d39}}
 
+
+/* Precision pass: equal-cell floating dock, compact controls, lighter lists. */
+input[type="checkbox"]{appearance:auto;-webkit-appearance:checkbox;width:18px;height:18px;min-width:18px;min-height:18px;max-width:18px;max-height:18px;padding:0;margin:0;vertical-align:middle;accent-color:var(--blue);flex:none}
+nav[aria-label="Primary navigation"]{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:56px;align-items:stretch;gap:4px;padding:5px;width:min(calc(100% - 48px),960px);background:rgba(18,23,33,.90);border:1px solid rgba(204,222,250,.29);box-shadow:0 10px 32px rgba(0,0,0,.5),0 0 0 4px rgba(8,12,19,.12),inset 0 1px 0 rgba(255,255,255,.11);backdrop-filter:blur(24px);-webkit-backdrop-filter:blur(24px)}
+nav[aria-label="Primary navigation"]>button{display:flex;flex-direction:row;align-items:center;justify-content:center;gap:6px;width:100%;height:100%;min-height:0;min-width:0;margin:0;padding:5px 6px;border:0;border-radius:15px;background:transparent;box-shadow:none;font-size:12px;line-height:1.15;font-weight:500;color:var(--muted)}
+nav[aria-label="Primary navigation"]>button svg{width:21px;height:21px;flex:0 0 21px}
+nav[aria-label="Primary navigation"]>button span{min-width:0;text-align:center}
+nav[aria-label="Primary navigation"]>button.active,nav[aria-label="Primary navigation"]>button[aria-current="page"]{color:#eef5ff;background:rgba(164,204,250,.17);box-shadow:inset 0 1px 0 rgba(222,239,255,.15)}
+#live-signal-discoveries{padding:4px 16px 8px}
+#live-signal-discoveries .signal-list-row{display:grid;grid-template-columns:minmax(0,1fr) 66px;align-items:center;gap:10px;padding:12px 0;min-height:0}
+.signal-list-info{min-width:0}
+.signal-list-title{display:block;font-size:15px;font-weight:600;line-height:1.3;margin-bottom:3px;overflow-wrap:anywhere}
+.signal-list-description{font-size:13px;color:var(--muted);line-height:1.4;overflow-wrap:anywhere}
+.signal-list-source{font:11px/1.5 ui-monospace,SFMono-Regular,Consolas,monospace;color:var(--muted);margin-top:4px;overflow-wrap:anywhere}
+#live-signal-discoveries .overview-choice{display:flex;align-items:center;justify-content:center;gap:6px;min-height:44px;margin:0;padding:0 2px;cursor:pointer;font-size:11px;font-weight:500;color:var(--muted)}
+#live-signal-discoveries .overview-choice input{appearance:auto;-webkit-appearance:checkbox;width:18px;height:18px;min-width:18px;min-height:18px;max-width:18px;max-height:18px;margin:0;padding:0;flex:none}
+#live-signal-discoveries .overview-choice-text{color:var(--muted);max-width:none;text-align:left;white-space:nowrap}
+#live-signal-options .signal-option-choice{display:flex;align-items:center;gap:9px;min-height:44px;margin:0}
+#live-signal-options .signal-option-row{padding:5px 0;min-height:48px}
+#discoveries .panel-head{padding:13px 16px}
+#discoveries #fuel-calibration-panel>summary{min-height:44px;padding:10px 0;font-weight:500}
+.panel-head,.panel-body{padding:14px 16px}
+.status-row{min-height:44px;padding:8px 0}
+details>summary{min-height:44px;padding:10px 0}
+.card,.panel,.glass{border-radius:20px}
+button:not(.grid-squircle):not(.bit-grid-cell){font-weight:500}
+@media(max-width:680px) and (orientation:portrait){
+ nav[aria-label="Primary navigation"]{position:fixed;top:auto;left:12px;right:12px;bottom:max(10px,env(safe-area-inset-bottom));width:auto;grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:repeat(2,57px);grid-auto-rows:57px;gap:3px;padding:5px;border-radius:24px;z-index:45}
+ nav[aria-label="Primary navigation"]>button{flex-direction:column;gap:3px;font-size:11px;padding:4px;white-space:nowrap}
+ nav[aria-label="Primary navigation"]>button svg{width:21px;height:21px;flex:0 0 21px}
+ main{padding-bottom:calc(174px + env(safe-area-inset-bottom))}
+}
+@media(orientation:landscape) and (max-height:550px){
+ nav[aria-label="Primary navigation"]{position:sticky;top:0;bottom:auto;left:auto;right:auto;width:calc(100% - 24px);grid-template-columns:repeat(6,minmax(0,1fr));grid-auto-rows:50px;gap:3px;padding:4px;border-radius:18px}
+ nav[aria-label="Primary navigation"]>button{font-size:11px;gap:4px}
+ main{padding-bottom:24px}
+}
+
 </style>
 </head>
 <body>
@@ -1367,7 +1405,7 @@ nav button.active,nav button[aria-current=page]{background:var(--accent-soft);co
 </div>
 <nav aria-label="Primary navigation">
   <button class="active" data-view="dashboard" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 10.5 12 3l9 7.5V21h-6v-7H9v7H3z"/></svg><span>Overview</span></button>
-  <button data-view="signal-activity" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg><span>Signal Activity</span></button>
+  <button data-view="signal-activity" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12h4l3-8 5 16 3-8h5"/></svg><span>Signals</span></button>
   <button data-view="discoveries" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12 3 9 5-9 5-9-5 9-5Zm-9 9 9 5 9-5M3 16l9 5 9-5"/></svg><span>Discoveries</span></button>
   <button data-view="parking-calibration" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" aria-hidden="true"><path d="M4 5h16v14H4zM8 5v5m4-5v3m4-3v5"/></svg><span>Parking</span></button>
   <button data-view="interesting-places" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><path d="M20 9c0 6-8 12-8 12S4 15 4 9a8 8 0 1 1 16 0Z"/><circle cx="12" cy="9" r="2.5"/></svg><span>Places</span></button>
@@ -2700,16 +2738,16 @@ function renderLiveSignals(){
  }
  if(!widgets.children.length)widgets.append(liveSignalNode('div','metric-note','Choose which live discoveries to show.'));
  for(const s of state.signals){
-  const row=liveSignalNode('div','status-row');const info=liveSignalNode('div');
-  info.append(liveSignalNode('strong','',s.name),liveSignalNode('div','metric-note',s.confidence+' · '+s.sources.map(x=>x.interface+' 0x'+x.can_id.toString(16).toUpperCase()).join(' / ')));
-  const label=liveSignalNode('label');const check=document.createElement('input');check.type='checkbox';check.checked=state.selected.includes(s.id);check.disabled=liveSignalSaving;
-  check.onchange=()=>saveLiveSignalSelection(check.checked?[...state.selected,s.id]:state.selected.filter(x=>x!==s.id));label.append(check,document.createTextNode(' Overview'));row.append(info,label);discoveries.append(row);
+  const row=liveSignalNode('div','status-row signal-list-row');const info=liveSignalNode('div','signal-list-info');
+  info.append(liveSignalNode('strong','signal-list-title',s.name),liveSignalNode('div','signal-list-description',s.confidence),liveSignalNode('div','signal-list-source',s.sources.map(x=>x.interface+' 0x'+x.can_id.toString(16).toUpperCase()).join(' / ')));
+  const label=liveSignalNode('label','overview-choice');const check=document.createElement('input');check.type='checkbox';check.checked=state.selected.includes(s.id);check.disabled=liveSignalSaving;check.setAttribute('aria-label','Show '+s.name+' on Overview');
+  check.onchange=()=>saveLiveSignalSelection(check.checked?[...state.selected,s.id]:state.selected.filter(x=>x!==s.id));label.append(check,liveSignalNode('span','overview-choice-text',check.checked?'Shown':'Show'));row.append(info,label);discoveries.append(row);
  }
  if(options.hidden)return;
  options.replaceChildren();
  const order=[...state.selected,...state.signals.map(s=>s.id).filter(id=>!state.selected.includes(id))];
  for(const id of order){const s=byId.get(id);if(!s)continue;
-  const row=liveSignalNode('div','status-row'),label=liveSignalNode('label'),check=document.createElement('input');
+  const row=liveSignalNode('div','status-row signal-option-row'),label=liveSignalNode('label','signal-option-choice'),check=document.createElement('input');
   check.type='checkbox';check.checked=state.selected.includes(id);check.disabled=liveSignalSaving;
   check.onchange=()=>saveLiveSignalSelection(check.checked?[...state.selected,id]:state.selected.filter(x=>x!==id));label.append(check,document.createTextNode(' '+s.name));row.append(label);
   if(check.checked){const controls=liveSignalNode('div');for(const delta of [-1,1]){const b=liveSignalNode('button','',delta<0?'↑':'↓');b.type='button';b.setAttribute('aria-label',delta<0?'Move '+s.name+' up':'Move '+s.name+' down');const i=state.selected.indexOf(id),j=i+delta;b.disabled=liveSignalSaving||j<0||j>=state.selected.length;b.onclick=()=>{const next=[...state.selected];[next[i],next[j]]=[next[j],next[i]];saveLiveSignalSelection(next);};controls.append(b);}row.append(controls);}
