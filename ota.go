@@ -1,6 +1,7 @@
 package main
 
 import (
+ _ "embed"
  "encoding/json"
  "io"
  "net/http"
@@ -28,7 +29,7 @@ func otaActive()bool{
  return false
 }
 func otaStatus()map[string]any{
- s:=map[string]any{"state":"idle","message":"Check for updates","installed":otaInstalledVersion(),"installed_version":applicationVersion()}
+ s:=map[string]any{"state":"idle","message":"Check for updates","installed":otaInstalledVersion(),"installed_version":applicationVersion(),"installed_changes":otaInstalledChanges()}
  if raw,err:=os.ReadFile(filepath.Join(otaStateDir,"status.json"));err==nil&&len(raw)<8192{
   var saved map[string]any
   if json.Unmarshal(raw,&saved)==nil{for _,k:=range []string{"state","message","available","detail","progress"}{if v,ok:=saved[k];ok{s[k]=v}}}
@@ -71,4 +72,13 @@ func handleOTA(w http.ResponseWriter,r *http.Request){
  }else if request.Revision!=""{writeJSON(w,400,map[string]string{"error":"Unexpected revision"});return}
  if e:=exec.Command("/usr/bin/systemctl","start","--no-block","can-ota@"+request.Action+".service").Run();e!=nil{writeJSON(w,503,map[string]string{"error":"Could not start update service"});return}
  writeJSON(w,202,map[string]string{"state":"queued"})
+}
+
+//go:embed RELEASE_NOTES.json
+var otaReleaseNotesJSON []byte
+
+func otaInstalledChanges()[]string{
+ var v struct{Version string `json:"version"`;Changes []string `json:"changes"`}
+ if json.Unmarshal(otaReleaseNotesJSON,&v)!=nil||v.Version!=applicationVersion(){return nil}
+ return v.Changes
 }

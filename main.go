@@ -1456,6 +1456,19 @@ button:not(.grid-squircle):not(.bit-grid-cell){font-weight:500}
 #research #research-objectives>.panel[data-selected="true"]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
 #research #research-objectives>.panel>p{margin:5px 0}
 #research #research-objectives>.panel>button{margin-top:8px}
+#research #research-objectives{grid-template-columns:1fr}
+#research #research-objectives>.research-objective-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px;padding:8px 12px!important}
+#research .research-objective-row>details{min-width:0;margin:0;padding:0;background:none;border:0;box-shadow:none}
+#research .research-objective-row summary{display:flex;align-items:center;gap:9px;list-style:none;min-height:44px;padding:3px 0;cursor:pointer}
+#research .research-objective-row summary::-webkit-details-marker{display:none}
+#research .research-objective-row summary::before{content:'›';font-size:22px;line-height:1;color:var(--muted);flex:none;transition:transform .15s ease}
+#research .research-objective-row details[open]>summary::before{transform:rotate(90deg)}
+#research .research-objective-heading{display:block;min-width:0}
+#research .research-objective-heading strong{display:block;font-size:15px;line-height:1.25;font-weight:600}
+#research .research-objective-heading .metric-note{margin:3px 0 0;font-size:11px;line-height:1.3;font-weight:400}
+#research #research-objectives>.research-objective-row>button{margin:0;min-width:74px;min-height:44px;align-self:start;padding:6px 10px}
+#research .research-objective-detail{padding:8px 0 6px 15px;border-top:1px solid rgba(180,205,240,.14);margin-top:6px}
+@media(prefers-reduced-motion:reduce){#research .research-objective-row summary::before{transition:none}}
 #research .research-page>details,#research .research-page>.panel{margin:8px 0!important;padding:12px!important;border-radius:15px}
 #research details>summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:36px}
 #research .research-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px}
@@ -2083,7 +2096,7 @@ for(const [index,button] of researchTabs.entries()){
 let researchObjectiveRenderKey='';
 function renderResearchObjectives(items,selected,enabled,ready){
  const key=JSON.stringify([items,selected,enabled,ready]);if(key===researchObjectiveRenderKey)return;researchObjectiveRenderKey=key;
- const root=$('research-objectives');root.replaceChildren();
+ const root=$('research-objectives');const expanded=new Set(Array.from(root.querySelectorAll('details[open]')).map(d=>d.dataset.objective));root.replaceChildren();
  const names={queued:'Available',researching:'Researching',testing:'Testing',waiting_user:'Waiting for information',parked:'Deferred',rejected:'Rejected',candidate:'Candidate',validated:'Validated'};
  const list=Array.isArray(items)?items:[];
  const byName=new Map(list.map(item=>[item.signal.toLowerCase(),item]));
@@ -2093,19 +2106,21 @@ function renderResearchObjectives(items,selected,enabled,ready){
  let previous=-1;
  for(const item of ordered){
  const g=group(item);if(g!==previous){const h=document.createElement('h4');h.className='research-group-label';h.textContent=['Selected investigation','Waiting for your input','Available investigations · choose one','Completed or rejected'][g];root.append(h);previous=g;}
- const card=document.createElement('div');card.className='panel '+(g===1?'research-user-card':'research-ai-card');card.dataset.selected=String(item.id===selected);
- const title=document.createElement('strong');title.textContent=item.signal;card.append(title);
- const p=document.createElement('p');p.className='metric-note';p.textContent=(item.id===selected?'Selected · '+(names[item.state]||item.state):['researching','testing'].includes(item.state)?'Previously investigated · not selected':(names[item.state]||item.state))+' · '+(item.advice?.origin==='ai'?'Suggested by AI':item.advice?.origin==='reviewed evidence'?'From reviewed historical evidence':'Built-in investigation');card.append(p);
- const goal=document.createElement('p');goal.textContent=item.goal;card.append(goal);
- const input=document.createElement('p');input.className='metric-note';input.textContent=item.state==='waiting_user'?'Your input is required: open Inbox for the pending question.':item.state==='validated'?'No action required; discovery validated.':item.state==='rejected'?'No action required; interpretation rejected.':'Background analysis · No driving or vehicle interaction required to select.';card.append(input);
- if(item.state==='waiting_user'){const inbox=document.createElement('button');inbox.type='button';inbox.className='research-user-action';inbox.textContent='Open Inbox';inbox.onclick=()=>$('research-tab-inbox').click();card.append(inbox);}
+ const card=document.createElement('div');card.className='panel research-objective-row '+(g===1?'research-user-card':'research-ai-card');card.dataset.selected=String(item.id===selected);
+ const detail=document.createElement('details');detail.dataset.objective=String(item.id);detail.open=expanded.has(detail.dataset.objective);
+ const summary=document.createElement('summary');const heading=document.createElement('span');heading.className='research-objective-heading';const title=document.createElement('strong');title.textContent=item.signal;heading.append(title);summary.append(heading);detail.append(summary);card.append(detail);
+ const p=document.createElement('p');p.className='metric-note';p.textContent=(item.id===selected?'Selected · '+(names[item.state]||item.state):['researching','testing'].includes(item.state)?'Previously investigated · not selected':(names[item.state]||item.state))+' · '+(item.advice?.origin==='ai'?'Suggested by AI':item.advice?.origin==='reviewed evidence'?'From reviewed historical evidence':'Built-in investigation');heading.append(p);
+ const body=document.createElement('div');body.className='research-objective-detail';detail.append(body);
+ const goal=document.createElement('p');goal.textContent=item.goal;body.append(goal);
+ const input=document.createElement('p');input.className='metric-note';input.textContent=item.state==='waiting_user'?'Your input is required: open Inbox for the pending question.':item.state==='validated'?'No action required; discovery validated.':item.state==='rejected'?'No action required; interpretation rejected.':'Background analysis · No driving or vehicle interaction required to select.';body.append(input);
+ if(item.state==='waiting_user'){const inbox=document.createElement('button');inbox.type='button';inbox.className='research-user-action';inbox.textContent='Open Inbox';inbox.onclick=()=>$('research-tab-inbox').click();body.append(inbox);}
  const advice=item.advice||{};
  const unlocks=Number(advice.unlocks)||0;
- if(unlocks>0){const priority=document.createElement('p');priority.textContent='Recommended foundation · could support '+unlocks+' other investigation'+(unlocks===1?'':'s');card.append(priority);}
+ if(unlocks>0){const priority=document.createElement('p');priority.textContent='Recommended foundation · could support '+unlocks+' other investigation'+(unlocks===1?'':'s');body.append(priority);}
  const missing=(Array.isArray(advice.requires)?advice.requires:[]).filter(name=>byName.get(name.toLowerCase())?.state!=='validated');
- if(missing.length){const prerequisites=document.createElement('p');prerequisites.className='metric-note';prerequisites.textContent='Consider first: '+missing.join(', ');card.append(prerequisites);}
- if(advice.baseline){const baseline=document.createElement('p');baseline.className='metric-note';baseline.textContent='Research notes (not instructions to act now): '+advice.baseline;card.append(baseline);}
- const start=document.createElement('button');start.type='button';start.className='research-ai-action';start.textContent=item.id===selected?(enabled?'Selected for background research':'Selected · research disabled'):item.state==='waiting_user'?'Select pending investigation':item.state==='queued'?'Select background investigation':'Resume background investigation';
+ if(missing.length){const prerequisites=document.createElement('p');prerequisites.className='metric-note';prerequisites.textContent='Consider first: '+missing.join(', ');body.append(prerequisites);}
+ if(advice.baseline){const baseline=document.createElement('p');baseline.className='metric-note';baseline.textContent='Research notes (not instructions to act now): '+advice.baseline;body.append(baseline);}
+ const start=document.createElement('button');start.type='button';start.className='research-ai-action';start.textContent=item.id===selected?'Selected':item.state==='validated'?'Validated':item.state==='rejected'?'Rejected':item.state==='waiting_user'?'Select':item.state==='queued'?'Select':'Resume';start.setAttribute('aria-label',start.textContent+' '+item.signal);
  start.disabled=!ready||item.id===selected||['validated','rejected'].includes(item.state);
  start.addEventListener('click',()=>{if(missing.length&&!window.confirm('Consider establishing '+missing.join(', ')+' first. Continue with '+item.signal+' anyway?'))return;selectResearchObjective(item.id);});card.append(start);
  root.append(card);

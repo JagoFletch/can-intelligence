@@ -137,6 +137,11 @@ def channel_candidate(current):
             if not isinstance(version, str) or not SEMVER.fullmatch(version):
                 raise ValueError("Invalid semantic release version")
             candidate["version"] = version
+        changes = metadata.get("changes")
+        if changes is not None:
+            if not isinstance(changes, list) or not 1 <= len(changes) <= 6 or any(not isinstance(x, str) or not 1 <= len(x) <= 120 or not x.strip() or any(ord(c) < 32 for c in x) for x in changes):
+                raise ValueError("Invalid release notes")
+            candidate["changes"] = changes
         helpers = metadata.get("helpers")
         if helpers is not None:
             if not isinstance(helpers, dict) or set(helpers) != set(HELPERS):

@@ -121,7 +121,7 @@ jobs:
           for helper in can-ota-worker can-ota-activation; do
             gh attestation verify "/tmp/$helper" --repo "$GITHUB_REPOSITORY" --bundle "/tmp/$helper.sigstore.json" --signer-workflow "$GITHUB_REPOSITORY/.github/workflows/go.yml" --source-ref refs/heads/feature/ai-bridge --source-digest "$GITHUB_SHA" --deny-self-hosted-runners
           done
-          gh release create "pi-$GITHUB_SHA" /tmp/can-intelligence-linux-arm64 /tmp/can-intelligence-linux-arm64.sigstore.json /tmp/can-ota-worker /tmp/can-ota-worker.sigstore.json /tmp/can-ota-activation /tmp/can-ota-activation.sigstore.json --target "$GITHUB_SHA" --prerelease --title "CAN Intelligence $(cat VERSION) (${GITHUB_SHA:0:12})" --notes "Tested native ARM64 core, commit $GITHUB_SHA. Requires the installed OTA helper."
+          gh release create "pi-$GITHUB_SHA" /tmp/can-intelligence-linux-arm64 /tmp/can-intelligence-linux-arm64.sigstore.json /tmp/can-ota-worker /tmp/can-ota-worker.sigstore.json /tmp/can-ota-activation /tmp/can-ota-activation.sigstore.json --target "$GITHUB_SHA" --prerelease --title "CAN Intelligence $(cat VERSION) (${GITHUB_SHA:0:12})" --notes "$(python3 -c 'import json; print("\n".join("- "+x for x in json.load(open("RELEASE_NOTES.json"))["changes"]))')"
       - name: Create bounded release channel manifest
         run: |
           python3 - <<'PY'
@@ -134,6 +134,10 @@ jobs:
           manifest = dict(schema=1, channel='pi-development', architecture='arm64', revision=revision, version=version,
                           digest='sha256:'+hashlib.sha256(binary.read_bytes()).hexdigest(),
                           size=binary.stat().st_size, ancestors=ancestors)
+          notes = json.loads(pathlib.Path('RELEASE_NOTES.json').read_text())
+          changes = notes.get('changes')
+          if notes.get('version') != version or not isinstance(changes,list) or not 1 <= len(changes) <= 6 or any(not isinstance(x,str) or not 1 <= len(x) <= 120 or not x.strip() or any(ord(c)<32 for c in x) for x in changes): raise SystemExit('Update RELEASE_NOTES.json for this VERSION (1–6 concise lines)')
+          manifest['changes'] = changes
           manifest["helpers"] = {name: dict(digest="sha256:"+hashlib.sha256(pathlib.Path("/tmp",name).read_bytes()).hexdigest(), size=pathlib.Path("/tmp",name).stat().st_size) for name in ("can-ota-worker","can-ota-activation")}
           data=json.dumps(manifest,separators=(',',':')).encode()
           if len(data)>2*1024*1024: raise SystemExit('Channel manifest exceeds size bound')

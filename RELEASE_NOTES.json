@@ -1,0 +1,8 @@
+{
+  "version": "0.8.7",
+  "changes": [
+    "Concise software update notes",
+    "Compact, expandable investigation rows",
+    "Selection controls remain visible when investigations are collapsed"
+  ]
+}
