@@ -28,6 +28,7 @@ type researchService struct {
 }
 
 type researchStatus struct {
+ EvidenceLibrary []evidenceFileStatus `json:"evidence_library"`
  Enabled bool `json:"enabled"`
  State string `json:"state"`
  Watermark int64 `json:"watermark"`
@@ -92,6 +93,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchActivity(db)}
  if err==nil{err=initResearchOpportunities(db)}
  if err==nil{err=initReviewedEvidence(db)}
+ if err==nil{err=initEvidenceLibrary(db)}
  if err==nil{err=initResearchProviders(db)}
  if err==nil{err=initResearchUsage(db)}
  if err==nil{err=initResearchNotifications(db)}
@@ -115,6 +117,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s:=researchStatus{Enabled:r.enabled,State:r.state,ServerTime:time.Now().Unix(),ProtectionReason:r.protection}
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
+ s.EvidenceLibrary,err=r.evidenceLibrary(ctx);if err!=nil{return s,err}
  s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}
  s.Objectives,err=r.objectives(ctx);if err!=nil{return s,err}
  if err=r.db.QueryRowContext(ctx,"SELECT objective_id FROM research_selection WHERE id=1").Scan(&s.SelectedObjective);err!=nil{return s,err}
@@ -224,6 +227,8 @@ func (r *researchService) run(ctx context.Context){
  if handled,err:=r.processExperiment(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Experiment evidence: %v",err)};return}
  // Execute a queued hypothesis-specific script before another planning request.
  if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""{if handled,err:=r.runObjectiveScript(cycle,researchSandbox{image:image});handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Objective script: %v",err)};return}}
+ // Index one small local evidence chunk; keep planner and telemetry responsive.
+ if err:=r.evidenceIndexStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Evidence index: %v",err)}
  // Catalogue suggestions do not authorise detailed investigations.
  if handled,err:=r.opportunityStep(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Opportunity catalogue: %v",err)};return}
  // Only objective-led steps run automatically. Legacy scanning stays disconnected.
