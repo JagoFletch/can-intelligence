@@ -24,6 +24,7 @@ install -m 0700 "$stage/can-intelligence" "$work/candidate"
 printf '%s  %s\n' "$hash" "$work/candidate" | sha256sum -c -
 cp -p "$binary" "$work/prior"
 sha256sum "$backup/previous" > "$work/original-rollback.sha256"
+echo OTA_STAGE:4
 rollback(){
  trap - ERR
  echo "Update failed; restoring immediately preceding trial." >&2
@@ -36,6 +37,7 @@ trap rollback ERR
 systemctl stop can-intelligence.service
 install -m 0755 "$work/candidate" "$binary.trial"
 mv -f "$binary.trial" "$binary"
+echo OTA_STAGE:5
 systemctl start can-intelligence.service
 healthy=0
 for attempt in $(seq 1 30); do
@@ -47,6 +49,7 @@ done
 if [[ $healthy != 1 ]]; then echo "ERROR: Updated core failed health checks" >&2;rollback;exit 1;fi
 sha256sum -c "$work/original-rollback.sha256"
 trap - ERR
+echo OTA_STAGE:6
 echo "Updated trial core active: $commit"
 echo "Immediate prior binary: $work/prior"
 echo "Original rollback retained: $backup/previous"

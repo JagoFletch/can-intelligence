@@ -42,3 +42,10 @@ class TestOTARecovery(unittest.TestCase):
         with patch.object(ota.subprocess, "run", return_value=result):
             with self.assertRaisesRegex(ValueError, "Required service inactive"):
                 ota.command("/usr/bin/bash", "/usr/local/libexec/can-ota-activate")
+
+    def test_progress_uses_actual_counts(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ota, "STATE", pathlib.Path(tmp)):
+            ota.progress("downloading", "Downloading", "a"*40, {}, 64, 256)
+            self.assertEqual(ota.read("status.json")["progress"], dict(completed=64,total=256,unit="bytes"))
+            ota.progress("installing", "Backup saved", "a"*40, {}, 4, 8)
+            self.assertEqual(ota.read("status.json")["progress"], dict(completed=4,total=8,unit="stages"))

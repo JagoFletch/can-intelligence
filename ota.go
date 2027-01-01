@@ -31,7 +31,7 @@ func otaStatus()map[string]any{
  s:=map[string]any{"state":"idle","message":"Check for updates","installed":otaInstalledVersion(),"installed_version":applicationVersion()}
  if raw,err:=os.ReadFile(filepath.Join(otaStateDir,"status.json"));err==nil&&len(raw)<8192{
   var saved map[string]any
-  if json.Unmarshal(raw,&saved)==nil{for _,k:=range []string{"state","message","available","detail"}{if v,ok:=saved[k];ok{s[k]=v}}}
+  if json.Unmarshal(raw,&saved)==nil{for _,k:=range []string{"state","message","available","detail","progress"}{if v,ok:=saved[k];ok{s[k]=v}}}
  }
  if _,e:=os.Stat("/usr/local/libexec/can-ota");e!=nil{s["state"]="unavailable";s["message"]="OTA helper not installed";s["busy"]=false;return s}
  s["busy"]=otaActive()
@@ -40,8 +40,10 @@ func otaStatus()map[string]any{
 func handleOTAMaintenance(w http.ResponseWriter,r *http.Request){
  if r.Method!=http.MethodGet{writeJSON(w,405,map[string]string{"error":"GET required"});return}
  active:=false
- if raw,e:=os.ReadFile(filepath.Join(otaStateDir,"status.json"));e==nil&&len(raw)<8192{var s struct{State string};if json.Unmarshal(raw,&s)==nil{active=s.State=="installing"&&otaActive()}}
- writeJSON(w,200,map[string]bool{"installing":active})
+ var progress any
+ var message string
+ if raw,e:=os.ReadFile(filepath.Join(otaStateDir,"status.json"));e==nil&&len(raw)<8192{var s struct{State string; Progress any; Message string};if json.Unmarshal(raw,&s)==nil{active=s.State=="installing"&&otaActive();if active{progress=s.Progress;message=s.Message}}}
+ writeJSON(w,200,map[string]any{"installing":active,"progress":progress,"message":message})
 }
 func otaAccess(r *http.Request)bool{
  return researchAdminLoopback(r)||hotspotRequest(r)||upstreamSettingsRequest(r)

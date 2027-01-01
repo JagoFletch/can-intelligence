@@ -46,6 +46,32 @@ def read(name):
 def status(state, message, **fields):
     write("status.json", dict(state=state, message=message, **fields))
 
+def progress(state, message, current, candidate, done, total):
+    status(state, message, installed=current, available=candidate,
+           progress={"completed": done, "total": total, "unit": "bytes" if state == "downloading" else "stages"})
+
+def activation_progress(current, candidate, stage):
+    # The activation script emits fixed milestone tokens after actual work.
+    # Never interpret arbitrary child output as progress.
+    with tempfile.TemporaryFile(mode="w+t") as errors:
+        with subprocess.Popen(("/usr/bin/bash", "/usr/local/libexec/can-ota-activate", str(stage), "--parked"),
+                              stdout=subprocess.PIPE, stderr=errors, text=True) as proc:
+            milestones = {"OTA_STAGE:4": (4, "Rollback backup saved"),
+                          "OTA_STAGE:5": (5, "New executable installed"),
+                          "OTA_STAGE:6": (6, "Core health checks passed")}
+            completed = 3
+            for line in proc.stdout:
+                step = milestones.get(line.strip())
+                if step and step[0] == completed + 1:
+                    completed = step[0]
+                    progress("installing", step[1], current, candidate, completed, 8)
+            if proc.wait() != 0:
+                errors.seek(0)
+                detail = " ".join(errors.read(4096).strip().splitlines()[-4:])
+                raise ValueError("Activation failed: " + detail[:600])
+            if completed != 6:
+                raise ValueError("Activation helper did not report all milestones")
+
 class Redirect(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         u = urllib.parse.urlsplit(newurl)
@@ -151,13 +177,14 @@ def download():
     candidate = channel_candidate(current)
     if candidate is None or any(candidate.get(k) != previous["available"].get(k) for k in ("revision", "digest", "size")):
         raise ValueError("Release changed; check again")
-    status("downloading", "Downloading and verifying update", installed=current, available=candidate)
+    progress("downloading", "Downloading update", current, candidate, 0, candidate["size"])
     with tempfile.TemporaryDirectory(dir=STATE) as tmp:
         stage = Path(tmp)
         binary = stage / "can-intelligence"
         url = "https://github.com/" + REPO + "/releases/download/pi-" + candidate["revision"] + "/can-intelligence-linux-arm64"
         digest = hashlib.sha256()
         count = 0
+        last_report = time.monotonic()
         with fetch(url, "application/octet-stream") as response, binary.open("wb") as f:
             while chunk := response.read(65536):
                 count += len(chunk)
@@ -165,6 +192,10 @@ def download():
                     raise ValueError("Unexpected binary size")
                 digest.update(chunk)
                 f.write(chunk)
+                if time.monotonic() - last_report >= 0.5 or count == candidate["size"]:
+                    progress("downloading", "Downloading update", current, candidate, count, candidate["size"])
+                    last_report = time.monotonic()
+        progress("downloading", "Verifying downloaded update", current, candidate, count, candidate["size"])
         if count != candidate["size"] or "sha256:" + digest.hexdigest() != candidate["digest"]:
             raise ValueError("Release integrity check failed")
         binary.chmod(0o700)
@@ -212,6 +243,7 @@ def install(force=False):
     except ValueError as exc:
         status("waiting", "Downloaded; " + str(exc), installed=current, available=candidate)
         return
+    progress("installing", "Checking staged update", current, candidate, 0, 8)
     stage = STATE / "pending"
     binary = stage / "can-intelligence"
     with binary.open("rb") as f:
@@ -220,6 +252,7 @@ def install(force=False):
         raise ValueError("Staged binary failed integrity verification")
     verify_provenance(binary, stage / "provenance.json", candidate["revision"])
     safe()
+    progress("installing", "Integrity and provenance verified", current, candidate, 1, 8)
     service = "can-research.service"
     active = subprocess.run(["systemctl", "is-active", service], capture_output=True, text=True).stdout.strip()
     enabled = subprocess.run(["systemctl", "is-enabled", service], capture_output=True, text=True).stdout.strip()
@@ -231,28 +264,30 @@ def install(force=False):
     (STATE / "install-failed.json").unlink(missing_ok=True)
     marker = STATE / "maintenance"
     marker.touch(mode=0o600)
-    status("installing", "CAN capture is temporarily disabled whilst updates are installed.",
-           installed=current, available=candidate)
+    progress("installing", "Preparing maintenance", current, candidate, 1, 8)
     try:
         command("/usr/bin/curl", "-fsS", "--max-time", "5", "-X", "POST",
                 "-H", "X-OTA-Control: 1",
                 "http://127.0.0.1:8090/api/ota/prepare-recordings")
         # Allow connected dashboards to receive the maintenance notice.
+        progress("installing", "Recordings prepared", current, candidate, 2, 8)
         time.sleep(3)
         if was_enabled:
             command("systemctl", "disable", service)
         command("systemctl", "stop", service)
         safe()
-        command("/usr/bin/bash", "/usr/local/libexec/can-ota-activate", str(stage), "--parked")
+        progress("installing", "Research suspended", current, candidate, 3, 8)
+        activation_progress(current, candidate, stage)
         if installed() != candidate["revision"]:
             raise ValueError("Activated revision mismatch")
+        progress("installing", "Installed revision verified", current, candidate, 7, 8)
     finally:
         marker.unlink(missing_ok=True)
         restore_research()
     (STATE / "pending.json").unlink()
     shutil.rmtree(stage)
     (STATE / "install-failed.json").unlink(missing_ok=True)
-    status("installed", "Update installed and core health checks passed", installed=candidate["revision"])
+    status("installed", "Update installed and core health checks passed", installed=candidate["revision"], progress={"completed": 8, "total": 8, "unit": "stages"})
 
 def restore_research():
     path = STATE / "research-restore.json"
