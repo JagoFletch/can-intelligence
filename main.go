@@ -1321,6 +1321,35 @@ main{width:min(calc(100% - 48px),1160px);padding:24px 0 48px}
 }
 @media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
 
+
+/* Translucent cockpit: depth without losing readable foreground contrast. */
+:root{--bg:#13161c;--text:#f4f5f8;--muted:#bfc5d0;--accent:#a4ccfa;--blue:#a4ccfa;--surface:rgba(35,42,53,.57);--surface-raised:rgba(215,229,255,.095);--surface-inset:rgba(9,13,21,.43);--line:rgba(217,230,255,.17);--line-soft:rgba(217,230,255,.09);--accent-soft:rgba(136,185,244,.19);--radius:24px}
+html{background:#13161c}
+body{position:relative;isolation:isolate;background:#13161c;font-weight:400}
+body::before{display:block;content:"";position:fixed;inset:0;z-index:-1;pointer-events:none;background:radial-gradient(ellipse at 88% 2%,rgba(114,148,189,.32),transparent 46%),radial-gradient(ellipse at 9% 48%,rgba(97,105,146,.24),transparent 53%),radial-gradient(ellipse at 93% 100%,rgba(157,109,85,.20),transparent 48%),linear-gradient(155deg,#242b37,#151923 53%,#14171d)}
+body::after{display:none}
+.site-top{background:rgba(19,23,32,.52);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px)}
+h1{font-weight:550;letter-spacing:-.025em}
+h2{font-weight:450;letter-spacing:-.045em}
+h3,.panel-head strong{font-weight:550;letter-spacing:-.025em}
+.metric-label{font-weight:450}.metric-value,.diagnostic-overview-value,.odo-number{font-weight:500}
+button:not(.grid-squircle):not(.bit-grid-cell),.action-button{background:rgba(219,232,255,.075);border:1px solid rgba(220,233,255,.13);font-weight:550;box-shadow:inset 0 1px 0 rgba(255,255,255,.04)}
+button.primary,.action-button.primary{background:rgba(138,185,244,.23);color:#e5f1ff;border-color:rgba(162,204,255,.36)}
+button:disabled{opacity:.36}
+button:focus-visible,a:focus-visible,input:focus-visible,summary:focus-visible{outline:2px solid var(--blue);outline-offset:3px}
+
+.card,.panel,.glass,.message-browser,.message-inspector,.discovery-details,.discovery-group,.dual-can-grid-panel,.diagnostic-group,.traffic-card,.odo-block,#live-signal-widgets>.telemetry-tile{
+ background:linear-gradient(145deg,rgba(216,231,255,.105),rgba(140,159,189,.035)),rgba(23,28,38,.35);border:1px solid var(--line);border-top-color:rgba(228,239,255,.25);box-shadow:inset 0 1px 0 rgba(255,255,255,.035),0 8px 28px rgba(0,0,0,.14);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px)}
+#live-signal-panel{background:transparent;border:0;box-shadow:none;backdrop-filter:none;-webkit-backdrop-filter:none}
+nav{background:rgba(35,42,54,.70);border:1px solid var(--line);box-shadow:0 8px 28px rgba(0,0,0,.2),inset 0 1px 0 rgba(255,255,255,.075);backdrop-filter:blur(18px);-webkit-backdrop-filter:blur(18px);border-radius:24px}
+nav button:not(.grid-squircle){border:0;background:transparent}
+nav button.active,nav button[aria-current=page]{background:var(--accent-soft);color:#e3efff;box-shadow:inset 0 1px 0 rgba(224,238,255,.16)}
+.odo-block{background:radial-gradient(ellipse at 95% 100%,rgba(143,185,240,.16),transparent 65%),linear-gradient(145deg,rgba(216,231,255,.12),rgba(140,159,189,.035))}
+#research .research-card,#research .research-page>.panel,#research .research-page>details{background:var(--surface)}
+@media(max-width:680px){nav{bottom:max(8px,env(safe-area-inset-bottom));border-radius:24px;padding:6px}main{padding-bottom:calc(160px + env(safe-area-inset-bottom))}}
+@media(orientation:landscape) and (max-height:550px){nav{bottom:auto;border-radius:18px}main{padding-bottom:24px}}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){nav,.site-top{background:#252d39}}
+
 </style>
 </head>
 <body>
