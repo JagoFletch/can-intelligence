@@ -28,6 +28,7 @@ type researchService struct {
 }
 
 type researchStatus struct {
+ HistoricalComparison historicalComparison `json:"historical_comparison"`
  DiagnosticReferences []diagnosticReference `json:"diagnostic_references"`
  EvidenceLibrary []evidenceFileStatus `json:"evidence_library"`
  Enabled bool `json:"enabled"`
@@ -96,6 +97,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initReviewedEvidence(db)}
  if err==nil{err=initEvidenceLibrary(db)}
  if err==nil{err=initDiagnosticReferences(db)}
+ if err==nil{err=initHistoricalComparison(db)}
  if err==nil{err=initResearchProviders(db)}
  if err==nil{err=initResearchUsage(db)}
  if err==nil{err=initResearchNotifications(db)}
@@ -119,6 +121,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s:=researchStatus{Enabled:r.enabled,State:r.state,ServerTime:time.Now().Unix(),ProtectionReason:r.protection}
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
+ s.HistoricalComparison,err=r.historicalComparison(ctx);if err!=nil{return s,err}
  s.DiagnosticReferences,err=r.diagnosticReferences(ctx,"");if err!=nil{return s,err}
  s.EvidenceLibrary,err=r.evidenceLibrary(ctx);if err!=nil{return s,err}
  s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}
@@ -232,6 +235,7 @@ func (r *researchService) run(ctx context.Context){
  if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""{if handled,err:=r.runObjectiveScript(cycle,researchSandbox{image:image});handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Objective script: %v",err)};return}}
  // Index one small local evidence chunk; keep planner and telemetry responsive.
  if err:=r.evidenceIndexStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Evidence index: %v",err)}
+ if err:=r.historicalComparisonStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Historical comparison: %v",err)}
  // Catalogue suggestions do not authorise detailed investigations.
  if handled,err:=r.opportunityStep(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Opportunity catalogue: %v",err)};return}
  // Only objective-led steps run automatically. Legacy scanning stays disconnected.

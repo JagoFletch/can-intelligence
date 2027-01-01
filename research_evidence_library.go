@@ -49,6 +49,8 @@ type evidenceByteSummary struct{
  First byte `json:"first"`
  Last byte `json:"last"`
  Changes uint64 `json:"changes"`
+ Sum uint64 `json:"sum"`
+ Ones [8]uint64 `json:"ones"`
 }
 type evidenceProfile struct{
  Interface string `json:"interface"`
@@ -56,6 +58,8 @@ type evidenceProfile struct{
  DLC int `json:"dlc"`
  Count uint64 `json:"count"`
  Bytes [8]evidenceByteSummary `json:"bytes"`
+ PairBE [7]uint64 `json:"pair_be"`
+ PairLE [7]uint64 `json:"pair_le"`
 }
 func initEvidenceLibrary(db *sql.DB)error{
  _,err:=db.Exec(`CREATE TABLE IF NOT EXISTS research_evidence_files(
@@ -66,7 +70,17 @@ func initEvidenceLibrary(db *sql.DB)error{
  `)
  if err!=nil{return err}
  for _,f:=range historicalEvidenceFiles{if _,err=db.Exec("INSERT OR IGNORE INTO research_evidence_files(id) VALUES(?)",f.ID);err!=nil{return err}}
- return nil
+ // Versioned migration: earlier summaries lack exact bit counts and sums.
+ // Preserve the raw files and rebuild only the small local index once.
+ _,err=db.Exec(`CREATE TABLE IF NOT EXISTS research_evidence_schema(id INTEGER PRIMARY KEY CHECK(id=1),version INTEGER NOT NULL)`);if err!=nil{return err}
+ tx,err:=db.Begin();if err!=nil{return err};defer tx.Rollback()
+ var version int
+ if err=tx.QueryRow("SELECT COALESCE((SELECT version FROM research_evidence_schema WHERE id=1),0)").Scan(&version);err!=nil{return err}
+ if version<2{
+  if _,err=tx.Exec("UPDATE research_evidence_files SET state='pending',size=0,modified=0,indexed=0,frames=0,skipped=0,profiles='{}'");err!=nil{return err}
+  if _,err=tx.Exec("INSERT INTO research_evidence_schema VALUES(1,2) ON CONFLICT(id) DO UPDATE SET version=2");err!=nil{return err}
+ }
+ return tx.Commit()
 }
 
 // Only fixed local paths. No arbitrary model-controlled file access, no
@@ -89,7 +103,9 @@ func accumulateEvidence(profiles map[string]*evidenceProfile,line string)bool{
  for i,v:=range data{
   b:=&p.Bytes[i]
   if b.Count==0{b.Min=v;b.Max=v;b.First=v}else{if v<b.Min{b.Min=v};if v>b.Max{b.Max=v};if v!=b.Last{b.Changes++}}
-  b.Last=v;b.Count++
+  b.Last=v;b.Count++;b.Sum+=uint64(v)
+  for bit:=0;bit<8;bit++{if v&(1<<uint(bit))!=0{b.Ones[bit]++}}
+  if i+1<len(data){p.PairBE[i]+=uint64(v)*256+uint64(data[i+1]);p.PairLE[i]+=uint64(data[i+1])*256+uint64(v)}
  }
  return true
 }
@@ -124,7 +140,7 @@ func(r *researchService) evidenceIndexStep(parent context.Context)error{
  // Pending files first, then the least-indexed incomplete file.
  // One bounded chunk per research cycle; no full scan or additional goroutine.
  var id string
- err:=r.db.QueryRowContext(ctx,"SELECT id FROM research_evidence_files WHERE state IN ('pending','indexing') ORDER BY CASE WHEN state='pending' THEN 0 ELSE 1 END,indexed,id LIMIT 1").Scan(&id)
+ err:=r.db.QueryRowContext(ctx,"SELECT id FROM research_evidence_files WHERE state IN ('pending','indexing') ORDER BY CASE WHEN id LIKE 'load-%' THEN 0 ELSE 1 END,CASE WHEN state='pending' THEN 0 ELSE 1 END,indexed,id LIMIT 1").Scan(&id)
  if errors.Is(err,sql.ErrNoRows){return nil};if err!=nil{return err}
  for _,f:=range historicalEvidenceFiles{if f.ID==id{return r.indexEvidenceFile(ctx,f)}}
  return nil
