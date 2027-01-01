@@ -66,6 +66,7 @@ func(r *researchService) savePassiveHypothesis(ctx context.Context,objective,sou
  var verified int
  if err:=r.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM research_objective_sources WHERE id=? AND objective_id=? AND verification='retrieved'",source,objective).Scan(&verified);err!=nil{return out,err}
  if verified!=1{return out,errors.New("retrieved source for this objective required")}
+ rejected,err:=r.rejectedDefinition(ctx,objective,h);if err!=nil{return out,err};if rejected{return out,errors.New("This exact hypothesis was previously rejected")}
  b,err:=json.Marshal(h);if err!=nil{return out,err}
  _,err=r.db.ExecContext(ctx,`INSERT OR IGNORE INTO research_objective_hypotheses(objective_id,source_id,definition,expected) VALUES(?,?,?,?)`,objective,source,string(b),expected)
  if err!=nil{return out,err}

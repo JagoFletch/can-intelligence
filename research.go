@@ -30,6 +30,7 @@ type researchService struct {
 
 type researchStatus struct {
  HistoricalComparison historicalComparison `json:"historical_comparison"`
+ HypothesisAssessments []hypothesisAssessment `json:"hypothesis_assessments"`
  AlignedReferences []alignedDiagnosticSeries `json:"aligned_references"`
  DiagnosticReferences []diagnosticReference `json:"diagnostic_references"`
  EvidenceLibrary []evidenceFileStatus `json:"evidence_library"`
@@ -100,6 +101,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initEvidenceLibrary(db)}
  if err==nil{err=initDiagnosticReferences(db)}
  if err==nil{err=initAlignedReferences(db)}
+ if err==nil{err=initHypothesisAssessment(db)}
  if err==nil{err=initHistoricalComparison(db)}
  if err==nil{err=initResearchProviders(db)}
  if err==nil{err=initResearchUsage(db)}
@@ -125,6 +127,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
  s.HistoricalComparison,err=r.historicalComparison(ctx);if err!=nil{return s,err}
+ s.HypothesisAssessments,err=r.hypothesisAssessments(ctx,0);if err!=nil{return s,err}
  s.AlignedReferences,err=r.alignedSeries(ctx,"");if err!=nil{return s,err}
  s.DiagnosticReferences,err=r.diagnosticReferences(ctx,"");if err!=nil{return s,err}
  s.EvidenceLibrary,err=r.evidenceLibrary(ctx);if err!=nil{return s,err}
