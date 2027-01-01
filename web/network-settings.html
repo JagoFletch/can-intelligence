@@ -80,6 +80,8 @@ const $=id=>document.getElementById(id);
 let editUUID='',busy=false,canManage=false,systemTab='updates';
 function showSystemTab(tab){systemTab=tab;document.querySelectorAll('[data-system-tab]').forEach(b=>b.setAttribute('aria-selected',String(b.dataset.systemTab===tab)));document.querySelectorAll('[data-system-page]').forEach(p=>p.hidden=p.dataset.systemPage!==tab||(p.id==='network-form'&&!canManage));}
 document.querySelectorAll('[data-system-tab]').forEach(b=>b.onclick=()=>showSystemTab(b.dataset.systemTab));
+function openLinkedSystemTab(){const tab=location.hash.slice(1);if(['updates','connection','networks'].includes(tab))showSystemTab(tab);}
+openLinkedSystemTab();window.addEventListener('hashchange',openLinkedSystemTab);
 function msg(t){$('message').textContent=t;}
 function element(tag,text){const e=document.createElement(tag);e.textContent=text;return e;}
 function entry(parent,title,description){const e=element('div','');e.className='entry';const details=element('div','');details.className='entry-details';details.append(element('strong',title),element('small',description));const actions=element('div','');actions.className='entry-actions';e.append(details,actions);parent.append(e);return actions;}

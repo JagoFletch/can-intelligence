@@ -117,7 +117,20 @@ for(const id of domReferences) {
   for(const target of targets) assert.ok(htmlIDs.has(target), 'JavaScript references missing HTML id: '+target);
 }
 
-const viewTargets=[...main.matchAll(/data-view="([^"]+)"/g)].map(match=>match[1]);
+const navigation=main.match(/<nav aria-label="Primary navigation">([\s\S]*?)<\/nav>/);
+assert.ok(navigation,'Primary navigation markup exists');
+const viewTargets=[...navigation[1].matchAll(/data-view="([^"]+)"/g)].map(match=>match[1]);
+assert.equal(new Set(viewTargets).size,viewTargets.length,'Navigation destinations must be unique');
+const finderSource=main.match(/const taskDestinations=(\[[\s\S]*?\]);/);
+assert.ok(finderSource,'Function finder destinations exist');
+const finderDestinations=vm.runInNewContext(finderSource[1],Object.create(null),{timeout:100});
+for(const d of finderDestinations){
+ if(d.url){assert.ok(/^\/settings(?:#(?:updates|connection|networks))?$/.test(d.url),'Invalid settings destination');continue;}
+ assert.ok(viewTargets.includes(d.view),'Finder view is not in primary navigation: '+d.view);
+ if(d.tab)assert.ok(htmlIDs.has('research-page-'+d.tab),'Missing research tab: '+d.tab);
+ if(d.target)assert.ok(htmlIDs.has(d.target),'Missing finder target: '+d.target);
+ if(d.click)assert.ok(htmlIDs.has(d.click),'Missing finder control: '+d.click);
+}
 for(const view of viewTargets)assert.ok(htmlIDs.has(view), 'Navigation target has no section: '+view);
 
 const registeredRoutes=new Set([...main.matchAll(/mux\.HandleFunc\("([^"]+)"/g)].map(match=>match[1]));
