@@ -139,3 +139,5 @@ Important interpretation for the 2014 Transit investigation:
 ## Semantic application versions
 
 - VERSION is the single source of truth, strict MAJOR.MINOR.PATCH. Start at 0.5.0; 0.x.x is development (including 0.99.x), 1.0.0 is first stable release. Increment patch for fixes, minor for features, major for breaking stable releases. Every published release must advance the version. Keep Git revision and provenance for verification and troubleshooting; never use display version as a security identifier. The signed channel carries the version. Legacy OTA helpers must be upgraded separately to retain it.
+
+- 0.5.1 OTA helper: lock contention is nonfatal; failed queued installs pause automatic retries; explicit Force update retries. Preserve research service enablement and running state. Existing hardware-disconnection, signed provenance, ancestry, integrity and rollback requirements remain. The helper itself requires one-time commissioning from the exact reviewed source commit; binary-only OTA does not replace it.

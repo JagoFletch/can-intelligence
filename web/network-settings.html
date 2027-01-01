@@ -55,7 +55,7 @@ async function refreshOTA(){
  $('ota-message').textContent=j.message+(j.detail?' · '+j.detail:'');
  $('ota-check').disabled=!!j.busy||j.state==='unavailable'||otaPending;
  $('ota-download').disabled=!!j.busy||j.state!=='available'||!otaRevision||otaPending;
- $('ota-install').disabled=!!j.busy||j.state!=='waiting'||otaPending;
+ $('ota-install').disabled=!!j.busy||!(['waiting','failed'].includes(j.state)&&otaRevision)||otaPending;
  $('ota-cancel').disabled=!!j.busy||!['waiting','failed'].includes(j.state)||otaPending;
  }catch(e){$('ota-current').textContent='Unavailable';$('ota-message').textContent=e.message;$('ota-check').disabled=true;$('ota-install').disabled=true;$('ota-download').disabled=true;$('ota-cancel').disabled=true;}
  finally{otaBusy=false;}

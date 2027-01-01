@@ -1,0 +1,44 @@
+import importlib.machinery
+import importlib.util
+import json
+import pathlib
+import tempfile
+import unittest
+from unittest.mock import patch
+
+loader = importlib.machinery.SourceFileLoader("ota_worker", str(pathlib.Path(__file__).resolve().parents[1] / "scripts/can-ota"))
+spec = importlib.util.spec_from_loader(loader.name, loader)
+ota = importlib.util.module_from_spec(spec)
+loader.exec_module(ota)
+
+class TestOTARecovery(unittest.TestCase):
+    def test_lock_contention_is_nonfatal(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ota, "STATE", pathlib.Path(tmp)):
+            with (ota.STATE / "lock").open("a") as lock:
+                ota.fcntl.flock(lock, ota.fcntl.LOCK_EX | ota.fcntl.LOCK_NB)
+                ota.main()
+            self.assertFalse((ota.STATE / "status.json").exists())
+
+    def test_restore_original_research_state(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ota, "STATE", pathlib.Path(tmp)), patch.object(ota, "command") as command:
+            for active in (False, True):
+                for enabled in (False, True):
+                    ota.write("research-restore.json", dict(active=active, enabled=enabled))
+                    ota.restore_research()
+                    self.assertEqual(command.call_args_list[-2][0], ("systemctl", "enable" if enabled else "disable", "can-research.service"))
+                    self.assertEqual(command.call_args_list[-1][0], ("systemctl", "start" if active else "stop", "can-research.service"))
+                    self.assertFalse((ota.STATE / "research-restore.json").exists())
+
+    def test_failed_queue_not_automatically_retried(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(ota, "STATE", pathlib.Path(tmp)), patch.object(ota, "installed", return_value="a"*40), patch.object(ota, "install") as install, patch.object(ota.sys, "argv", ["can-ota","scheduled"]):
+            ota.write("pending.json", dict(installed="a"*40, available=dict(revision="b"*40)))
+            ota.write("install-failed.json", dict(revision="b"*40))
+            ota.main()
+            install.assert_not_called()
+
+    def test_local_activation_error_visible(self):
+        import subprocess
+        result = subprocess.CompletedProcess([], 1, "", "ERROR: Required service inactive: mileage-logger.service")
+        with patch.object(ota.subprocess, "run", return_value=result):
+            with self.assertRaisesRegex(ValueError, "Required service inactive"):
+                ota.command("/usr/bin/bash", "/usr/local/libexec/can-ota-activate")

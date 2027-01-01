@@ -12,9 +12,9 @@ backup=/var/lib/can-intelligence/trial-rollback
 [[ -f "$stage/commit" && -f "$stage/SHA256SUMS" && -x "$stage/can-intelligence" ]] || die "Incomplete stage"
 [[ $(systemctl is-active can-research.service || true) == inactive ]] || die "Stop research before update"
 [[ $(systemctl is-enabled can-research.service 2>/dev/null || true) == disabled ]] || die "Disable research before update"
-systemctl is-active --quiet can-intelligence.service
-systemctl is-active --quiet mileage-logger.service
-systemctl is-active --quiet mileage-network-select.service
+for service in can-intelligence.service mileage-logger.service mileage-network-select.service; do
+ systemctl is-active --quiet "$service" || die "Required service inactive: $service"
+done
 commit=$(cat "$stage/commit")
 [[ $commit =~ ^[a-f0-9]{40}$ ]] || die "Invalid commit"
 hash=$(awk 'NR==1 {print $1}' "$stage/SHA256SUMS")
@@ -44,7 +44,7 @@ for attempt in $(seq 1 30); do
  fi
  sleep 1
 done
-if [[ $healthy != 1 ]]; then rollback;exit 1;fi
+if [[ $healthy != 1 ]]; then echo "ERROR: Updated core failed health checks" >&2;rollback;exit 1;fi
 sha256sum -c "$work/original-rollback.sha256"
 trap - ERR
 echo "Updated trial core active: $commit"
