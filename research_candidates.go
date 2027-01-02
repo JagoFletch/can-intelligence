@@ -30,6 +30,7 @@ type researchExperiment struct {
  CANID int64 `json:"can_id"`
  Test string `json:"test"`
  Instructions []string `json:"instructions"`
+ Completed bool `json:"completed"`
 }
 
 var researchTestTemplates=map[string][]string{
@@ -71,11 +72,11 @@ func persistResearchCandidate(ctx context.Context,tx *sql.Tx,job,batch int64,c r
  return err
 }
 func(r *researchService) experiments(ctx context.Context)([]researchExperiment,error){
- rows,err:=r.db.QueryContext(ctx,"SELECT id,name,summary,interface,can_id,test FROM research_candidates WHERE test<>'' ORDER BY id DESC LIMIT 30")
+ rows,err:=r.db.QueryContext(ctx,"SELECT c.id,c.name,c.summary,c.interface,c.can_id,c.test,EXISTS(SELECT 1 FROM research_runs r WHERE r.candidate_id=c.id AND r.stage='completed') FROM research_candidates c WHERE c.test<>'' ORDER BY c.id DESC LIMIT 30")
  if err!=nil{return nil,err};defer rows.Close()
  out:=make([]researchExperiment,0)
  for rows.Next(){var e researchExperiment
- if err=rows.Scan(&e.ID,&e.Name,&e.Summary,&e.Interface,&e.CANID,&e.Test);err!=nil{return nil,err}
+ if err=rows.Scan(&e.ID,&e.Name,&e.Summary,&e.Interface,&e.CANID,&e.Test,&e.Completed);err!=nil{return nil,err}
  if steps,ok:=researchTestTemplates[e.Test];ok{e.Instructions=steps;out=append(out,e)}
  }
  return out,rows.Err()

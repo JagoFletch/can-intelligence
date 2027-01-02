@@ -1,9 +1,10 @@
 {
-  "version": "0.9.3",
+  "version": "0.9.4",
   "changes": [
-    "One progress bar for software updates",
-    "Check for updates always visible",
-    "Simpler collapsible calibration, signal and research sections",
-    "Plain-English explanation of diagnostic request permissions"
+    "Global notification bell with pending task count",
+    "Single automated research activity panel",
+    "Clear separation of selected research and hands-on tasks",
+    "Completed tests excluded from pending count",
+    "Less duplicated text and clearer research results"
   ]
 }

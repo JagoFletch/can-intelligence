@@ -3,6 +3,15 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
 const main = fs.readFileSync('main.go', 'utf8');
+assert.ok(main.includes('id="research-task-bell"'),'Global task notification bell');
+assert.ok(main.includes('id="research-task-badge"'),'Global pending-task count');
+assert.ok(!main.includes('id="research-user-title"'),'Duplicate user workboard removed');
+const taskCountSource=main.match(/function researchTaskCounts\(s\)\{[\s\S]*?\n\}/);
+assert.ok(taskCountSource,'Task count logic exists');
+const countTasks=vm.runInNewContext('('+taskCountSource[0]+')');
+assert.equal(countTasks({observations:[{}],experiments:[{id:1,completed:true},{id:2},{id:3}],active_run:{candidate_id:3},validation_candidates:[{registered:true},{registered:false,validation:{eligible:false}},{registered:false,validation:{eligible:true}}]}).total,4,'Only unresolved actionable tasks are counted');
+assert.equal(countTasks({}).total,0,'Empty inbox has no badge');
+
 const settingsHTML=fs.readFileSync('web/network-settings.html','utf8');
 assert.equal((settingsHTML.match(/id="ota-progress"/g)||[]).length,1,'One shared update progress bar');
 assert.equal((settingsHTML.match(/id="ota-check"/g)||[]).length,1,'Persistent update check button');
