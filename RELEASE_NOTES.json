@@ -1,10 +1,9 @@
 {
-  "version": "0.10.7",
+  "version": "0.10.8",
   "changes": [
-    "Shared evidence-led investigation brief across AI providers",
-    "Reject repeated searches of exhausted public documents",
-    "Distinguish empty evidence results from productive research",
-    "Only query fully indexed historical recordings",
-    "Export per-request API diagnostics without credentials or raw responses"
+    "Redesign AI health and usage as a readable mobile-friendly dashboard",
+    "Show plain-English provider statuses and automatic retry explanations",
+    "Display daily requests, successful responses and evidence-producing actions",
+    "Keep model diagnostics and detailed token accounting under Technical details"
   ]
 }

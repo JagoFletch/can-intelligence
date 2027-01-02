@@ -7,6 +7,12 @@ type researchPoolCard struct{
  DailyLimit int `json:"daily_limit"`
  Calls int `json:"calls"`
  Paid bool `json:"paid"`
+ Answered int `json:"answered_today"`
+ Failed int `json:"failed_today"`
+ Productive int `json:"evidence_actions_today"`
+ LatestOutcome string `json:"latest_outcome,omitempty"`
+ LatestModel string `json:"latest_model,omitempty"`
+ RetryAt int64 `json:"retry_at,omitempty"`
 }
 func extraProviderPath(provider string)string{
  if provider!="groq"&&provider!="google"{return ""}
@@ -76,7 +82,29 @@ func(r *researchService) providerCards(ctx context.Context)([]researchPoolCard,e
   n,err:=r.providerDailyCalls(ctx,c.Provider);if err!=nil{return nil,err}
   state:="Ready";reason,err:=r.providerReady(ctx,c);if err!=nil{return nil,err}
   if c.allowanceReached(n){state="Daily limit reached"}else if reason!=""{state="Cooling down"}
-  out=append(out,researchPoolCard{c.Provider,c.Model,state,c.DailyLimit,n,c.Paid})
+  card:=researchPoolCard{Provider:c.Provider,Model:c.Model,State:state,DailyLimit:c.DailyLimit,Calls:n,Paid:c.Paid}
+  day:=time.Now().UTC().Format("2006-01-02")
+  if err=r.db.QueryRowContext(ctx,"SELECT COALESCE(SUM(CASE WHEN state='completed' THEN 1 ELSE 0 END),0),COALESCE(SUM(CASE WHEN state='failed' THEN 1 ELSE 0 END),0) FROM research_api_usage WHERE provider=? AND day=?",c.Provider,day).Scan(&card.Answered,&card.Failed);err!=nil{return nil,err}
+  if err=r.db.QueryRowContext(ctx,`SELECT COUNT(*) FROM research_step_provider p JOIN research_objective_steps s ON s.id=p.step_id WHERE p.provider=? AND s.day=? AND s.state='completed' AND s.kind IN ('hypothesis','sample','compare','correlate','diagnostic_correlate','experiment','evidence_field') AND CASE WHEN s.kind='evidence_field' THEN json_valid(s.result) AND s.result NOT IN ('[]','null') WHEN s.kind='sample' THEN CASE WHEN json_valid(s.result) THEN COALESCE(json_extract(s.result,'$.decoded'),0)>0 ELSE 0 END ELSE 1 END`,c.Provider,day).Scan(&card.Productive);err!=nil{return nil,err}
+  // The most recent model is separate from the preferred model; fallbacks
+  // may differ. All values come from the existing local health ledger.
+  prefix:=c.Provider+":"
+  if c.Provider=="openrouter"{prefix=""}
+  err=r.db.QueryRowContext(ctx,`SELECT model,outcome FROM research_provider_health WHERE (substr(model,1,length(?))=? AND ?!='') OR (?='' AND instr(model,':')=0) OR (?='' AND model LIKE '%:free') ORDER BY updated_at DESC LIMIT 1`,prefix,prefix,prefix,prefix,prefix).Scan(&card.LatestModel,&card.LatestOutcome)
+  if err!=nil&&!errors.Is(err,sql.ErrNoRows){return nil,err}
+  card.LatestModel=strings.TrimPrefix(card.LatestModel,prefix)
+  if state=="Cooling down"{
+   var circuit,modelUntil int64
+   err=r.db.QueryRowContext(ctx,"SELECT COALESCE(MAX(until_unix),0) FROM research_provider_circuit WHERE provider=?",c.Provider).Scan(&circuit);if err!=nil{return nil,err}
+   models:=[]string{c.Model};if c.Provider=="openrouter"&&!c.Paid{models=researchProviderOrder(c.Model)}else if !c.Paid{models=directResearchModels(c.Provider)}
+   for _,m:=range models{
+    var until int64;err=r.db.QueryRowContext(ctx,"SELECT cooldown_until FROM research_provider_health WHERE model=?",prefix+m).Scan(&until)
+    if err!=nil&&!errors.Is(err,sql.ErrNoRows){return nil,err}
+    if until>0&&(modelUntil==0||until<modelUntil){modelUntil=until}
+   }
+   card.RetryAt=modelUntil;if circuit>card.RetryAt{card.RetryAt=circuit}
+  }
+  out=append(out,card)
  }
  sort.SliceStable(out,func(i,j int)bool{rank:=map[string]int{"groq":0,"google":1,"openrouter":2};return rank[out[i].Provider]<rank[out[j].Provider]})
  return out,nil
