@@ -33,8 +33,8 @@ func(r *researchService) scheduleObjectives(ctx context.Context,items []investig
   (SELECT COUNT(DISTINCT h.id) FROM research_objective_hypotheses h JOIN research_hypothesis_assessment_windows w ON w.hypothesis_id=h.id WHERE h.objective_id=? AND h.state NOT IN ('rejected','disputed')),
   (SELECT COUNT(*) FROM research_hypothesis_assessment_windows w JOIN research_objective_hypotheses h ON h.id=w.hypothesis_id WHERE h.objective_id=? AND w.classification='supporting' AND h.state NOT IN ('rejected','disputed')),
   (SELECT COUNT(*) FROM research_hypothesis_assessment_windows w JOIN research_objective_hypotheses h ON h.id=w.hypothesis_id WHERE h.objective_id=? AND w.classification='contradictory'),
-  (SELECT COUNT(*) FROM research_objective_steps WHERE objective_id=? AND datetime(created_at)>datetime('now','-10 minutes')),
-  (SELECT COUNT(*) FROM (SELECT state,created_at FROM research_objective_steps WHERE objective_id=? ORDER BY id DESC LIMIT 2) WHERE state IN ('failed','interrupted') AND datetime(created_at)>datetime('now','-30 minutes'))`,o.ID,o.ID,o.ID,o.ID,o.ID,o.ID,o.ID,o.ID,o.ID).Scan(&p.Attempts,&p.Steps,&p.Sources,&p.Hypotheses,&p.Tested,&p.Supporting,&p.Contradictory,&recent,&failures)
+  (SELECT COUNT(*) FROM research_objective_steps WHERE objective_id=? AND kind NOT IN ('provider_unavailable','provider_retry') AND NOT (kind='decision' AND (result LIKE 'Provider %' OR result LIKE 'All approved models%')) AND datetime(created_at)>datetime('now','-10 minutes')),
+  (SELECT COUNT(*) FROM (SELECT state,created_at FROM research_objective_steps WHERE objective_id=? AND kind NOT IN ('provider_unavailable','provider_retry') AND NOT (kind='decision' AND (result LIKE 'Provider %' OR result LIKE 'All approved models%')) ORDER BY id DESC LIMIT 2) WHERE state IN ('failed','interrupted') AND datetime(created_at)>datetime('now','-30 minutes'))`,o.ID,o.ID,o.ID,o.ID,o.ID,o.ID,o.ID,o.ID,o.ID).Scan(&p.Attempts,&p.Steps,&p.Sources,&p.Hypotheses,&p.Tested,&p.Supporting,&p.Contradictory,&recent,&failures)
   if err!=nil{return err}
   p.Score=o.Priority-recent*10
   p.Stage="Not started"

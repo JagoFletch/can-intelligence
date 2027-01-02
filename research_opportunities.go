@@ -103,6 +103,7 @@ func(r *researchService) saveOpportunities(ctx context.Context,proposals []oppor
 func(r *researchService) opportunityStep(parent context.Context)(bool,error){
  config,configErr:=loadResearchProviderConfig()
  if configErr!=nil{return false,nil}
+ if reason,err:=r.providerReady(parent,config);err!=nil{return false,err}else if reason!=""{return false,nil}
  ctx,cancel:=context.WithTimeout(parent,70*time.Second);defer cancel()
  r.mu.Lock()
  if !r.enabled{r.mu.Unlock();return false,nil}

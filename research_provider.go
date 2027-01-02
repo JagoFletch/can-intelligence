@@ -5,6 +5,7 @@ import (
  "database/sql"
  "errors"
  "fmt"
+ "sort"
  "strings"
  "time"
 )
@@ -21,7 +22,8 @@ func initResearchProviders(db *sql.DB)error{
  _,err:=db.Exec(`CREATE TABLE IF NOT EXISTS research_provider_health(
  model TEXT PRIMARY KEY, cooldown_until INTEGER NOT NULL DEFAULT 0,
  outcome TEXT NOT NULL DEFAULT '', updated_at INTEGER NOT NULL DEFAULT 0,
- attempts INTEGER NOT NULL DEFAULT 0, successes INTEGER NOT NULL DEFAULT 0);`)
+ attempts INTEGER NOT NULL DEFAULT 0, successes INTEGER NOT NULL DEFAULT 0);
+ CREATE TABLE IF NOT EXISTS research_provider_circuit(provider TEXT PRIMARY KEY,until_unix INTEGER NOT NULL);`)
  return err
 }
 
@@ -55,7 +57,7 @@ func providerOutcome(err error)(string,time.Duration,bool){
  switch e.Status{
  case 401,402,403:return e.Error(),30*time.Minute,false
  case 429:
- delay:=e.RetryAfter;if delay<time.Minute{delay=time.Minute};if delay>24*time.Hour{delay=24*time.Hour}
+ delay:=e.RetryAfter;if delay<5*time.Minute{delay=5*time.Minute};if delay>24*time.Hour{delay=24*time.Hour}
  return e.Error(),delay,true
  case 404,400:return e.Error(),time.Hour,true
  default:if e.Status>=500{return e.Error(),5*time.Minute,true};return e.Error(),5*time.Minute,false
@@ -84,9 +86,45 @@ func(r *researchService) requestConfiguredProvider(ctx context.Context,c researc
  return r.requestProviderPool(ctx,c,system,summary,func(ctx context.Context,model,key,system,summary string)(string,error){return r.accountedProviderCall(ctx,c,model,system,summary)})
 }
 
-func(r *researchService) requestProviderPool(ctx context.Context,c researchProviderConfig,system,summary string,call researchProviderCall)(string,error){
+func(r *researchService) providerReady(ctx context.Context,c researchProviderConfig)(string,error){
+ var until int64
+ err:=r.db.QueryRowContext(ctx,"SELECT until_unix FROM research_provider_circuit WHERE provider=?",c.Provider).Scan(&until)
+ if err!=nil&&!errors.Is(err,sql.ErrNoRows){return "",err}
+ if until>time.Now().Unix(){return "Provider rate-limit cooldown",nil}
+ models,err:=r.rankedModels(ctx,c);if err!=nil{return "",err}
+ if len(models)==0{return "All approved models are cooling down",nil};return "",nil
+}
+func(r *researchService) rankedModels(ctx context.Context,c researchProviderConfig)([]string,error){
  var models []string
  if c.Provider=="openrouter"&&strings.HasSuffix(c.Model,":free"){models=researchProviderOrder(c.Model)}else if c.Paid&&(c.Provider=="openrouter"||c.Provider=="openai"||c.Provider=="anthropic")&&validResearchModel(c.Model){models=[]string{c.Model}}
+ type choice struct{model string;score float64}
+ choices:=[]choice{}
+ for _,model:=range models{
+  key:=model;if c.Provider!="openrouter"{key=c.Provider+":"+model}
+  var until,attempts,successes int64
+  err:=r.db.QueryRowContext(ctx,"SELECT cooldown_until,attempts,successes FROM research_provider_health WHERE model=?",key).Scan(&until,&attempts,&successes)
+  if err!=nil&&!errors.Is(err,sql.ErrNoRows){return nil,err}
+  if until>time.Now().Unix(){continue}
+  score:=float64(successes+1)/float64(attempts+2)
+  if model==c.Model{score+=0.03}
+  choices=append(choices,choice{model,score})
+ }
+ sort.SliceStable(choices,func(i,j int)bool{return choices[i].score>choices[j].score})
+ out:=[]string{};for _,x:=range choices{out=append(out,x.model)};return out,nil
+}
+func(r *researchService) updateProviderCircuit(ctx context.Context,c researchProviderConfig,callErr error)error{
+ if callErr==nil{_,err:=r.db.ExecContext(ctx,"DELETE FROM research_provider_circuit WHERE provider=?",c.Provider);return err}
+ var e *researchProviderError
+ if c.Provider!="openrouter"||!strings.HasSuffix(c.Model,":free")||!errors.As(callErr,&e)||e.Status!=429{return nil}
+ var n int
+ err:=r.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM research_provider_health WHERE model LIKE '%:free' AND outcome='Provider HTTP 429' AND updated_at>=? AND updated_at>=COALESCE((SELECT MAX(updated_at) FROM research_provider_health WHERE model LIKE '%:free' AND outcome='Successful JSON response'),0)",time.Now().Add(-5*time.Minute).Unix()).Scan(&n)
+ if err!=nil||n<2{return err}
+ _,err=r.db.ExecContext(ctx,"INSERT INTO research_provider_circuit VALUES(?,?) ON CONFLICT(provider) DO UPDATE SET until_unix=MAX(until_unix,excluded.until_unix)",c.Provider,time.Now().Add(15*time.Minute).Unix())
+ return err
+}
+func(r *researchService) requestProviderPool(ctx context.Context,c researchProviderConfig,system,summary string,call researchProviderCall)(string,error){
+ if reason,err:=r.providerReady(ctx,c);err!=nil{return "",err}else if reason!=""{return "",errors.New(reason)}
+ models,err:=r.rankedModels(ctx,c);if err!=nil{return "",err}
  if len(models)==0||c.Key==""{return "",errors.New("No approved provider configured")}
  attempts:=0
  var last error
@@ -121,11 +159,13 @@ func(r *researchService) requestProviderPool(ctx context.Context,c researchProvi
  _,saveErr:=r.db.ExecContext(save,`INSERT INTO research_provider_health(model,cooldown_until,outcome,updated_at,attempts,successes)
  VALUES(?,?,?,?,1,?) ON CONFLICT(model) DO UPDATE SET cooldown_until=excluded.cooldown_until,outcome=excluded.outcome,updated_at=excluded.updated_at,attempts=attempts+1,successes=successes+excluded.successes`,healthKey,time.Now().Add(delay).Unix(),outcome,time.Now().Unix(),success)
  if retryID!=0{state:="failed";if callErr==nil{state="completed"};if ctx.Err()!=nil{state="interrupted"};_,e:=r.db.ExecContext(save,"UPDATE research_objective_steps SET state=?,result=? WHERE id=?",state,healthKey+": "+outcome,retryID);if saveErr==nil{saveErr=e}}
+ if saveErr==nil{saveErr=r.updateProviderCircuit(save,c,callErr)}
  stop()
  if saveErr!=nil{return "",saveErr}
  if callErr==nil{return raw,nil}
  last=callErr
  if !retry{return "",callErr}
+ if reason,e:=r.providerReady(ctx,c);e!=nil{return "",e}else if reason!=""{return "",callErr}
  }
  if last!=nil{return "",last}
  return "",errors.New("All approved models are cooling down")

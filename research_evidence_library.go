@@ -141,7 +141,9 @@ func(r *researchService) evidenceIndexStep(parent context.Context)error{
  // One bounded chunk per research cycle; no full scan or additional goroutine.
  var id string
  err:=r.db.QueryRowContext(ctx,"SELECT id FROM research_evidence_files WHERE state IN ('pending','indexing') ORDER BY CASE WHEN id LIKE 'load-%' THEN 0 ELSE 1 END,CASE WHEN state='pending' THEN 0 ELSE 1 END,indexed,id LIMIT 1").Scan(&id)
- if errors.Is(err,sql.ErrNoRows){return nil};if err!=nil{return err}
+ if errors.Is(err,sql.ErrNoRows){
+  for _,f:=range historicalEvidenceFiles{var state string;if e:=r.db.QueryRowContext(ctx,"SELECT state FROM research_evidence_files WHERE id=?",f.ID).Scan(&state);e!=nil{return e};if state!="missing"&&state!="unreadable"{continue};h,e:=os.Open(f.Path);if e!=nil{continue};h.Close();return r.indexEvidenceFile(ctx,f)};return nil
+ };if err!=nil{return err}
  for _,f:=range historicalEvidenceFiles{if f.ID==id{return r.indexEvidenceFile(ctx,f)}}
  return nil
 }

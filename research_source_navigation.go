@@ -2,6 +2,7 @@ package main
 
 import (
  "context"
+ "database/sql"
  "encoding/json"
  "errors"
  "strings"
@@ -17,7 +18,7 @@ func(r *researchService) discoveredRepository(ctx context.Context,objective int6
  var empty technicalRepository
  parts:=strings.Split(name,"/")
  if len(parts)!=2||!validTechnicalSegment(parts[0])||!validTechnicalSegment(parts[1]){return empty,errors.New("invalid repository")}
- rows,err:=r.db.QueryContext(ctx,"SELECT result FROM research_objective_steps WHERE objective_id=? AND kind='search' AND state='completed' ORDER BY id DESC LIMIT 20",objective)
+ rows,err:=r.db.QueryContext(ctx,"SELECT result FROM research_objective_steps WHERE kind='search' AND state='completed' ORDER BY id DESC LIMIT 100")
  if err!=nil{return empty,err};defer rows.Close()
  for rows.Next(){var raw string;if err=rows.Scan(&raw);err!=nil{return empty,err};var repos []technicalRepository;if json.Unmarshal([]byte(raw),&repos)!=nil{continue};for _,v:=range repos{if v.Name==name{return v,nil}}}
  if err=rows.Err();err!=nil{return empty,err};return empty,errors.New("repository not returned by this investigation's search")
@@ -27,6 +28,8 @@ func(r *researchService) technicalFiles(ctx context.Context,objective int64,name
  repo,err:=r.discoveredRepository(ctx,objective,name);if err!=nil{return out,err}
  // Resolve HEAD through the fixed GitHub API; no user-controlled host.
  if repo.DefaultBranch==""{return out,errors.New("missing default branch")}
+ cached,err:=r.db.QueryContext(ctx,"SELECT result FROM research_objective_steps WHERE kind='files' AND state='completed' AND datetime(created_at)>datetime('now','-7 days') ORDER BY id DESC LIMIT 100");if err!=nil{return out,err}
+ for cached.Next(){var raw string;if err=cached.Scan(&raw);err!=nil{cached.Close();return out,err};var v technicalFileList;if json.Unmarshal([]byte(raw),&v)==nil&&v.Repository==name&&technicalRevision.MatchString(v.Revision){cached.Close();return v,nil}};err=cached.Err();cached.Close();if err!=nil{return out,err}
  raw,err:=technicalGet(ctx,"https://api.github.com/repos/"+name+"/commits?per_page=1",128*1024);if err!=nil{return out,err}
  var commits []struct{SHA string `json:"sha"`}
  if json.Unmarshal(raw,&commits)!=nil||len(commits)!=1||!technicalRevision.MatchString(commits[0].SHA){return out,errors.New("could not pin repository revision")}
@@ -56,13 +59,17 @@ type retrievedSource struct{
 func(r *researchService) fetchObjectiveDocument(ctx context.Context,objective int64,name,revision,path string)(retrievedSource,error){
  var out retrievedSource
  if _,err:=r.discoveredRepository(ctx,objective,name);err!=nil{return out,err}
- rows,err:=r.db.QueryContext(ctx,"SELECT result FROM research_objective_steps WHERE objective_id=? AND kind='files' AND state='completed' ORDER BY id DESC LIMIT 20",objective)
+ rows,err:=r.db.QueryContext(ctx,"SELECT result FROM research_objective_steps WHERE kind='files' AND state='completed' ORDER BY id DESC LIMIT 100")
  if err!=nil{return out,err}
  found:=false
  for rows.Next(){var raw string;if err=rows.Scan(&raw);err!=nil{rows.Close();return out,err};var list technicalFileList;if json.Unmarshal([]byte(raw),&list)==nil&&list.Repository==name&&list.Revision==revision{for _,p:=range list.Paths{if p==path{found=true;break}}}}
  err=rows.Err();rows.Close();if err!=nil{return out,err};if !found{return out,errors.New("document must come from a pinned file list")}
  parts:=strings.Split(name,"/")
- doc,err:=retrieveTechnicalDocument(ctx,parts[0],parts[1],revision,path);if err!=nil{return out,err}
+ target:="https://raw.githubusercontent.com/"+name+"/"+revision+"/"+path
+ var doc technicalDocument;doc.URL=target;doc.Revision=revision
+ err=r.db.QueryRowContext(ctx,"SELECT d.sha256,d.body,d.retrieved_at FROM research_source_documents d JOIN research_objective_sources s ON s.id=d.source_id WHERE s.url=? AND s.revision=? AND s.verification='retrieved' LIMIT 1",target,revision).Scan(&doc.SHA256,&doc.Text,&doc.RetrievedAt)
+ if errors.Is(err,sql.ErrNoRows){doc,err=retrieveTechnicalDocument(ctx,parts[0],parts[1],revision,path)}
+ if err!=nil{return out,err}
  // Keep the complete document locally. Retrieval verifies provenance, not
  // semantic correctness or vehicle compatibility.
  _,err=r.db.ExecContext(ctx,`INSERT OR IGNORE INTO research_objective_sources(objective_id,url,revision,applicability,finding,verification)
