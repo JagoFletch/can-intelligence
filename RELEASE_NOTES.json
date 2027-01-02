@@ -1,8 +1,9 @@
 {
-  "version": "0.10.10",
+  "version": "0.10.11",
   "changes": [
-    "Add starter battery SoC diagnostic to Research / Your tasks / Perform a test",
-    "Include pending battery test in task badge and display reading or retry status",
-    "Retain manual initiation and existing diagnostic safety checks"
+    "New dedicated AI tab with blue brain icon and visible activity charts",
+    "Move AI status, providers, usage, settings and decision logs into AI tab",
+    "Modernise Research and Vehicle/CAN workspace tabs with flat icon navigation",
+    "Keep existing investigation, task and evidence controls and keyboard navigation"
   ]
 }
