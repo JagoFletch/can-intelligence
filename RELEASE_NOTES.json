@@ -1,11 +1,10 @@
 {
-  "version": "0.9.1",
+  "version": "0.9.2",
   "changes": [
-    "Task-oriented navigation and function search",
-    "Fuel and parking calibration together",
-    "Research tasks separate from data and results",
-    "Dedicated advanced diagnostic tools",
-    "Compact Select and Resume controls",
-    "Direct Wi-Fi settings links and navigation compatibility fix"
+    "Three main destinations: Vehicle, CAN tools and Research",
+    "Vehicle dashboard, calibration and places together",
+    "Raw CAN monitoring and signal library together",
+    "Three research sections: Investigate, Your tasks and Results",
+    "AI settings and activity history available on demand"
   ]
 }
