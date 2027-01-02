@@ -1,10 +1,8 @@
 {
-  "version": "0.9.5",
+  "version": "0.9.6",
   "changes": [
-    "Automatic investigation scheduling and priorities",
-    "Your selected subject takes precedence",
-    "Blocked investigations no longer stop other research",
-    "Evidence milestones and completed step counts",
-    "Short activity and stop reasons"
+    "Export all recorded AI decisions from Research / Results",
+    "Full reasons, requests, results and provider retries",
+    "Download directly to your phone without SSH"
   ]
 }

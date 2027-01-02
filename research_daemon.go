@@ -40,6 +40,7 @@ func runResearchDaemon(sourcePath string)error{
  state:=startup.Load().(researchStartupStatus)
  r.handleResearchWarmupStatus(w,req,state)
  })
+ mux.HandleFunc("/internal/decision-export",func(w http.ResponseWriter,req *http.Request){r.handleDecisionExport(w,req,path)})
  mux.HandleFunc("/internal/validated-decoders",r.handleRegisteredDecoders)
  mux.HandleFunc("/internal/provider-admin",func(w http.ResponseWriter,req *http.Request){if !ready.Load(){writeJSON(w,503,map[string]string{"error":"Research waiting for startup checks"});return};r.handleProviderAdmin(w,req)})
  mux.HandleFunc("/internal/exchange",func(w http.ResponseWriter,req *http.Request){if !ready.Load(){writeJSON(w,503,map[string]string{"error":"Research warming up"});return};r.handleResearchExchange(w,req)})
