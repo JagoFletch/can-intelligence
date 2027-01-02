@@ -6,11 +6,15 @@ const main = fs.readFileSync('main.go', 'utf8');
 assert.ok(main.includes('id="research-task-bell"'),'Global task notification bell');
 assert.ok(main.includes('id="research-task-badge"'),'Global pending-task count');
 assert.ok(!main.includes('id="research-user-title"'),'Duplicate user workboard removed');
-const taskCountSource=main.match(/function researchTaskCounts\(s\)\{[\s\S]*?\n\}/);
+const taskCountSource=main.match(/function researchTaskCounts\(s,battery\)\{[\s\S]*?\n\}/);
 assert.ok(taskCountSource,'Task count logic exists');
 const countTasks=vm.runInNewContext('('+taskCountSource[0]+')');
 assert.equal(countTasks({observations:[{}],experiments:[{id:1,completed:true},{id:2},{id:3}],active_run:{candidate_id:3},validation_candidates:[{registered:true},{registered:false,validation:{eligible:false}},{registered:false,validation:{eligible:true}}]}).total,4,'Only unresolved actionable tasks are counted');
 assert.equal(countTasks({}).total,0,'Empty inbox has no badge');
+assert.equal(countTasks({},{completed:false,running:false}).total,1,'Pending battery diagnostic counts as one task');
+assert.equal(countTasks({},{completed:false,running:true}).total,0,'Running battery diagnostic is not pending');
+assert.equal(countTasks({},{completed:true,running:false}).total,0,'Completed battery diagnostic is not pending');
+assert.equal(countTasks({},null).total,0,'Unavailable battery status does not fabricate a task');
 
 const settingsHTML=fs.readFileSync('web/network-settings.html','utf8');
 assert.equal((settingsHTML.match(/id="ota-progress"/g)||[]).length,1,'One shared update progress bar');
@@ -258,6 +262,7 @@ const apiData={
     server_time:'2026-12-11T12:00:00Z',interface_exists:false,interface_state:'Not present'
   },
   '/api/parking':{ready:false},
+  '/api/battery/refresh':{running:false,completed:false,retry_after_seconds:0,status:''},
   '/api/research/status':{ready:true,enabled:false,objectives:[],observations:[],script_reviews:[],validation_candidates:[],registered_decoders:[],experiments:[]},
   ...Object.fromEntries([0,1,2,3].map(i=>['/api/parking/calibration?sensor='+i,{samples:[],knots:[],saved_at:''}])),
   '/api/activity-preferences':{default_mode:'control'},

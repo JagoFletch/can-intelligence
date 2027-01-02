@@ -1942,9 +1942,9 @@ $('research-battery-start').onclick=async()=>{
  catch(e){setText('research-battery-task-note',e.message);}
  finally{researchBatterySubmitting=false;await readResearchBatteryTask();await refreshResearch();}
 };
-function researchTaskCounts(s){
+function researchTaskCounts(s,battery){
  const questions=(s.observations||[]).length;
- const tests=(s.experiments||[]).filter(e=>!e.completed&&e.id!==s.active_run?.candidate_id).length+(researchBatteryStatus&&!researchBatteryStatus.completed&&!researchBatteryStatus.running?1:0);
+ const tests=(s.experiments||[]).filter(e=>!e.completed&&e.id!==s.active_run?.candidate_id).length+(battery&&!battery.completed&&!battery.running?1:0);
  const measurements=(s.validation_candidates||[]).filter(c=>!c.registered&&!c.validation?.eligible).length;
  const approvals=(s.validation_candidates||[]).filter(c=>!c.registered&&c.validation?.eligible).length;
  return {questions,tests,measurements,approvals,total:questions+tests+measurements+approvals};
@@ -1952,7 +1952,7 @@ function researchTaskCounts(s){
 function renderResearchTaskBadge(s){
  const badge=$('research-task-badge'),bell=$('research-task-bell');
  if(s.ready===false){badge.hidden=true;bell.title='Research task status unavailable';bell.setAttribute('aria-label',bell.title);return;}
- const c=researchTaskCounts(s);
+ const c=researchTaskCounts(s,researchBatteryStatus);
  badge.textContent=String(c.total);badge.hidden=c.total===0;
  bell.title=c.total?c.total+' research tasks waiting':'No research tasks waiting';
  bell.setAttribute('aria-label',bell.title);

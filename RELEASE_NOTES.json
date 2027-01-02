@@ -1,9 +1,8 @@
 {
-  "version": "0.10.11",
+  "version": "0.10.12",
   "changes": [
-    "New dedicated AI tab with blue brain icon and visible activity charts",
-    "Move AI status, providers, usage, settings and decision logs into AI tab",
-    "Modernise Research and Vehicle/CAN workspace tabs with flat icon navigation",
-    "Keep existing investigation, task and evidence controls and keyboard navigation"
+    "Fix interface contract failure by passing battery task status explicitly",
+    "Add regression coverage for pending, running, completed and unavailable battery tests",
+    "Retain the dedicated AI tab and redesigned navigation"
   ]
 }
