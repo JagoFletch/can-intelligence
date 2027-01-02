@@ -27,6 +27,7 @@ func initObjectiveScripts(db *sql.DB)error{
  request TEXT NOT NULL,state TEXT NOT NULL DEFAULT 'queued' CHECK(state IN ('queued','running','completed','failed','interrupted')),
  local_result TEXT NOT NULL DEFAULT '',created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
  UNIQUE(objective_id,request));
+ CREATE TABLE IF NOT EXISTS research_script_diagnostics(script_id INTEGER PRIMARY KEY,category TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS research_objective_scripts_state ON research_objective_scripts(state,id);
  CREATE INDEX IF NOT EXISTS research_objective_scripts_hypothesis ON research_objective_scripts(hypothesis_id,state);
  UPDATE research_objective_scripts SET state='interrupted' WHERE state='running';`)
@@ -75,7 +76,7 @@ func(r *researchService) runObjectiveScript(parent context.Context,executor rese
  if active,err:=r.activeRun(parent);err!=nil||active!=nil{r.mu.Unlock();return false,err}
  ctx,cancel:=context.WithTimeout(parent,30*time.Second)
  var id,objective int64;var raw string
- err:=r.db.QueryRowContext(ctx,"SELECT id,objective_id,request FROM research_objective_scripts WHERE state='queued' AND objective_id=(SELECT objective_id FROM research_selection WHERE id=1) ORDER BY id LIMIT 1").Scan(&id,&objective,&raw)
+ err:=r.db.QueryRowContext(ctx,"SELECT s.id,s.objective_id,s.request FROM research_objective_scripts s JOIN research_objectives o ON o.id=s.objective_id JOIN research_objective_hypotheses h ON h.id=s.hypothesis_id AND h.objective_id=o.id WHERE s.state='queued' AND o.state IN ('queued','researching','testing') AND h.state='candidate' ORDER BY CASE WHEN o.id=(SELECT objective_id FROM research_selection WHERE id=1) THEN 0 ELSE 1 END,o.priority DESC,s.id LIMIT 1").Scan(&id,&objective,&raw)
  if err!=nil{cancel();r.mu.Unlock();if errors.Is(err,sql.ErrNoRows){return false,nil};return true,err}
  // Recheck the execution allowance if the setting changed after queuing.
  var allowed bool
@@ -90,6 +91,7 @@ func(r *researchService) runObjectiveScript(parent context.Context,executor rese
  defer func(){cancel();r.mu.Lock();r.cancel=nil;if r.enabled{r.state="gathering"};r.mu.Unlock()}()
  var req objectiveScriptRequest
  var output json.RawMessage
+ attempted:=false
  if err=json.Unmarshal([]byte(raw),&req);err==nil{
  var h passiveHypothesis
  h,err=r.scriptHypothesis(ctx,objective,req.HypothesisID,req.Query)
@@ -107,7 +109,7 @@ func(r *researchService) runObjectiveScript(parent context.Context,executor rese
  for _,f:=range data.Frames{t,e:=time.Parse(time.RFC3339Nano,f.Timestamp);if e!=nil{continue};if base.IsZero(){base=t};samples=append(samples,sample{f.Data,t.Sub(base).Seconds(),f.DLC})}
  if len(samples)==0{err=errors.New("no usable evidence")}else{
  input,e:=json.Marshal(map[string]any{"hypothesis":h,"samples":samples,"truncated":data.Truncated})
- if e!=nil{err=e}else{endActivity:=r.beginActivity("script");output,err=executor.execute(ctx,req.Script,input);endActivity()}
+ if e!=nil{err=e}else{attempted=true;endActivity:=r.beginActivity("script");output,err=executor.execute(ctx,req.Script,input);endActivity()}
  }
  }
  }
@@ -118,6 +120,9 @@ func(r *researchService) runObjectiveScript(parent context.Context,executor rese
  r.mu.Lock();defer r.mu.Unlock()
  if !r.enabled||parent.Err()!=nil||ctx.Err()==context.Canceled{state="interrupted";local=""}
  finish,done:=context.WithTimeout(context.Background(),2*time.Second);defer done()
- _,saveErr:=r.db.ExecContext(finish,"UPDATE research_objective_scripts SET state=?,local_result=? WHERE id=?",state,local,id)
- return true,saveErr
+ category:=researchScriptCategory(state,attempted,err)
+ tx,saveErr:=r.db.BeginTx(finish,nil);if saveErr!=nil{return true,saveErr};defer tx.Rollback()
+ if _,saveErr=tx.ExecContext(finish,"UPDATE research_objective_scripts SET state=?,local_result=? WHERE id=?",state,local,id);saveErr!=nil{return true,saveErr}
+ if _,saveErr=tx.ExecContext(finish,"INSERT OR REPLACE INTO research_script_diagnostics VALUES(?,?)",id,category);saveErr!=nil{return true,saveErr}
+ return true,tx.Commit()
 }

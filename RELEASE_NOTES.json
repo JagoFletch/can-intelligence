@@ -1,9 +1,9 @@
 {
-  "version": "0.10.8",
+  "version": "0.10.9",
   "changes": [
-    "Redesign AI health and usage as a readable mobile-friendly dashboard",
-    "Show plain-English provider statuses and automatic retry explanations",
-    "Display daily requests, successful responses and evidence-producing actions",
-    "Keep model diagnostics and detailed token accounting under Technical details"
+    "Execute eligible Python scripts without manual investigation selection",
+    "Show Python queue state and safe failure explanations",
+    "Separate built-in candidate analysis from Python activity",
+    "Keep cloud AI only on the current test machine"
   ]
 }

@@ -36,7 +36,7 @@ func(r *researchService) localHypothesisStep(parent context.Context)(bool,error)
    if err!=nil{return false,err};if exists!=0{continue}
    finish:=r.showOperation("Testing recorded CAN candidate locally",c.objective)
    q:=investigationQuery{Interface:c.h.Interface,CANID:c.h.CANID,Extended:c.h.Extended,CaptureID:cap.ID,FirstFrame:start,LastFrame:end,Limit:512}
-   stats,e:=r.testPassiveHypothesis(ctx,c.objective,c.id,q);finish()
+   endActivity:=r.beginActivity("built_in");stats,e:=r.testPassiveHypothesis(ctx,c.objective,c.id,q);endActivity();finish()
    if e!=nil{return false,e}
    if err=r.assessRangeWindow(ctx,c.objective,stats);err!=nil{return false,err}
    request,_:=json.Marshal(objectiveDecision{Action:"sample",HypothesisID:c.id,Query:&q})

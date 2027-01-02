@@ -2211,13 +2211,13 @@ function renderResearchProviderHealth(items,serverTime,cards,usage){
  if(!health.length)technical.append(healthElement('p','metric-note','No model request history recorded.'));
  for(const item of health){const row=healthElement('p','');row.append(healthElement('strong','',item.model));const remaining=Math.max(0,Number(item.cooldown_until)-now);const detail=healthElement('span','metric-note',item.outcome+' · '+healthInteger(item.successes)+' / '+healthInteger(item.attempts)+' successful responses'+(remaining>0?' · Retry in '+Math.ceil(remaining/60)+' min':''));detail.style.display='block';row.append(detail);technical.append(row);}
 }
-function renderResearchActivityHistory(history){
+function renderResearchActivityHistory(history,python){
  const root=$('research-activity-history');root.replaceChildren();
  const heading=document.createElement('h4');heading.textContent='Research activity · last 24 hours';root.append(heading);
  if(!history||!Array.isArray(history.llm)||!Array.isArray(history.script)){const p=document.createElement('p');p.className='metric-note';p.textContent='Activity history unavailable.';root.append(p);return;}
  const ns='http://www.w3.org/2000/svg',n=history.llm.length;
  if(n!==1440||history.script.length!==n||history.bucket_ms!==60000)return;
- for(const [label,values,color] of [['Cloud LLM requests',history.llm,'#478cff'],['Local LLM inference',Array.isArray(history.local_llm)&&history.local_llm.length===n?history.local_llm:Array(n).fill(0),'#ff9500'],['Local Python scripts',history.script,'#35ef60']]){
+ for(const [label,values,color] of [['Cloud LLM requests',history.llm,'#478cff'],['Built-in local candidate tests',Array.isArray(history.built_in)&&history.built_in.length===n?history.built_in:Array(n).fill(0),'#a9baf5'],['Local Python scripts',history.script,'#80c6be']]){
  const total=values.reduce((a,b)=>a+Math.max(0,Math.min(60000,Number(b)||0)),0);
  const title=document.createElement('p');title.style.margin='12px 0 5px';title.textContent=label+' · '+Math.round(total/1000)+' seconds active';root.append(title);
  const chart=document.createElementNS(ns,'svg');chart.setAttribute('viewBox','0 0 360 42');chart.setAttribute('role','img');chart.setAttribute('aria-label',label+' activity during the past 24 hours');chart.style.width='100%';chart.style.display='block';
@@ -2228,7 +2228,8 @@ function renderResearchActivityHistory(history){
  const axis=document.createElement('div');axis.style.display='flex';axis.style.justifyContent='space-between';axis.className='metric-note';
  for(const label of ['24h ago','18h','12h','6h','Now']){const tick=document.createElement('span');tick.textContent=label;axis.append(tick);}root.append(axis);
  }
- const note=document.createElement('p');note.className='metric-note';note.textContent='Bar height indicates active time in each four-minute period. Blank periods indicate no recorded activity; tracking starts with this version.';root.append(note);
+ if(python){const block=document.createElement('div');block.className='panel';block.style.margin='12px 0';block.style.padding='12px';const title=document.createElement('strong');title.textContent='Python: '+python.state;const detail=document.createElement('p');detail.className='metric-note';detail.textContent=python.detail;const counts=document.createElement('p');counts.className='metric-note';counts.textContent=(python.queued||0)+' queued · '+(python.completed||0)+' completed · '+(python.failed||0)+' failed (all time)';block.append(title,detail,counts);root.append(block);}
+ const note=document.createElement('p');note.className='metric-note';note.textContent='Bar height indicates active time in each four-minute period. Built-in candidate testing and Python are local analysis, not local AI inference. Local LLM inference is not used on this test machine.';root.append(note);
 }
 let researchLimitDirty=false;
 function renderResearchLimit(s){
@@ -2640,7 +2641,7 @@ async function refreshResearch(){
  researchStarting=s.state==='starting'&&s.control_ready===true;
  researchLastRefresh=Date.now();
  renderResearchAgent(s);
- renderResearchActivityHistory(s.activity_history);
+ renderResearchActivityHistory(s.activity_history,s.python_status);
  renderResearchProviderHealth(s.provider_health,s.server_time,s.provider_cards,s.usage);
  renderResearchUsage(s.usage,s.provider_settings);
  updateResearchProviderForm(s);

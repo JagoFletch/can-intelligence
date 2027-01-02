@@ -49,6 +49,7 @@ type researchStatus struct {
  LLMActive bool `json:"llm_active"`
  LocalLLMActive bool `json:"local_llm_active"`
  ScriptActive bool `json:"script_active"`
+ PythonStatus researchPythonStatus `json:"python_status"`
  ActivityHistory researchActivityHistory `json:"activity_history"`
  LLMConfigured bool `json:"llm_configured"`
  ProviderSettings researchProviderSettings `json:"provider_settings"`
@@ -155,6 +156,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s.LLMActive=r.activityKind=="llm"
  s.LocalLLMActive=r.activityKind=="local_llm"
  s.ScriptActive=r.activityKind=="script"
+ s.PythonStatus,err=r.pythonStatus(ctx);if err!=nil{return s,err}
  s.ActivityHistory,err=r.activityHistory(ctx,time.Now().UnixMilli());if err!=nil{return s,err}
  s.ProviderHealth,err=r.providerHealth(ctx);if err!=nil{return s,err}
  s.Usage,err=r.usageStatus(ctx);if err!=nil{return s,err}
