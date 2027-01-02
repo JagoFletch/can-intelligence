@@ -1,10 +1,8 @@
 {
-  "version": "0.9.8",
+  "version": "0.9.9",
   "changes": [
-    "Provider cards with live availability and add button",
-    "Independent Groq and Google AI Studio accounts",
-    "Automatically choose available provider by reliability",
-    "Separate daily allowances and protected credential storage",
-    "Keep existing OpenRouter and paid safeguards"
+    "Always show Groq, Google AI Studio and OpenRouter cards",
+    "Tap unconfigured providers to add an API key",
+    "Clear secure-access and research-pause instructions"
   ]
 }
