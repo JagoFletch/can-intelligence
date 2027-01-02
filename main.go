@@ -1295,8 +1295,8 @@ main{width:min(calc(100% - 48px),1160px);padding:24px 0 48px}
 #signal-activity .activity-mode-button.session-action{min-height:56px;width:56px;min-width:56px;flex-basis:56px}
 #signal-activity .activity-mode-switch .activity-mode-button{min-height:52px;min-width:52px}
 #signal-activity #manual-grid-workspace>.signal-activity-toolbar>button{min-height:48px;font-size:14px;border-radius:12px}
-#research button{min-height:48px;font-size:14px}
-#research .research-card,#research .research-page>.panel,#research .research-page>details{background:var(--surface)}
+:is(#research,#app-preferences) button{min-height:48px;font-size:14px}
+:is(#research,#app-preferences) .research-card,:is(#research,#app-preferences) .research-page>.panel,:is(#research,#app-preferences) .research-page>details{background:var(--surface)}
 #research-ai-indicator{min-height:0!important;min-width:0;width:24px;height:24px;padding:0!important;background:transparent!important}
 @media(max-width:680px){
  header{min-height:60px;padding:6px 16px}h1{font-size:17px}
@@ -1345,7 +1345,7 @@ nav{background:rgba(35,42,54,.70);border:1px solid var(--line);box-shadow:0 8px 
 nav button:not(.grid-squircle){border:0;background:transparent}
 nav button.active,nav button[aria-current=page]{background:var(--accent-soft);color:#e3efff;box-shadow:inset 0 1px 0 rgba(224,238,255,.16)}
 .odo-block{background:radial-gradient(ellipse at 95% 100%,rgba(143,185,240,.16),transparent 65%),linear-gradient(145deg,rgba(216,231,255,.12),rgba(140,159,189,.035))}
-#research .research-card,#research .research-page>.panel,#research .research-page>details{background:var(--surface)}
+:is(#research,#app-preferences) .research-card,:is(#research,#app-preferences) .research-page>.panel,:is(#research,#app-preferences) .research-page>details{background:var(--surface)}
 @media(max-width:680px){nav{bottom:max(8px,env(safe-area-inset-bottom));border-radius:24px;padding:6px}main{padding-bottom:calc(160px + env(safe-area-inset-bottom))}}
 @media(orientation:landscape) and (max-height:550px){nav{bottom:auto;border-radius:18px}main{padding-bottom:24px}}
 @supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){nav,.site-top{background:#252d39}}
@@ -1404,9 +1404,9 @@ button:not(.grid-squircle):not(.bit-grid-cell){font-weight:500}
 
 nav[aria-label="Primary navigation"]{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:56px;grid-auto-rows:56px}
 nav[aria-label="Primary navigation"]>.secondary-destination{display:none!important}
-#research .research-status-detail{margin:10px 0;border:0;padding:0}
-#research .research-main-switch{margin:10px 0}
-#research .research-main-switch .research-switch{padding:4px 12px;border:1px solid rgba(180,205,240,.2);border-radius:14px}
+:is(#research,#app-preferences) .research-status-detail{margin:10px 0;border:0;padding:0}
+:is(#research,#app-preferences) .research-main-switch{margin:10px 0}
+:is(#research,#app-preferences) .research-main-switch .research-switch{padding:4px 12px;border:1px solid rgba(180,205,240,.2);border-radius:14px}
 #can-advanced-tools{margin:16px 0;padding:14px}
 @media(max-width:680px){nav[aria-label="Primary navigation"]{grid-template-columns:repeat(3,minmax(0,1fr));grid-template-rows:57px;grid-auto-rows:57px}main{padding-bottom:calc(90px + env(safe-area-inset-bottom))!important}}
 
@@ -1414,108 +1414,122 @@ nav[aria-label="Primary navigation"]>.secondary-destination{display:none!importa
 .compact-tool>summary,#can-advanced-tools>summary{font-weight:600;min-height:44px;padding:9px 0;cursor:pointer}
 .compact-tool[open]>summary{margin-bottom:8px}
 #parking-calibration-heading>.calibration-panel{margin:10px 0}
-#research .workboard{margin:8px 0}
-#research .research-status-detail{font-size:12px}
-#research .research-page>details>summary{font-size:14px;min-height:44px}
+:is(#research,#app-preferences) .workboard{margin:8px 0}
+:is(#research,#app-preferences) .research-status-detail{font-size:12px}
+:is(#research,#app-preferences) .research-page>details>summary{font-size:14px;min-height:44px}
 
 #research-task-bell{position:relative;flex:none;width:44px;height:44px;min-height:44px;display:grid;place-items:center;padding:0;border:0;background:transparent;box-shadow:none;color:var(--text);border-radius:14px}
 #research-task-bell svg{width:23px;height:23px}
 #research-task-badge{position:absolute;top:1px;right:0;min-width:20px;height:20px;padding:0 4px;border-radius:20px;background:#efb45f;color:#24170b;border:2px solid #19212d;display:grid;place-items:center;font-size:10px;font-weight:750;font-variant-numeric:tabular-nums;line-height:1}
 #research-task-badge[hidden]{display:none!important}
-#research .workboard{grid-template-columns:1fr}
-#research .research-inline-switch{margin:0 0 8px!important;min-height:44px;border-bottom:1px solid rgba(180,205,240,.15)}
-#research .research-choice-heading{margin:12px 0 4px}
-#research .research-choice-heading h3{margin:0 0 3px}
-#research .research-task-section{margin:12px 0 18px}
-#research .research-task-section>h3,#research-page-evidence>h3{margin:16px 0 6px;font-size:15px}
-#research .research-task-section form{border-left:3px solid rgba(255,195,113,.55)}
-#research .research-task-section details>summary{font-size:13px}
-#research .research-results-list{padding:8px 12px}
+:is(#research,#app-preferences) .workboard{grid-template-columns:1fr}
+:is(#research,#app-preferences) .research-inline-switch{margin:0 0 8px!important;min-height:44px;border-bottom:1px solid rgba(180,205,240,.15)}
+:is(#research,#app-preferences) .research-choice-heading{margin:12px 0 4px}
+:is(#research,#app-preferences) .research-choice-heading h3{margin:0 0 3px}
+:is(#research,#app-preferences) .research-task-section{margin:12px 0 18px}
+:is(#research,#app-preferences) .research-task-section>h3,#research-page-evidence>h3{margin:16px 0 6px;font-size:15px}
+:is(#research,#app-preferences) .research-task-section form{border-left:3px solid rgba(255,195,113,.55)}
+:is(#research,#app-preferences) .research-task-section details>summary{font-size:13px}
+:is(#research,#app-preferences) .research-results-list{padding:8px 12px}
 
-#research .provider-card-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
-#research .provider-card-header h3{margin:0;font-size:18px;font-weight:650}
-#research #research-provider-add{display:grid;place-items:center;width:44px;height:44px;padding:0;background:transparent;border:0;box-shadow:none;color:inherit}
-#research #research-provider-cards{display:grid;gap:10px;margin:12px 0 16px}
-#research .provider-pool-card{display:flex;align-items:center;text-align:left;width:100%;gap:12px;padding:15px 12px;border:1px solid rgba(160,184,214,.08);border-radius:14px;background:rgba(51,68,92,.48);box-shadow:none;min-height:68px;color:inherit}
-#research .provider-mark{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:rgba(255,255,255,.10);font-size:20px;font-weight:750;flex:none}
-#research .provider-mark[data-provider=groq]{color:#ff9c80}
-#research .provider-mark[data-provider=google]{color:#9bbdff}
-#research .provider-card-copy{min-width:0;flex:1;display:grid;gap:4px}
-#research .provider-card-copy strong{font-size:14px;font-weight:650}
-#research .provider-card-copy small{font-size:12px;color:#b6c4d7;line-height:1.3}
-#research .provider-card-state{font-size:11px;color:#efb45f;max-width:85px;text-align:right;line-height:1.2}
-#research .provider-card-state[data-ready=true]{color:#80c6be}
-#research .provider-free-row{display:flex;align-items:center;gap:8px;font-size:13px;color:#80c6be;padding:8px 0 12px}
-#research .provider-free-row strong{margin-left:auto;font-weight:600}
-#research #research-provider-editor{width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 40px);overflow:auto;padding:20px;border:1px solid #40526a;border-radius:20px;background:#19212d;color:#edf3fa;box-shadow:0 18px 75px #0008;margin:auto;box-sizing:border-box}
-#research #research-provider-editor::backdrop{background:rgba(5,12,22,.70);backdrop-filter:blur(5px)}
-#research #research-provider-editor:not([open]),#research #research-provider-form[hidden],#research #research-extra-provider-form[hidden],#research #research-provider-editor [hidden]{display:none!important}
-#research .provider-editor-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}
-#research .provider-editor-heading h3{font-size:20px;margin:0}
-#research #research-provider-close{width:44px;height:44px;padding:0;font-size:24px;background:transparent;border:0;box-shadow:none}
-#research #research-provider-editor form{display:grid;gap:8px;margin:0}
-#research #research-provider-editor label{margin:4px 0 0;font-size:13px}
-#research #research-provider-editor input:not([type=checkbox]),#research #research-provider-editor select{min-height:44px;width:100%;box-sizing:border-box;font-size:16px}
-#research .provider-key-row{display:flex;align-items:center;gap:6px}
-#research .provider-key-row input{flex:1;min-width:0}
-#research .provider-key-row button{flex:none;min-height:44px}
-#research #research-extra-key-link,#research #research-provider-link{font-size:12px}
-#research #research-extra-save,#research #research-provider-save{background:#416481;margin-top:8px;min-height:46px}
-#research .provider-remove{background:transparent;color:#f0a9a9;border:0;box-shadow:none;font-size:13px}
-#research .provider-editor-security{font-size:12px;color:#80c6be;text-align:center;margin:12px 0 0}
-#research #research-provider-editor .metric-note:empty{display:none}
-#research #research-health-panel{padding:14px;min-width:0}
-#research #research-health-panel>summary{font-weight:650;line-height:1.4}
-#research #research-health-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:15px 0 12px}
-#research .health-metric{background:rgba(130,159,193,.09);border:1px solid rgba(160,180,207,.15);border-radius:13px;padding:13px;min-width:0;display:grid;gap:5px}
-#research .health-caption{font-size:12px;color:#b9c7d9;line-height:1.4}
-#research .health-number{font-size:27px;font-weight:680;letter-spacing:-.7px;font-variant-numeric:tabular-nums;line-height:1.1;overflow-wrap:anywhere}
-#research #research-provider-health{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
-#research .health-provider{border:1px solid rgba(160,180,207,.2);background:rgba(21,33,50,.46);border-radius:15px;padding:14px;min-width:0;display:grid;gap:12px}
-#research .health-header{display:flex;align-items:center;gap:10px;min-width:0}
-#research .health-brand{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:rgba(148,170,202,.13);font-weight:750;font-size:19px;flex:none}
-#research .health-brand[data-provider=groq]{color:#ffad91}
-#research .health-brand[data-provider=google]{color:#a9c8ff}
-#research .health-name{display:grid;gap:3px;min-width:0;flex:1}
-#research .health-name strong{font-size:15px;line-height:1.2}
-#research .health-name small{font-size:12px;line-height:1.35;color:#b9c7d9;overflow-wrap:anywhere}
-#research .health-status{font-size:11px;line-height:1.25;font-weight:650;text-align:right;max-width:100px;color:#ecc28a}
-#research .health-status[data-state=ready]{color:#90d0cb}
-#research .health-status[data-state=unknown]{color:#c0ccdb}
-#research .health-line{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;line-height:1.4}
-#research .health-line strong{font-variant-numeric:tabular-nums;text-align:right;font-size:13px}
-#research .health-track{height:6px;border-radius:6px;background:rgba(148,170,202,.15);overflow:hidden}
-#research .health-fill{height:100%;border-radius:6px;background:#84b6dc}
-#research .health-fill[data-state=limited]{background:#d6ac75}
-#research .health-message{margin:0;color:#c1ccda;font-size:12px;line-height:1.5}
-#research .health-provider .health-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border-top:1px solid rgba(160,180,207,.15);padding-top:10px}
-#research .health-provider .health-metrics>div{display:grid;gap:3px}
-#research .health-provider .health-metrics strong{font-size:21px;font-variant-numeric:tabular-nums}
-#research #research-api-usage{margin-top:14px;display:grid;gap:7px}
-#research .research-health-technical{margin-top:14px;border-top:1px solid rgba(160,180,207,.18);padding-top:12px}
-#research .research-health-technical summary{font-size:13px;color:#c1ccda;cursor:pointer}
-#research .research-health-technical p{overflow-wrap:anywhere;line-height:1.45}
-#research #research-health-panel .metric-note:empty{display:none}
-@media(max-width:400px){#research #research-health-panel{padding:10px}#research .health-provider{padding:12px}#research .health-number{font-size:24px}}
+:is(#research,#app-preferences) .provider-card-header{display:flex;align-items:center;justify-content:space-between;gap:12px}
+:is(#research,#app-preferences) .provider-card-header h3{margin:0;font-size:18px;font-weight:650}
+:is(#research,#app-preferences) #research-provider-add{display:grid;place-items:center;width:44px;height:44px;padding:0;background:transparent;border:0;box-shadow:none;color:inherit}
+:is(#research,#app-preferences) #research-provider-cards{display:grid;gap:10px;margin:12px 0 16px}
+:is(#research,#app-preferences) .provider-pool-card{display:flex;align-items:center;text-align:left;width:100%;gap:12px;padding:15px 12px;border:1px solid rgba(160,184,214,.08);border-radius:14px;background:rgba(51,68,92,.48);box-shadow:none;min-height:68px;color:inherit}
+:is(#research,#app-preferences) .provider-mark{display:grid;place-items:center;width:26px;height:26px;border-radius:7px;background:rgba(255,255,255,.10);font-size:20px;font-weight:750;flex:none}
+:is(#research,#app-preferences) .provider-mark[data-provider=groq]{color:#ff9c80}
+:is(#research,#app-preferences) .provider-mark[data-provider=google]{color:#9bbdff}
+:is(#research,#app-preferences) .provider-card-copy{min-width:0;flex:1;display:grid;gap:4px}
+:is(#research,#app-preferences) .provider-card-copy strong{font-size:14px;font-weight:650}
+:is(#research,#app-preferences) .provider-card-copy small{font-size:12px;color:#b6c4d7;line-height:1.3}
+:is(#research,#app-preferences) .provider-card-state{font-size:11px;color:#efb45f;max-width:85px;text-align:right;line-height:1.2}
+:is(#research,#app-preferences) .provider-card-state[data-ready=true]{color:#80c6be}
+:is(#research,#app-preferences) .provider-free-row{display:flex;align-items:center;gap:8px;font-size:13px;color:#80c6be;padding:8px 0 12px}
+:is(#research,#app-preferences) .provider-free-row strong{margin-left:auto;font-weight:600}
+:is(#research,#app-preferences) #research-provider-editor{width:min(420px,calc(100vw - 32px));max-height:calc(100dvh - 40px);overflow:auto;padding:20px;border:1px solid #40526a;border-radius:20px;background:#19212d;color:#edf3fa;box-shadow:0 18px 75px #0008;margin:auto;box-sizing:border-box}
+:is(#research,#app-preferences) #research-provider-editor::backdrop{background:rgba(5,12,22,.70);backdrop-filter:blur(5px)}
+:is(#research,#app-preferences) #research-provider-editor:not([open]),:is(#research,#app-preferences) #research-provider-form[hidden],:is(#research,#app-preferences) #research-extra-provider-form[hidden],:is(#research,#app-preferences) #research-provider-editor [hidden]{display:none!important}
+:is(#research,#app-preferences) .provider-editor-heading{display:flex;align-items:center;justify-content:space-between;margin-bottom:15px}
+:is(#research,#app-preferences) .provider-editor-heading h3{font-size:20px;margin:0}
+:is(#research,#app-preferences) #research-provider-close{width:44px;height:44px;padding:0;font-size:24px;background:transparent;border:0;box-shadow:none}
+:is(#research,#app-preferences) #research-provider-editor form{display:grid;gap:8px;margin:0}
+:is(#research,#app-preferences) #research-provider-editor label{margin:4px 0 0;font-size:13px}
+:is(#research,#app-preferences) #research-provider-editor input:not([type=checkbox]),:is(#research,#app-preferences) #research-provider-editor select{min-height:44px;width:100%;box-sizing:border-box;font-size:16px}
+:is(#research,#app-preferences) .provider-key-row{display:flex;align-items:center;gap:6px}
+:is(#research,#app-preferences) .provider-key-row input{flex:1;min-width:0}
+:is(#research,#app-preferences) .provider-key-row button{flex:none;min-height:44px}
+:is(#research,#app-preferences) #research-extra-key-link,:is(#research,#app-preferences) #research-provider-link{font-size:12px}
+:is(#research,#app-preferences) #research-extra-save,:is(#research,#app-preferences) #research-provider-save{background:#416481;margin-top:8px;min-height:46px}
+:is(#research,#app-preferences) .provider-remove{background:transparent;color:#f0a9a9;border:0;box-shadow:none;font-size:13px}
+:is(#research,#app-preferences) .provider-editor-security{font-size:12px;color:#80c6be;text-align:center;margin:12px 0 0}
+:is(#research,#app-preferences) #research-provider-editor .metric-note:empty{display:none}
+:is(#research,#app-preferences) #research-health-panel{padding:14px;min-width:0}
+:is(#research,#app-preferences) #research-health-panel>summary{font-weight:650;line-height:1.4}
+:is(#research,#app-preferences) #research-health-overview{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px;margin:15px 0 12px}
+:is(#research,#app-preferences) .health-metric{background:rgba(130,159,193,.09);border:1px solid rgba(160,180,207,.15);border-radius:13px;padding:13px;min-width:0;display:grid;gap:5px}
+:is(#research,#app-preferences) .health-caption{font-size:12px;color:#b9c7d9;line-height:1.4}
+:is(#research,#app-preferences) .health-number{font-size:27px;font-weight:680;letter-spacing:-.7px;font-variant-numeric:tabular-nums;line-height:1.1;overflow-wrap:anywhere}
+:is(#research,#app-preferences) #research-provider-health{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,260px),1fr));gap:10px}
+:is(#research,#app-preferences) .health-provider{border:1px solid rgba(160,180,207,.2);background:rgba(21,33,50,.46);border-radius:15px;padding:14px;min-width:0;display:grid;gap:12px}
+:is(#research,#app-preferences) .health-header{display:flex;align-items:center;gap:10px;min-width:0}
+:is(#research,#app-preferences) .health-brand{display:grid;place-items:center;width:36px;height:36px;border-radius:11px;background:rgba(148,170,202,.13);font-weight:750;font-size:19px;flex:none}
+:is(#research,#app-preferences) .health-brand[data-provider=groq]{color:#ffad91}
+:is(#research,#app-preferences) .health-brand[data-provider=google]{color:#a9c8ff}
+:is(#research,#app-preferences) .health-name{display:grid;gap:3px;min-width:0;flex:1}
+:is(#research,#app-preferences) .health-name strong{font-size:15px;line-height:1.2}
+:is(#research,#app-preferences) .health-name small{font-size:12px;line-height:1.35;color:#b9c7d9;overflow-wrap:anywhere}
+:is(#research,#app-preferences) .health-status{font-size:11px;line-height:1.25;font-weight:650;text-align:right;max-width:100px;color:#ecc28a}
+:is(#research,#app-preferences) .health-status[data-state=ready]{color:#90d0cb}
+:is(#research,#app-preferences) .health-status[data-state=unknown]{color:#c0ccdb}
+:is(#research,#app-preferences) .health-line{display:flex;justify-content:space-between;align-items:baseline;gap:10px;font-size:13px;line-height:1.4}
+:is(#research,#app-preferences) .health-line strong{font-variant-numeric:tabular-nums;text-align:right;font-size:13px}
+:is(#research,#app-preferences) .health-track{height:6px;border-radius:6px;background:rgba(148,170,202,.15);overflow:hidden}
+:is(#research,#app-preferences) .health-fill{height:100%;border-radius:6px;background:#84b6dc}
+:is(#research,#app-preferences) .health-fill[data-state=limited]{background:#d6ac75}
+:is(#research,#app-preferences) .health-message{margin:0;color:#c1ccda;font-size:12px;line-height:1.5}
+:is(#research,#app-preferences) .health-provider .health-metrics{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;border-top:1px solid rgba(160,180,207,.15);padding-top:10px}
+:is(#research,#app-preferences) .health-provider .health-metrics>div{display:grid;gap:3px}
+:is(#research,#app-preferences) .health-provider .health-metrics strong{font-size:21px;font-variant-numeric:tabular-nums}
+:is(#research,#app-preferences) #research-api-usage{margin-top:14px;display:grid;gap:7px}
+:is(#research,#app-preferences) .research-health-technical{margin-top:14px;border-top:1px solid rgba(160,180,207,.18);padding-top:12px}
+:is(#research,#app-preferences) .research-health-technical summary{font-size:13px;color:#c1ccda;cursor:pointer}
+:is(#research,#app-preferences) .research-health-technical p{overflow-wrap:anywhere;line-height:1.45}
+:is(#research,#app-preferences) #research-health-panel .metric-note:empty{display:none}
+@media(max-width:400px){:is(#research,#app-preferences) #research-health-panel{padding:10px}:is(#research,#app-preferences) .health-provider{padding:12px}:is(#research,#app-preferences) .health-number{font-size:24px}}
 
 /* Flat navigation: typography, icons and one active indicator instead of boxed tabs. */
-.workspace-tabs,#research .research-tabs{display:flex;align-items:stretch;gap:0;margin:4px 0 18px;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:visible}
-.workspace-tabs>button,#research .research-tabs>button{position:relative;flex:1 1 0;min-width:0;min-height:52px;margin:0;padding:10px 5px 13px;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:nowrap;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font-size:13px;font-weight:500;line-height:1.25;white-space:normal;color:var(--muted,#aebdce);transition:color .15s}
-.workspace-tabs>button[aria-current="page"],#research .research-tabs>button[aria-selected="true"]{color:var(--text,#edf3fa)!important;font-weight:650;background:transparent!important}
-.workspace-tabs>button::after,#research .research-tabs>button::after{content:'';position:absolute;bottom:0;left:12%;right:12%;height:3px;border-radius:3px;background:transparent}
-.workspace-tabs>button[aria-current="page"]::after,#research .research-tabs>button[aria-selected="true"]::after{background:#79b8fa}
-.workspace-tabs>button:hover,#research .research-tabs>button:hover{color:var(--text,#edf3fa)}
-.workspace-tabs>button:focus-visible,#research .research-tabs>button:focus-visible{outline:2px solid #79b8fa;outline-offset:-3px}
-.workspace-tabs>button svg,#research .research-tabs>button svg{width:20px;height:20px;flex:none}
-#research .research-tabs .brain-tab-icon{color:#65aaff}
-#research #research-tab-inbox-count{font-size:11px;font-variant-numeric:tabular-nums}
-#research #research-tab-inbox-count:empty{display:none}
-#research .research-ai-activity{padding:0 4px 12px;margin:0 0 10px;border:0;background:none;box-shadow:none}
-#research #research-page-ai .workboard{grid-template-columns:1fr;margin:10px 0}
-#research #research-page-ai #research-activity-history h4{font-size:16px;margin-top:0}
-#research #research-page-ai #research-decisions-export{margin-top:12px}
-@media(max-width:560px){.workspace-tabs>button,#research .research-tabs>button{flex-direction:column;gap:5px;min-height:64px;font-size:12px;padding:7px 3px 11px}#research #research-tab-inbox-count{position:absolute;top:4px;right:7px}}
-@media(prefers-reduced-motion:reduce){.workspace-tabs>button,#research .research-tabs>button{transition:none}}
+.workspace-tabs,:is(#research,#app-preferences) .research-tabs{display:flex;align-items:stretch;gap:0;margin:4px 0 18px;padding:0;background:transparent;border:0;border-radius:0;box-shadow:none;overflow:visible}
+.workspace-tabs>button,:is(#research,#app-preferences) .research-tabs>button{position:relative;flex:1 1 0;min-width:0;min-height:52px;margin:0;padding:10px 5px 13px;display:flex;align-items:center;justify-content:center;gap:6px;flex-wrap:nowrap;border:0!important;border-radius:0!important;background:transparent!important;box-shadow:none!important;font-size:13px;font-weight:500;line-height:1.25;white-space:normal;color:var(--muted,#aebdce);transition:color .15s}
+.workspace-tabs>button[aria-current="page"],:is(#research,#app-preferences) .research-tabs>button[aria-selected="true"]{color:var(--text,#edf3fa)!important;font-weight:650;background:transparent!important}
+.workspace-tabs>button::after,:is(#research,#app-preferences) .research-tabs>button::after{content:'';position:absolute;bottom:0;left:12%;right:12%;height:3px;border-radius:3px;background:transparent}
+.workspace-tabs>button[aria-current="page"]::after,:is(#research,#app-preferences) .research-tabs>button[aria-selected="true"]::after{background:#79b8fa}
+.workspace-tabs>button:hover,:is(#research,#app-preferences) .research-tabs>button:hover{color:var(--text,#edf3fa)}
+.workspace-tabs>button:focus-visible,:is(#research,#app-preferences) .research-tabs>button:focus-visible{outline:2px solid #79b8fa;outline-offset:-3px}
+.workspace-tabs>button svg,:is(#research,#app-preferences) .research-tabs>button svg{width:20px;height:20px;flex:none}
+:is(#research,#app-preferences) .research-tabs .brain-tab-icon{color:#65aaff}
+:is(#research,#app-preferences) #research-tab-inbox-count{font-size:11px;font-variant-numeric:tabular-nums}
+:is(#research,#app-preferences) #research-tab-inbox-count:empty{display:none}
+:is(#research,#app-preferences) .research-ai-activity{padding:0 4px 12px;margin:0 0 10px;border:0;background:none;box-shadow:none}
+:is(#research,#app-preferences) #research-page-ai .workboard{grid-template-columns:1fr;margin:10px 0}
+:is(#research,#app-preferences) #research-page-ai #research-activity-history h4{font-size:16px;margin-top:0}
+:is(#research,#app-preferences) #research-page-ai #research-decisions-export{margin-top:12px}
+@media(max-width:560px){.workspace-tabs>button,:is(#research,#app-preferences) .research-tabs>button{flex-direction:column;gap:5px;min-height:64px;font-size:12px;padding:7px 3px 11px}:is(#research,#app-preferences) #research-tab-inbox-count{position:absolute;top:4px;right:7px}}
+@media(prefers-reduced-motion:reduce){.workspace-tabs>button,:is(#research,#app-preferences) .research-tabs>button{transition:none}}
+
+#app-preferences{max-width:720px;margin:0 auto;padding:5px 0 28px}
+#app-preferences .preferences-back{display:inline-flex;align-items:center;gap:5px;min-height:44px;color:var(--blue,#a4ccfa);text-decoration:none;font-size:15px}
+#app-preferences .preferences-back svg{width:19px;height:19px}
+#app-preferences h2{margin:10px 0 6px;font-size:27px;font-weight:600}
+#app-preferences #preferences-content{display:grid;gap:12px;margin:18px 0}
+#app-preferences #preferences-content>details,#app-preferences #preferences-content>.panel,#app-preferences #preferences-content>section,#app-preferences #preferences-content>#live-signal-options{margin:0!important;padding:14px!important;border:0!important;box-shadow:none!important;border-radius:16px;background:var(--surface,rgba(219,232,255,.07))}
+#app-preferences #preferences-content>details>summary{font-size:15px;min-height:44px}
+#app-preferences #preferences-content #live-signal-options{padding:0}
+#app-preferences #preferences-content .workboard{display:block}
+#app-preferences #preferences-content .work-lane{border:0;background:none}
+#app-preferences #preferences-content .workspace-tabs{display:none}
+body[data-preferences] nav[aria-label="Primary navigation"]{display:none!important}
+body[data-preferences] main{padding-bottom:30px!important}
 </style>
 </head>
 <body>
@@ -1528,7 +1542,7 @@ nav[aria-label="Primary navigation"]>.secondary-destination{display:none!importa
   </div>
   <button id="research-ai-indicator" type="button" aria-label="Research status; open Research Centre" title="Research status" style="margin-left:auto;flex:none;padding:0;background:transparent;box-shadow:none"></button>
   <button id="research-task-bell" type="button" aria-label="Research tasks: checking" title="Research tasks"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9m-11 12a2 2 0 0 0 4 0"/></svg><span id="research-task-badge" hidden>0</span></button>
-  <a href="/settings" aria-label="General settings" title="General settings" style="color:inherit;display:inline-flex;padding:8px;margin-left:auto"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z"/><circle cx="12" cy="12" r="3"/></svg></a>
+  <a href="/settings" aria-label="Settings" title="Settings" style="color:inherit;display:inline-flex;padding:8px;margin-left:auto"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><path d="M10 2h4l1 3 3 1 3-1 2 4-2 2v2l2 2-2 4-3-1-3 1-1 3h-4l-1-3-3-1-3 1-2-4 2-2v-2L1 9l2-4 3 1 3-1z"/><circle cx="12" cy="12" r="3"/></svg></a>
   <div class="header-status" role="status"><span id="clock">Connecting…</span></div>
 </header>
 </div>
@@ -1541,6 +1555,7 @@ nav[aria-label="Primary navigation"]>.secondary-destination{display:none!importa
   <button data-view="research" aria-current="false"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="10" cy="10" r="6"/><path d="m14 14 6 6"/></svg><span>Research</span></button>
 </nav>
 <main>
+<section id="app-preferences" hidden><a href="/settings" class="preferences-back"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m15 5-7 7 7 7"/></svg><span>Settings</span></a><h2 id="preferences-title">Preferences</h2><p id="preferences-description" class="metric-note"></p><div id="preferences-content"></div></section>
   <section id="research" hidden><style>
 #research-ai-indicator{display:inline-block;width:22px;height:22px;border:2px solid currentColor;border-right-color:transparent;border-radius:50%;vertical-align:middle;animation:research-spin 1.2s linear infinite paused;color:#808080}
 #research-ai-indicator[hidden]{display:none!important}
@@ -1548,81 +1563,81 @@ nav[aria-label="Primary navigation"]>.secondary-destination{display:none!importa
 @media(prefers-reduced-motion:reduce){#research-ai-indicator{animation:none;border-right-color:currentColor}}
 
 #research{font-size:14px;line-height:1.45}
-#research .research-top{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:12px;align-items:stretch;margin:10px 0 16px}
-#research .research-card{min-width:0;padding:14px!important;margin:0!important;border-radius:16px}
-#research h2{font-size:22px;margin:0 0 8px}
-#research h3{font-size:16px;margin:8px 0}
-#research h4{font-size:14px;margin:12px 0 6px}
-#research p{margin:6px 0;overflow-wrap:anywhere}
-#research .metric-note{font-size:12px;line-height:1.45}
-#research [hidden]{display:none!important}
-#research .research-page{min-width:0}
-#research .research-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
-#research .research-heading h3{margin:0}
-#research .research-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:10px;align-items:start}
-#research .workboard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:12px 0 16px}
-#research .work-lane{min-width:0;padding:14px;border:1px solid rgba(175,202,242,.22);border-radius:20px;background:linear-gradient(145deg,rgba(88,115,153,.16),rgba(21,27,39,.34));backdrop-filter:blur(14px)}
-#research .work-lane[data-owner="user"]{border-color:rgba(255,195,113,.40);background:linear-gradient(145deg,rgba(167,115,50,.13),rgba(28,25,27,.34))}
-#research .work-kicker{font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:650;display:flex;align-items:center;gap:7px;color:#a4ccfa}
-#research [data-owner="user"] .work-kicker{color:#ffd097}
-#research .work-kicker svg{width:16px;height:16px;flex:none}
-#research .work-title{font-size:17px;font-weight:600;margin:8px 0 4px;line-height:1.3}
-#research .work-note{font-size:13px;color:var(--muted);line-height:1.45}
-#research .work-counts{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding-top:8px}
-#research button.research-ai-action{border:1px solid rgba(164,204,250,.42);background:rgba(116,159,223,.10);color:#dcecff;border-radius:22px;min-height:44px;font-weight:550;padding:8px 15px}
-#research button.research-user-action{border:1px solid rgba(255,195,113,.55);background:rgba(255,195,113,.17);color:#ffe0b7;border-radius:11px;min-height:44px;font-weight:600;padding:8px 15px}
-#research button.research-ai-action:disabled,#research button.research-user-action:disabled{opacity:.5}
-#research .research-group-label{grid-column:1/-1;margin:12px 0 0;font-weight:600;font-size:14px;color:var(--muted)}
-#research .research-user-card{border-left:3px solid rgba(255,195,113,.6)}
-#research .research-ai-card{border-left:3px solid rgba(164,204,250,.5)}
-@media(max-width:650px){#research .workboard{grid-template-columns:1fr}}
-#research #research-objectives{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:8px}
-#research #research-objectives>button{grid-column:1/-1;justify-self:start}
-#research #research-objectives>.panel{margin:0!important;padding:12px!important;border-radius:14px}
-#research #research-objectives>.panel[data-selected="true"]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
-#research #research-objectives>.panel>p{margin:5px 0}
-#research #research-objectives>.panel>button{margin-top:8px}
-#research #research-objectives{grid-template-columns:1fr}
-#research #research-objectives>.research-objective-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px;padding:8px 12px!important}
-#research .research-objective-row>details{min-width:0;margin:0;padding:0;background:none;border:0;box-shadow:none}
-#research .research-objective-row summary{display:flex;align-items:center;gap:9px;list-style:none;min-height:44px;padding:3px 0;cursor:pointer}
-#research .research-objective-row summary::-webkit-details-marker{display:none}
-#research .research-objective-row summary::before{content:'›';font-size:22px;line-height:1;color:var(--muted);flex:none;transition:transform .15s ease}
-#research .research-objective-row details[open]>summary::before{transform:rotate(90deg)}
-#research .research-objective-heading{display:block;min-width:0}
-#research .research-objective-heading strong{display:block;font-size:15px;line-height:1.25;font-weight:600}
-#research .research-objective-heading .metric-note{margin:3px 0 0;font-size:11px;line-height:1.3;font-weight:400}
-#research #research-objectives>.research-objective-row>button{margin:0;min-width:74px;min-height:44px;align-self:start;padding:6px 10px}
-#research .research-objective-detail{padding:8px 0 6px 15px;border-top:1px solid rgba(180,205,240,.14);margin-top:6px}
-@media(prefers-reduced-motion:reduce){#research .research-objective-row summary::before{transition:none}}
-#research .research-page>details,#research .research-page>.panel{margin:8px 0!important;padding:12px!important;border-radius:15px}
-#research details>summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:36px}
-#research .research-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px}
-#research .research-form-grid>div{min-width:0}
-#research form label,#research .research-form-grid label{display:block;margin:6px 0 4px}
-#research input:not([type=checkbox]),#research select{width:100%;min-width:0;min-height:42px;font-size:16px}
-#research input[type=checkbox]{flex:none}
-#research button{min-height:40px;font-size:13px}
-#research #research-activity-history{margin-top:0!important}
-#research #research-activity-history svg{max-height:46px}
-#research #research-activity-history p{margin:7px 0 3px!important}
-#research #research-notice-popup{position:relative}
-#research pre{max-width:100%;overflow:auto}
-#research label.research-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;font-weight:600;color:var(--text);min-height:44px;cursor:pointer}
-#research input[type="checkbox"]{box-sizing:border-box;-webkit-appearance:none;appearance:none;display:inline-grid;place-content:center;position:relative;width:20px;height:20px;min-width:20px;min-height:20px;max-width:20px;max-height:20px;flex:0 0 20px;padding:0;margin:0;border:1px solid var(--muted);border-radius:5px;background:var(--surface-inset);box-shadow:none;vertical-align:middle;cursor:pointer}
-#research input[type="checkbox"]:checked{background:var(--accent);border-color:var(--accent)}
-#research input[type="checkbox"]:checked::before{content:"";display:block;width:6px;height:10px;border:solid #151515;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
-#research input[type="checkbox"]:disabled{opacity:.5;cursor:not-allowed}
-#research label.research-check{display:flex!important;align-items:center;gap:10px;min-height:44px;margin:8px 0!important;font-size:13px;font-weight:500;color:var(--text);cursor:pointer}
-#research label.research-check span{flex:1;min-width:0;line-height:1.4}
-#research label.research-switch input[type="checkbox"]{display:block;width:46px;height:26px;min-width:46px;min-height:26px;max-width:46px;max-height:26px;flex:0 0 46px;border:1px solid var(--muted);border-radius:99px;background:var(--surface-inset)}
-#research label.research-switch input[type="checkbox"]::before{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border:0;border-radius:50%;background:#e8e8e8;transform:none;transition:transform .15s ease}
-#research label.research-switch input[type="checkbox"]:checked{background:var(--accent);border-color:var(--accent)}
-#research label.research-switch input[type="checkbox"]:checked::before{transform:translateX(20px);background:#151515}
-@media(prefers-reduced-motion:reduce){#research label.research-switch input[type="checkbox"]::before{transition:none}}
-#research :focus-visible{outline:2px solid var(--blue,#83bff6);outline-offset:3px}
-@media(max-width:600px){#research .research-top{grid-template-columns:1fr;gap:8px;margin-bottom:10px}#research .research-card{padding:12px!important}#research h2{font-size:20px}#research #research-objectives{grid-template-columns:1fr}#research .research-grid{grid-template-columns:1fr}}
-</style><h2>Research</h2><div id="research-notice-popup" hidden role="status" aria-live="polite" style="padding:12px;margin:12px 0;border:1px solid #478cff;border-radius:10px"><strong>Research needs your input</strong><p id="research-notice-question"></p><button type="button" id="research-notice-view">View question</button> <button type="button" id="research-notice-later">Later</button></div><div class="research-tabs" role="tablist" aria-label="Research sections"><button type="button" role="tab" id="research-tab-investigate" aria-controls="research-page-investigate" aria-selected="true" data-research-tab="investigate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M10.5 7.5v6m-3-3h6"/></svg><span>Investigate</span></button><button type="button" role="tab" id="research-tab-inbox" aria-controls="research-page-inbox" aria-selected="false" data-research-tab="inbox" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8 12l2 2 4-4m-6 7h8"/></svg><span>Your tasks</span> <span id="research-tab-inbox-count"></span></button><button type="button" role="tab" id="research-tab-evidence" aria-controls="research-page-evidence" aria-selected="false" data-research-tab="evidence" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15l4-5 4 2 4-6"/><path d="M17 6h3v3"/></svg><span>Results</span></button><button type="button" role="tab" id="research-tab-ai" aria-controls="research-page-ai" aria-selected="false" data-research-tab="ai" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="brain-tab-icon"><path d="M12 18V5a3 3 0 0 0-5.6-1.5A4 4 0 0 0 4 10a4 4 0 0 0 1 7 4 4 0 0 0 7 1Zm0 0V5a3 3 0 0 1 5.6-1.5A4 4 0 0 1 20 10a4 4 0 0 1-1 7 4 4 0 0 1-7 1ZM7 8c0 2 1 3 3 3m-5 2c2 0 3 1 3 3m9-8c0 2-1 3-3 3m5 2c-2 0-3 1-3 3"/></svg><span>AI</span></button></div><div id="research-page-investigate" class="research-page" role="tabpanel" aria-labelledby="research-tab-investigate"><div class="research-choice-heading"><h3>Investigations <span id="research-selectable-count" class="metric-note"></span></h3></div><p id="research-selection-note" role="status" aria-live="polite"></p><div id="research-objectives"></div><button type="button" id="research-clear-priority">Use automatic priorities only</button></div><div id="research-page-inbox" class="research-page" role="tabpanel" aria-labelledby="research-tab-inbox" hidden><p id="research-task-summary" class="metric-note" role="status"></p><div id="research-notification-inbox" class="research-task-section"><h3>Answer questions <span id="research-inbox-count" class="metric-note"></span></h3><div id="research-observations"></div><details><summary>Notification preferences</summary><label for="research-notice-limit">Maximum pop-ups per 24 hours</label><input id="research-notice-limit" type="number" min="0" max="100" step="1" value="2" disabled><p class="metric-note">0 disables pop-ups; unanswered questions remain in the inbox.</p><label for="research-notice-interval">Minimum time between pop-ups</label><select id="research-notice-interval" disabled><option value="1">1 minute</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="360">6 hours</option><option value="720">12 hours</option><option value="1440">24 hours</option><option value="custom">Custom</option></select><input id="research-notice-custom-interval" type="number" min="1" max="1440" step="1" value="240" aria-label="Custom minimum interval in minutes" hidden disabled><button type="button" id="research-notice-save" disabled>Save notification preferences</button><p class="metric-note"><label class="research-check"><input type="checkbox" id="research-stationary-review"><span>I am off the road and reviewing research; allow notifications during this session.</span></label></p><p id="research-notice-note" class="metric-note" role="status"></p></details></div><div class="research-task-section"><h3>Perform a test</h3><div id="research-battery-task" class="panel research-user-card" style="padding:16px;margin:10px 0"><h4>Starter battery state of charge</h4><p class="metric-note">Check whether the van returns its battery charge percentage to CAN Intelligence. Park safely, apply the parking brake, keep the engine off and stop any manual CAN recording before testing. This is an on-demand diagnostic read, not a passive experiment.</p><p id="research-battery-task-state" role="status" aria-live="polite" class="metric-note">Checking test status…</p><label class="research-check"><input type="checkbox" id="research-battery-confirm"><span>I am safely parked and ready to perform the battery test.</span></label><button type="button" class="research-user-action" id="research-battery-start" disabled>Start test</button><p id="research-battery-task-note" class="metric-note" role="status"></p></div><div id="research-experiments"><p class="metric-note">No tests available.</p></div></div><div class="research-task-section"><h3>Verify a reading</h3><div id="research-validation"></div></div></div><div id="research-page-evidence" class="research-page" role="tabpanel" aria-labelledby="research-tab-evidence" hidden><h3>Evidence collected automatically</h3><details class="panel"><summary>FORScan reference measurements</summary><p class="metric-note">Historical diagnostic snapshots. Not time-aligned with passive CAN recordings; do not treat as validation.</p><div id="research-diagnostic-references"></div><h4>Timestamped reference series</h4><div id="research-aligned-references"></div><p class="metric-note">Import a normalised CSV via the local SSH tunnel with automatic discovery disabled. Columns: timestamp,request_id,did,value,unit. Use an explicit timezone and independently synchronised clocks.</p><input type="file" id="research-reference-file" accept=".csv,text/csv"><button type="button" id="research-reference-import">Import reference series</button><p id="research-reference-note" role="status" class="metric-note"></p></details><details class="panel"><summary>Historical experiment comparisons</summary><div id="research-historical-comparison"></div></details><details class="panel"><summary>Saved CAN recordings</summary><div id="research-evidence-library"></div></details><details class="panel"><summary>Candidate signal evidence</summary><p class="metric-note">Background analysis; no input required. Supporting range checks are not validation.</p><div id="research-hypothesis-assessments"></div></details><details class="panel"><summary>Analysis results and script reviews</summary><p class="metric-note">No vehicle action required. Review or share results if you wish.</p><div id="research-script-reviews"></div></details><h3>Verified discoveries</h3><div class="research-results-list" id="research-registered"></div></div><div id="research-page-ai" class="research-page" role="tabpanel" aria-labelledby="research-tab-ai" hidden><section id="research-activity-details" class="research-ai-activity"><div id="research-activity-history"></div></section><div class="workboard" aria-label="Research work status"><section class="work-lane" data-owner="system"><div class="work-kicker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16v10H4zM8 3v4m8-4v4M8 17v4m8-4v4"/><path d="M9 12h6"/></svg>Automatic activity</div><label class="research-switch research-inline-switch">Automatic research<input id="research-enable" type="checkbox" role="switch" disabled></label><div class="work-title" id="research-current-title">Waiting for status</div><p class="work-note" id="research-current-detail"></p></section></div><details class="panel" id="research-health-panel" open><summary>AI provider health and usage</summary><div id="research-health-overview"></div><div id="research-provider-health"></div><div id="research-api-usage"></div><details id="research-health-technical" class="research-health-technical"><summary>Technical details</summary><p id="research-provider-config" class="metric-note"></p><div id="research-health-models"></div><div id="research-health-accounting"></div></details></details><details class="panel"><summary>Recent investigation history</summary><div id="research-history"></div></details><details class="panel" id="research-settings-details"><summary>AI settings</summary><details class="research-status-detail"><summary>Technical status</summary><div class="research-top"><div class="panel research-card"><h3 id="research-title">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel research-card"><div class="research-heading"><h3>Research agent</h3><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p></div></div></details><details id="research-advanced-settings" class="panel" open><summary>AI providers</summary><div class="provider-card-header"><h3>AI providers</h3><button type="button" id="research-provider-add" aria-label="Add AI provider" title="Add AI provider"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/></svg></button></div><p class="metric-note">Automatically select the best available model</p><div id="research-provider-cards"></div><div class="provider-free-row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m12 3 8 3v6c0 5-8 9-8 9S4 17 4 12V6zM8 12l3 3 5-6"/></svg><span>Free-only mode</span><strong id="research-pool-free-state">Enabled</strong></div><dialog id="research-provider-editor" aria-labelledby="research-provider-editor-title"><div class="provider-editor-heading"><h3 id="research-provider-editor-title">AI provider</h3><button type="button" id="research-provider-close" aria-label="Close settings">×</button></div><form id="research-provider-form" autocomplete="off"><label for="research-provider-type">Provider</label><select id="research-provider-type"><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic Claude</option></select><p class="metric-note"><a id="research-provider-link" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Obtain an API key</a></p><label for="research-provider-model">Model identifier</label><input id="research-provider-model" type="text" maxlength="160" autocomplete="off" list="research-provider-model-options" required><datalist id="research-provider-model-options"></datalist><button type="button" id="research-provider-model-refresh" disabled>Refresh models</button><p id="research-provider-model-note" class="metric-note" role="status"></p><label for="research-provider-key">API key</label><input id="research-provider-key" type="password" autocomplete="new-password" maxlength="2048" placeholder="Leave blank to retain existing key"><label class="research-check"><input id="research-provider-paid" type="checkbox"><span>Explicitly authorise paid API requests</span></label><label for="research-provider-daily-limit">Daily request limit (UTC, 0 = unlimited free requests)</label><input id="research-provider-daily-limit" type="number" min="0" max="1000000" step="1" value="0" required><fieldset id="research-paid-budget" hidden><legend>Paid budgets (£)</legend><label for="research-daily-budget">Daily budget (£)</label><input id="research-daily-budget" type="number" min="0" max="100000" step="0.01" value="0"><label for="research-monthly-budget">Monthly budget (£)</label><input id="research-monthly-budget" type="number" min="0" max="100000" step="0.01" value="0"><label for="research-request-reserve">Reserve per paid request (£)</label><input id="research-request-reserve" type="number" min="0" max="100000" step="0.01" value="0"><p class="metric-note">Reservations are not spending caps. Set provider-side limits.</p></fieldset><button type="submit" id="research-provider-save" disabled>Save provider settings</button><button type="button" id="research-provider-test" disabled>Test saved connection</button><p id="research-provider-test-note" class="metric-note" role="status"></p><p id="research-provider-admin-note" class="metric-note" role="status" aria-live="polite"></p></form><form id="research-extra-provider-form" hidden autocomplete="off"><label for="research-extra-provider" hidden>Provider</label><select id="research-extra-provider" hidden><option value="groq">Groq</option><option value="google">Google AI Studio</option></select><p><a id="research-extra-key-link" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Obtain API key</a></p><label for="research-extra-model">Model</label><select id="research-extra-model"></select><label for="research-extra-key">API key</label><div class="provider-key-row"><input id="research-extra-key" type="password" maxlength="2048" autocomplete="new-password" placeholder="Paste API key"><button type="button" id="research-extra-reveal">Show</button></div><label for="research-extra-limit">Daily request limit (0 = unlimited)</label><input id="research-extra-limit" type="number" min="0" max="1000000" value="0" required><label class="research-check"><input id="research-extra-free-confirm" type="checkbox" required><span>Free account (billing disabled)</span></label><button type="submit" id="research-extra-save">Save</button><button type="button" id="research-extra-test">Test saved connection</button><p id="research-extra-test-note" class="metric-note" role="status"></p><button type="button" id="research-extra-remove" class="provider-remove">Remove provider</button><p id="research-extra-note" role="status" class="metric-note"></p></form><p class="provider-editor-security">Encrypted on Pi · Use trusted Wi-Fi</p></dialog></details><details class="panel"><summary>Analysis limits</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label class="research-check"><input id="research-unlimited" type="checkbox" disabled><span>Unlimited script executions</span></label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></details><button type="button" id="research-decisions-export">Export AI decision history</button><p id="research-decisions-note" class="metric-note" role="status"></p><details id="research-exchange-panel" class="panel" style="padding:16px;margin:14px 0"><summary>Import or export research</summary><p class="metric-note">Use the local SSH tunnel described in AI settings. Export a bounded summary to share with another AI. Review its contents before sharing. Import only technical leads; these are unverified and must be individually approved.</p><button type="button" id="research-export" disabled>Export investigation knowledge</button><h4>Import technical leads</h4><input type="file" id="research-import-file" accept=".json,application/json" disabled><button type="button" id="research-import" disabled>Import leads for review</button><p class="metric-note">Disable automatic discovery before importing or approving leads. Approval permits the lead to be sent to the configured AI provider. No CAN decoder is automatically registered.</p><p id="research-exchange-note" class="metric-note" role="status"></p><div id="research-imported-leads"></div></details></div></section>
+:is(#research,#app-preferences) .research-top{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:12px;align-items:stretch;margin:10px 0 16px}
+:is(#research,#app-preferences) .research-card{min-width:0;padding:14px!important;margin:0!important;border-radius:16px}
+:is(#research,#app-preferences) h2{font-size:22px;margin:0 0 8px}
+:is(#research,#app-preferences) h3{font-size:16px;margin:8px 0}
+:is(#research,#app-preferences) h4{font-size:14px;margin:12px 0 6px}
+:is(#research,#app-preferences) p{margin:6px 0;overflow-wrap:anywhere}
+:is(#research,#app-preferences) .metric-note{font-size:12px;line-height:1.45}
+:is(#research,#app-preferences) [hidden]{display:none!important}
+:is(#research,#app-preferences) .research-page{min-width:0}
+:is(#research,#app-preferences) .research-heading{display:flex;align-items:center;justify-content:space-between;gap:8px}
+:is(#research,#app-preferences) .research-heading h3{margin:0}
+:is(#research,#app-preferences) .research-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,280px),1fr));gap:10px;align-items:start}
+:is(#research,#app-preferences) .workboard{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:10px;margin:12px 0 16px}
+:is(#research,#app-preferences) .work-lane{min-width:0;padding:14px;border:1px solid rgba(175,202,242,.22);border-radius:20px;background:linear-gradient(145deg,rgba(88,115,153,.16),rgba(21,27,39,.34));backdrop-filter:blur(14px)}
+:is(#research,#app-preferences) .work-lane[data-owner="user"]{border-color:rgba(255,195,113,.40);background:linear-gradient(145deg,rgba(167,115,50,.13),rgba(28,25,27,.34))}
+:is(#research,#app-preferences) .work-kicker{font-size:11px;letter-spacing:.08em;text-transform:uppercase;font-weight:650;display:flex;align-items:center;gap:7px;color:#a4ccfa}
+:is(#research,#app-preferences) [data-owner="user"] .work-kicker{color:#ffd097}
+:is(#research,#app-preferences) .work-kicker svg{width:16px;height:16px;flex:none}
+:is(#research,#app-preferences) .work-title{font-size:17px;font-weight:600;margin:8px 0 4px;line-height:1.3}
+:is(#research,#app-preferences) .work-note{font-size:13px;color:var(--muted);line-height:1.45}
+:is(#research,#app-preferences) .work-counts{display:flex;gap:12px;flex-wrap:wrap;font-size:12px;color:var(--muted);padding-top:8px}
+:is(#research,#app-preferences) button.research-ai-action{border:1px solid rgba(164,204,250,.42);background:rgba(116,159,223,.10);color:#dcecff;border-radius:22px;min-height:44px;font-weight:550;padding:8px 15px}
+:is(#research,#app-preferences) button.research-user-action{border:1px solid rgba(255,195,113,.55);background:rgba(255,195,113,.17);color:#ffe0b7;border-radius:11px;min-height:44px;font-weight:600;padding:8px 15px}
+:is(#research,#app-preferences) button.research-ai-action:disabled,:is(#research,#app-preferences) button.research-user-action:disabled{opacity:.5}
+:is(#research,#app-preferences) .research-group-label{grid-column:1/-1;margin:12px 0 0;font-weight:600;font-size:14px;color:var(--muted)}
+:is(#research,#app-preferences) .research-user-card{border-left:3px solid rgba(255,195,113,.6)}
+:is(#research,#app-preferences) .research-ai-card{border-left:3px solid rgba(164,204,250,.5)}
+@media(max-width:650px){:is(#research,#app-preferences) .workboard{grid-template-columns:1fr}}
+:is(#research,#app-preferences) #research-objectives{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,250px),1fr));gap:8px}
+:is(#research,#app-preferences) #research-objectives>button{grid-column:1/-1;justify-self:start}
+:is(#research,#app-preferences) #research-objectives>.panel{margin:0!important;padding:12px!important;border-radius:14px}
+:is(#research,#app-preferences) #research-objectives>.panel[data-selected="true"]{border-color:var(--accent);box-shadow:inset 3px 0 0 var(--accent)}
+:is(#research,#app-preferences) #research-objectives>.panel>p{margin:5px 0}
+:is(#research,#app-preferences) #research-objectives>.panel>button{margin-top:8px}
+:is(#research,#app-preferences) #research-objectives{grid-template-columns:1fr}
+:is(#research,#app-preferences) #research-objectives>.research-objective-row{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:start;gap:10px;padding:8px 12px!important}
+:is(#research,#app-preferences) .research-objective-row>details{min-width:0;margin:0;padding:0;background:none;border:0;box-shadow:none}
+:is(#research,#app-preferences) .research-objective-row summary{display:flex;align-items:center;gap:9px;list-style:none;min-height:44px;padding:3px 0;cursor:pointer}
+:is(#research,#app-preferences) .research-objective-row summary::-webkit-details-marker{display:none}
+:is(#research,#app-preferences) .research-objective-row summary::before{content:'›';font-size:22px;line-height:1;color:var(--muted);flex:none;transition:transform .15s ease}
+:is(#research,#app-preferences) .research-objective-row details[open]>summary::before{transform:rotate(90deg)}
+:is(#research,#app-preferences) .research-objective-heading{display:block;min-width:0}
+:is(#research,#app-preferences) .research-objective-heading strong{display:block;font-size:15px;line-height:1.25;font-weight:600}
+:is(#research,#app-preferences) .research-objective-heading .metric-note{margin:3px 0 0;font-size:11px;line-height:1.3;font-weight:400}
+:is(#research,#app-preferences) #research-objectives>.research-objective-row>button{margin:0;min-width:74px;min-height:44px;align-self:start;padding:6px 10px}
+:is(#research,#app-preferences) .research-objective-detail{padding:8px 0 6px 15px;border-top:1px solid rgba(180,205,240,.14);margin-top:6px}
+@media(prefers-reduced-motion:reduce){:is(#research,#app-preferences) .research-objective-row summary::before{transition:none}}
+:is(#research,#app-preferences) .research-page>details,:is(#research,#app-preferences) .research-page>.panel{margin:8px 0!important;padding:12px!important;border-radius:15px}
+:is(#research,#app-preferences) details>summary{cursor:pointer;font-weight:600;padding:8px 0;min-height:36px}
+:is(#research,#app-preferences) .research-form-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,175px),1fr));gap:10px}
+:is(#research,#app-preferences) .research-form-grid>div{min-width:0}
+:is(#research,#app-preferences) form label,:is(#research,#app-preferences) .research-form-grid label{display:block;margin:6px 0 4px}
+:is(#research,#app-preferences) input:not([type=checkbox]),:is(#research,#app-preferences) select{width:100%;min-width:0;min-height:42px;font-size:16px}
+:is(#research,#app-preferences) input[type=checkbox]{flex:none}
+:is(#research,#app-preferences) button{min-height:40px;font-size:13px}
+:is(#research,#app-preferences) #research-activity-history{margin-top:0!important}
+:is(#research,#app-preferences) #research-activity-history svg{max-height:46px}
+:is(#research,#app-preferences) #research-activity-history p{margin:7px 0 3px!important}
+:is(#research,#app-preferences) #research-notice-popup{position:relative}
+:is(#research,#app-preferences) pre{max-width:100%;overflow:auto}
+:is(#research,#app-preferences) label.research-switch{display:flex;align-items:center;justify-content:space-between;gap:12px;font-size:14px;font-weight:600;color:var(--text);min-height:44px;cursor:pointer}
+:is(#research,#app-preferences) input[type="checkbox"]{box-sizing:border-box;-webkit-appearance:none;appearance:none;display:inline-grid;place-content:center;position:relative;width:20px;height:20px;min-width:20px;min-height:20px;max-width:20px;max-height:20px;flex:0 0 20px;padding:0;margin:0;border:1px solid var(--muted);border-radius:5px;background:var(--surface-inset);box-shadow:none;vertical-align:middle;cursor:pointer}
+:is(#research,#app-preferences) input[type="checkbox"]:checked{background:var(--accent);border-color:var(--accent)}
+:is(#research,#app-preferences) input[type="checkbox"]:checked::before{content:"";display:block;width:6px;height:10px;border:solid #151515;border-width:0 2px 2px 0;transform:translateY(-1px) rotate(45deg)}
+:is(#research,#app-preferences) input[type="checkbox"]:disabled{opacity:.5;cursor:not-allowed}
+:is(#research,#app-preferences) label.research-check{display:flex!important;align-items:center;gap:10px;min-height:44px;margin:8px 0!important;font-size:13px;font-weight:500;color:var(--text);cursor:pointer}
+:is(#research,#app-preferences) label.research-check span{flex:1;min-width:0;line-height:1.4}
+:is(#research,#app-preferences) label.research-switch input[type="checkbox"]{display:block;width:46px;height:26px;min-width:46px;min-height:26px;max-width:46px;max-height:26px;flex:0 0 46px;border:1px solid var(--muted);border-radius:99px;background:var(--surface-inset)}
+:is(#research,#app-preferences) label.research-switch input[type="checkbox"]::before{content:"";position:absolute;top:3px;left:3px;width:18px;height:18px;border:0;border-radius:50%;background:#e8e8e8;transform:none;transition:transform .15s ease}
+:is(#research,#app-preferences) label.research-switch input[type="checkbox"]:checked{background:var(--accent);border-color:var(--accent)}
+:is(#research,#app-preferences) label.research-switch input[type="checkbox"]:checked::before{transform:translateX(20px);background:#151515}
+@media(prefers-reduced-motion:reduce){:is(#research,#app-preferences) label.research-switch input[type="checkbox"]::before{transition:none}}
+:is(#research,#app-preferences) :focus-visible{outline:2px solid var(--blue,#83bff6);outline-offset:3px}
+@media(max-width:600px){:is(#research,#app-preferences) .research-top{grid-template-columns:1fr;gap:8px;margin-bottom:10px}:is(#research,#app-preferences) .research-card{padding:12px!important}:is(#research,#app-preferences) h2{font-size:20px}:is(#research,#app-preferences) #research-objectives{grid-template-columns:1fr}:is(#research,#app-preferences) .research-grid{grid-template-columns:1fr}}
+</style><h2>Research</h2><div id="research-notice-popup" hidden role="status" aria-live="polite" style="padding:12px;margin:12px 0;border:1px solid #478cff;border-radius:10px"><strong>Research needs your input</strong><p id="research-notice-question"></p><button type="button" id="research-notice-view">View question</button> <button type="button" id="research-notice-later">Later</button></div><div class="research-tabs" role="tablist" aria-label="Research sections"><button type="button" role="tab" id="research-tab-investigate" aria-controls="research-page-investigate" aria-selected="true" data-research-tab="investigate"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5M10.5 7.5v6m-3-3h6"/></svg><span>Investigate</span></button><button type="button" role="tab" id="research-tab-inbox" aria-controls="research-page-inbox" aria-selected="false" data-research-tab="inbox" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 4V3h6v1M8 12l2 2 4-4m-6 7h8"/></svg><span>Your tasks</span> <span id="research-tab-inbox-count"></span></button><button type="button" role="tab" id="research-tab-evidence" aria-controls="research-page-evidence" aria-selected="false" data-research-tab="evidence" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19V5m0 14h16M8 15l4-5 4 2 4-6"/><path d="M17 6h3v3"/></svg><span>Results</span></button><button type="button" role="tab" id="research-tab-ai" aria-controls="research-page-ai" aria-selected="false" data-research-tab="ai" tabindex="-1"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" class="brain-tab-icon"><path d="M12 18V5a3 3 0 0 0-5.6-1.5A4 4 0 0 0 4 10a4 4 0 0 0 1 7 4 4 0 0 0 7 1Zm0 0V5a3 3 0 0 1 5.6-1.5A4 4 0 0 1 20 10a4 4 0 0 1-1 7 4 4 0 0 1-7 1ZM7 8c0 2 1 3 3 3m-5 2c2 0 3 1 3 3m9-8c0 2-1 3-3 3m5 2c-2 0-3 1-3 3"/></svg><span>AI</span></button></div><div id="research-page-investigate" class="research-page" role="tabpanel" aria-labelledby="research-tab-investigate"><div class="research-choice-heading"><h3>Investigations <span id="research-selectable-count" class="metric-note"></span></h3></div><p id="research-selection-note" role="status" aria-live="polite"></p><div id="research-objectives"></div><button type="button" id="research-clear-priority">Use automatic priorities only</button></div><div id="research-page-inbox" class="research-page" role="tabpanel" aria-labelledby="research-tab-inbox" hidden><p id="research-task-summary" class="metric-note" role="status"></p><div id="research-notification-inbox" class="research-task-section"><h3>Answer questions <span id="research-inbox-count" class="metric-note"></span></h3><div id="research-observations"></div><details id="research-notification-preferences"><summary>Notification preferences</summary><label for="research-notice-limit">Maximum pop-ups per 24 hours</label><input id="research-notice-limit" type="number" min="0" max="100" step="1" value="2" disabled><p class="metric-note">0 disables pop-ups; unanswered questions remain in the inbox.</p><label for="research-notice-interval">Minimum time between pop-ups</label><select id="research-notice-interval" disabled><option value="1">1 minute</option><option value="5">5 minutes</option><option value="10">10 minutes</option><option value="15">15 minutes</option><option value="30">30 minutes</option><option value="60">1 hour</option><option value="120">2 hours</option><option value="240">4 hours</option><option value="360">6 hours</option><option value="720">12 hours</option><option value="1440">24 hours</option><option value="custom">Custom</option></select><input id="research-notice-custom-interval" type="number" min="1" max="1440" step="1" value="240" aria-label="Custom minimum interval in minutes" hidden disabled><button type="button" id="research-notice-save" disabled>Save notification preferences</button><p class="metric-note"><label class="research-check"><input type="checkbox" id="research-stationary-review"><span>I am off the road and reviewing research; allow notifications during this session.</span></label></p><p id="research-notice-note" class="metric-note" role="status"></p></details></div><div class="research-task-section"><h3>Perform a test</h3><div id="research-battery-task" class="panel research-user-card" style="padding:16px;margin:10px 0"><h4>Starter battery state of charge</h4><p class="metric-note">Check whether the van returns its battery charge percentage to CAN Intelligence. Park safely, apply the parking brake, keep the engine off and stop any manual CAN recording before testing. This is an on-demand diagnostic read, not a passive experiment.</p><p id="research-battery-task-state" role="status" aria-live="polite" class="metric-note">Checking test status…</p><label class="research-check"><input type="checkbox" id="research-battery-confirm"><span>I am safely parked and ready to perform the battery test.</span></label><button type="button" class="research-user-action" id="research-battery-start" disabled>Start test</button><p id="research-battery-task-note" class="metric-note" role="status"></p></div><div id="research-experiments"><p class="metric-note">No tests available.</p></div></div><div class="research-task-section"><h3>Verify a reading</h3><div id="research-validation"></div></div></div><div id="research-page-evidence" class="research-page" role="tabpanel" aria-labelledby="research-tab-evidence" hidden><h3>Evidence collected automatically</h3><details class="panel"><summary>FORScan reference measurements</summary><p class="metric-note">Historical diagnostic snapshots. Not time-aligned with passive CAN recordings; do not treat as validation.</p><div id="research-diagnostic-references"></div><h4>Timestamped reference series</h4><div id="research-aligned-references"></div><p class="metric-note">Import a normalised CSV via the local SSH tunnel with automatic discovery disabled. Columns: timestamp,request_id,did,value,unit. Use an explicit timezone and independently synchronised clocks.</p><input type="file" id="research-reference-file" accept=".csv,text/csv"><button type="button" id="research-reference-import">Import reference series</button><p id="research-reference-note" role="status" class="metric-note"></p></details><details class="panel"><summary>Historical experiment comparisons</summary><div id="research-historical-comparison"></div></details><details class="panel"><summary>Saved CAN recordings</summary><div id="research-evidence-library"></div></details><details class="panel"><summary>Candidate signal evidence</summary><p class="metric-note">Background analysis; no input required. Supporting range checks are not validation.</p><div id="research-hypothesis-assessments"></div></details><details class="panel"><summary>Analysis results and script reviews</summary><p class="metric-note">No vehicle action required. Review or share results if you wish.</p><div id="research-script-reviews"></div></details><h3>Verified discoveries</h3><div class="research-results-list" id="research-registered"></div></div><div id="research-page-ai" class="research-page" role="tabpanel" aria-labelledby="research-tab-ai" hidden><section id="research-activity-details" class="research-ai-activity"><div id="research-activity-history"></div></section><div class="workboard" aria-label="Research work status"><section class="work-lane" data-owner="system"><div class="work-kicker"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" aria-hidden="true"><path d="M4 7h16v10H4zM8 3v4m8-4v4M8 17v4m8-4v4"/><path d="M9 12h6"/></svg>Automatic activity</div><label class="research-switch research-inline-switch">Automatic research<input id="research-enable" type="checkbox" role="switch" disabled></label><div class="work-title" id="research-current-title">Waiting for status</div><p class="work-note" id="research-current-detail"></p></section></div><details class="panel" id="research-health-panel" open><summary>AI provider health and usage</summary><div id="research-health-overview"></div><div id="research-provider-health"></div><div id="research-api-usage"></div><details id="research-health-technical" class="research-health-technical"><summary>Technical details</summary><p id="research-provider-config" class="metric-note"></p><div id="research-health-models"></div><div id="research-health-accounting"></div></details></details><details class="panel"><summary>Recent investigation history</summary><div id="research-history"></div></details><details class="panel" id="research-settings-details"><summary>AI settings</summary><details class="research-status-detail"><summary>Technical status</summary><div class="research-top"><div class="panel research-card"><h3 id="research-title">Loading…</h3><p id="research-description" role="status" aria-live="polite"></p><p class="metric-note" id="research-count"></p></div><div class="panel research-card"><div class="research-heading"><h3>Research agent</h3><span id="research-ai-state" class="metric-note">Waiting</span></div><p id="research-ai-activity" role="status" aria-live="polite">Waiting for the research service.</p><p id="research-ai-budget" class="metric-note"></p></div></div></details><details id="research-advanced-settings" class="panel" open><summary>AI providers</summary><div class="provider-card-header"><h3>AI providers</h3><button type="button" id="research-provider-add" aria-label="Add AI provider" title="Add AI provider"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><circle cx="12" cy="12" r="9"/><path d="M12 7v10M7 12h10"/></svg></button></div><p class="metric-note">Automatically select the best available model</p><div id="research-provider-cards"></div><div class="provider-free-row"><svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6"><path d="m12 3 8 3v6c0 5-8 9-8 9S4 17 4 12V6zM8 12l3 3 5-6"/></svg><span>Free-only mode</span><strong id="research-pool-free-state">Enabled</strong></div><dialog id="research-provider-editor" aria-labelledby="research-provider-editor-title"><div class="provider-editor-heading"><h3 id="research-provider-editor-title">AI provider</h3><button type="button" id="research-provider-close" aria-label="Close settings">×</button></div><form id="research-provider-form" autocomplete="off"><label for="research-provider-type">Provider</label><select id="research-provider-type"><option value="openrouter">OpenRouter</option><option value="openai">OpenAI</option><option value="anthropic">Anthropic Claude</option></select><p class="metric-note"><a id="research-provider-link" href="https://openrouter.ai/keys" target="_blank" rel="noopener noreferrer">Obtain an API key</a></p><label for="research-provider-model">Model identifier</label><input id="research-provider-model" type="text" maxlength="160" autocomplete="off" list="research-provider-model-options" required><datalist id="research-provider-model-options"></datalist><button type="button" id="research-provider-model-refresh" disabled>Refresh models</button><p id="research-provider-model-note" class="metric-note" role="status"></p><label for="research-provider-key">API key</label><input id="research-provider-key" type="password" autocomplete="new-password" maxlength="2048" placeholder="Leave blank to retain existing key"><label class="research-check"><input id="research-provider-paid" type="checkbox"><span>Explicitly authorise paid API requests</span></label><label for="research-provider-daily-limit">Daily request limit (UTC, 0 = unlimited free requests)</label><input id="research-provider-daily-limit" type="number" min="0" max="1000000" step="1" value="0" required><fieldset id="research-paid-budget" hidden><legend>Paid budgets (£)</legend><label for="research-daily-budget">Daily budget (£)</label><input id="research-daily-budget" type="number" min="0" max="100000" step="0.01" value="0"><label for="research-monthly-budget">Monthly budget (£)</label><input id="research-monthly-budget" type="number" min="0" max="100000" step="0.01" value="0"><label for="research-request-reserve">Reserve per paid request (£)</label><input id="research-request-reserve" type="number" min="0" max="100000" step="0.01" value="0"><p class="metric-note">Reservations are not spending caps. Set provider-side limits.</p></fieldset><button type="submit" id="research-provider-save" disabled>Save provider settings</button><button type="button" id="research-provider-test" disabled>Test saved connection</button><p id="research-provider-test-note" class="metric-note" role="status"></p><p id="research-provider-admin-note" class="metric-note" role="status" aria-live="polite"></p></form><form id="research-extra-provider-form" hidden autocomplete="off"><label for="research-extra-provider" hidden>Provider</label><select id="research-extra-provider" hidden><option value="groq">Groq</option><option value="google">Google AI Studio</option></select><p><a id="research-extra-key-link" href="https://console.groq.com/keys" target="_blank" rel="noopener noreferrer">Obtain API key</a></p><label for="research-extra-model">Model</label><select id="research-extra-model"></select><label for="research-extra-key">API key</label><div class="provider-key-row"><input id="research-extra-key" type="password" maxlength="2048" autocomplete="new-password" placeholder="Paste API key"><button type="button" id="research-extra-reveal">Show</button></div><label for="research-extra-limit">Daily request limit (0 = unlimited)</label><input id="research-extra-limit" type="number" min="0" max="1000000" value="0" required><label class="research-check"><input id="research-extra-free-confirm" type="checkbox" required><span>Free account (billing disabled)</span></label><button type="submit" id="research-extra-save">Save</button><button type="button" id="research-extra-test">Test saved connection</button><p id="research-extra-test-note" class="metric-note" role="status"></p><button type="button" id="research-extra-remove" class="provider-remove">Remove provider</button><p id="research-extra-note" role="status" class="metric-note"></p></form><p class="provider-editor-security">Encrypted on Pi · Use trusted Wi-Fi</p></dialog></details><details class="panel"><summary>Analysis limits</summary><form id="research-limit-form" style="margin-top:12px"><label for="research-limit">Maximum script executions per batch</label><input id="research-limit" type="number" min="1" step="1" value="3" inputmode="numeric" disabled><label class="research-check"><input id="research-unlimited" type="checkbox" disabled><span>Unlimited script executions</span></label><p class="metric-note">The agent may finish earlier when it reaches a conclusion. The daily AI request allowance and script safety limits still apply.</p><button id="research-limit-save" type="submit" disabled>Save setting</button><p id="research-limit-note" class="metric-note" role="status" aria-live="polite"></p></form></details></details><button type="button" id="research-decisions-export">Export AI decision history</button><p id="research-decisions-note" class="metric-note" role="status"></p><details id="research-exchange-panel" class="panel" style="padding:16px;margin:14px 0"><summary>Import or export research</summary><p class="metric-note">Use the local SSH tunnel described in AI settings. Export a bounded summary to share with another AI. Review its contents before sharing. Import only technical leads; these are unverified and must be individually approved.</p><button type="button" id="research-export" disabled>Export investigation knowledge</button><h4>Import technical leads</h4><input type="file" id="research-import-file" accept=".json,application/json" disabled><button type="button" id="research-import" disabled>Import leads for review</button><p class="metric-note">Disable automatic discovery before importing or approving leads. Approval permits the lead to be sent to the configured AI provider. No CAN decoder is automatically registered.</p><p id="research-exchange-note" class="metric-note" role="status"></p><div id="research-imported-leads"></div></details></div></section>
   <section id="dashboard"><div class="workspace-tabs" aria-label="Vehicle views"><button type="button" data-workspace-view="dashboard" aria-current="page"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 18a8 8 0 1 1 16 0M12 13l4-5M8 18h8"/><circle cx="12" cy="13" r="1"/></svg><span>Live dashboard</span></button><button type="button" data-workspace-view="parking-calibration" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/><circle cx="8" cy="7" r="2" fill="var(--surface-raised,#263448)"/><circle cx="16" cy="12" r="2" fill="var(--surface-raised,#263448)"/><circle cx="10" cy="17" r="2" fill="var(--surface-raised,#263448)"/></svg><span>Calibration</span></button><button type="button" data-workspace-view="interesting-places" ><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.65" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 10c0 6-8 11-8 11S4 16 4 10a8 8 0 1 1 16 0Z"/><circle cx="12" cy="10" r="2.5"/></svg><span>Saved places</span></button></div>
     <div class="overview-top">
       <div><div class="eyebrow">Ford Transit · 2014</div><h2>Dashboard</h2></div>
@@ -1895,6 +1910,7 @@ let manualGridInspectorRequest = 0;
 // page, but must be wired explicitly because this application has no framework.
 document.querySelectorAll('nav [data-view]').forEach(button => {
   button.addEventListener('click', () => {
+    if(preferencesActive)restorePreferences();
     const view = button.dataset.view;
     const target = $(view);
     if (!target) return;
@@ -1913,6 +1929,45 @@ document.querySelectorAll('nav [data-view]').forEach(button => {
   });
 });
 document.querySelectorAll('[data-workspace-view]').forEach(b=>b.addEventListener('click',()=>document.querySelector('nav [data-view="'+b.dataset.workspaceView+'"]').click()));
+
+let preferencesActive='',preferenceMounts=[];
+function restorePreferences(){
+ for(const item of preferenceMounts){item.anchor.replaceWith(item.node);if(item.wasHidden!==undefined)item.node.hidden=item.wasHidden;}
+ preferenceMounts=[];preferencesActive='';delete document.body.dataset.preferences;
+ $('app-preferences').hidden=true;
+}
+function showAppPreferences(key){
+ const groups={
+ ai:{title:'AI and research',description:'Manage automatic research, providers and analysis limits.',ids:['research-settings-details'],extra:['research-enable']},
+ notifications:{title:'Notifications',description:'Choose when research can request your attention.',ids:['research-notification-preferences']},
+ gauges:{title:'Dashboard',description:'Select live gauges and change their order.',ids:['live-signal-options']},
+ can:{title:'CAN monitor',description:'Manage background exclusions. Choose the recording view before starting a recording.',ids:['manual-noise-details']},
+ calibration:{title:'Vehicle calibration',description:'Adjust fuel and parking sensor calibration.',ids:['parking-calibration']}
+ };
+ const group=groups[key];if(!group)return;
+ if(preferenceMounts.length)restorePreferences();
+ preferencesActive=key;document.body.dataset.preferences=key;
+ document.querySelectorAll('main > section').forEach(section=>section.hidden=section.id!=='app-preferences');
+ setText('preferences-title',group.title);setText('preferences-description',group.description);
+ const root=$('preferences-content');root.replaceChildren();
+ const mount=(node)=>{if(!node)return;const anchor=document.createComment('settings control');node.before(anchor);preferenceMounts.push({node,anchor,wasHidden:node.hidden});root.append(node);node.hidden=false;if(node.tagName==='DETAILS')node.open=true;};
+ if(key==='ai')mount($('research-enable').closest('label'));
+ for(const id of group.ids)mount($(id));
+ if(key==='gauges')refreshLiveSignals();
+ if(key==='ai'||key==='notifications')refreshResearch();
+ if(key==='can'){const link=document.createElement('a');link.href='/?preferences=recording';link.textContent='Recording view and grid options';link.className='preferences-back';root.append(link);refreshManualSessions();}
+ window.scrollTo({top:0,behavior:'instant'});
+}
+function openAppPreferences(){
+ const key=new URLSearchParams(location.search).get('preferences');
+ if(key==='recording'){
+ document.querySelector('nav [data-view="signal-activity"]').click();
+ $('manual-analysis-mode-control').scrollIntoView({block:'center'});
+ return;
+ }
+ if(key)showAppPreferences(key);
+}
+
 let researchBusy=false;
 let researchBatteryStatus=null,researchBatterySubmitting=false;
 async function readResearchBatteryTask(){
@@ -2383,7 +2438,7 @@ const taskDestinations=[
  {name:'Calibrate fuel level or enter receipt',path:'Vehicle / Calibration / Fuel',view:'parking-calibration',target:'fuel-calibration-panel',terms:'refuel litres petrol diesel sender queued fuel reading'},
  {name:'Calibrate parking sensors',path:'Vehicle / Calibration / Parking sensors',view:'parking-calibration',target:'parking-calibration-heading',terms:'distance cm reverse calibration curve'},
  {name:'View saved places',path:'Vehicle / Saved places',view:'interesting-places',terms:'gps locations filming map'},
- {name:'See what AI is doing now',path:'Research / Investigate',view:'research',tab:'investigate',target:'research-current-title',terms:'current agent status selected focus queue'},
+ {name:'See what AI is doing now',path:'Research / AI',view:'research',tab:'ai',target:'research-current-title',terms:'current agent status selected focus queue'},
  {name:'Choose a research investigation',path:'Research / Investigate',view:'research',tab:'investigate',target:'research-objectives',terms:'llm select resume opportunity'},
  {name:'Answer questions or perform requested tests',path:'Research / Your tasks',view:'research',tab:'inbox',target:'research-observations',terms:'user inbox input questions hands on experiment measurements validation'},
  {name:'View historical recordings and FORScan references',path:'Research / Results',view:'research',tab:'evidence',target:'research-evidence-library',terms:'history evidence catalogue diagnostic reference import csv'},
@@ -2391,8 +2446,8 @@ const taskDestinations=[
  {name:'View AI decisions and usage',path:'Research / AI / Activity',view:'research',tab:'ai',target:'research-activity-details',terms:'logs history rationale budget api'},
  {name:'Configure AI provider and research limits',path:'Research / AI / Settings',view:'research',tab:'ai',target:'research-settings-details',terms:'openrouter key model budget scripts'},
  {name:'Request diagnostic readings and view permissions',path:'CAN tools / Signal library / Advanced diagnostics',view:'discoveries',target:'diagnostic-lab',terms:'forscan uds did safety register active permissions send messages'},
- {name:'Software updates',path:'System / Updates',url:'/settings',terms:'ota version install download release notes'},
- {name:'Wi-Fi and connection settings',path:'System / Wi-Fi networks',url:'/settings#networks',terms:'network hotspot address ssid connection'}
+ {name:'Software updates',path:'Settings / Updates',url:'/settings',terms:'ota version install download release notes'},
+ {name:'Wi-Fi and connection settings',path:'Settings / Wi-Fi',url:'/settings#networks',terms:'network hotspot address ssid connection'}
 ];
 function renderTaskFinder(){
  const q=$('task-search').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
@@ -2581,7 +2636,7 @@ $('research-notice-save').addEventListener('click',async()=>{
  finally{researchNoticeSaving=false;$('research-notice-save').disabled=!researchNoticeDirty;researchInboxLast=0;refreshResearchInbox();}
 });
 async function refreshResearchInbox(){
- if(researchInboxBusy||$('research').hidden||Date.now()-researchInboxLast<15000)return;
+ if(researchInboxBusy||($('research').hidden&&preferencesActive!=='notifications')||Date.now()-researchInboxLast<15000)return;
  researchInboxBusy=true;researchInboxLast=Date.now();
  try{
  const data=await researchNoticeRequest();
@@ -2720,13 +2775,13 @@ $('research-enable').addEventListener('change',async function(){
 document.querySelector('nav [data-view="research"]').addEventListener('click',refreshResearch);
 $('research-ai-indicator').addEventListener('click',()=>{document.querySelector('nav [data-view="research"]').click();selectResearchTab('ai');});
 async function refreshGlobalResearch(){
- if(researchBusy||!$('research').hidden)return;
+ if(researchBusy||!$('research').hidden||preferencesActive==='ai'||preferencesActive==='notifications')return;
  $('research-stationary-review').checked=false;hideResearchNotice();
  try{const response=await fetch('/api/research/status',{cache:'no-store'});if(!response.ok)throw Error('Unavailable');const s=await response.json();await readResearchBatteryTask();if($('research').hidden&&!researchBusy)renderResearchAgent(s);}catch(e){renderResearchAgent({ready:false,state:'unavailable'});}
 }
 setInterval(refreshGlobalResearch,5000);
 refreshGlobalResearch();
-setInterval(()=>{if(!$('research').hidden&&(researchStarting||Date.now()-researchLastRefresh>=5000))refreshResearch();},1000);
+setInterval(()=>{if((!$('research').hidden||preferencesActive==='ai'||preferencesActive==='notifications')&&(researchStarting||Date.now()-researchLastRefresh>=5000))refreshResearch();},1000);
 $('manual-message-search').addEventListener('input',event=>{manualMessageFilter=event.target.value.trim().toLowerCase();renderManualActivity();});
 $('manual-discovery-search').addEventListener('input',event=>{manualDiscoveryFilter=event.target.value.trim().toLowerCase();renderManualDiscoveries();});
 
@@ -4103,6 +4158,8 @@ setInterval(()=>{
   if(manualSelectedSessionID>0&&manualSelectedSessionStatus==='active'&&manualCurrentSessionMode==='control')
     loadManualActivity();
 },1500);
+
+if(typeof location!=='undefined'&&location.search&&typeof URLSearchParams!=='undefined')openAppPreferences();
 </script>
 </body>
 </html>`

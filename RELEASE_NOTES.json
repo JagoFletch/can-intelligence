@@ -1,8 +1,10 @@
 {
-  "version": "0.10.12",
+  "version": "0.10.13",
   "changes": [
-    "Fix interface contract failure by passing battery task status explicitly",
-    "Add regression coverage for pending, running, completed and unavailable battery tests",
-    "Retain the dedicated AI tab and redesigned navigation"
+    "Rename System to Settings and redesign mobile settings navigation",
+    "Simplify installed and available version labels and borderless update check",
+    "Collapse release notes by default",
+    "Add central app preferences for AI, notifications, dashboard, CAN and calibration",
+    "Reuse existing controls and safety checks without duplicating settings"
   ]
 }

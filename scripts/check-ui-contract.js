@@ -19,6 +19,10 @@ assert.equal(countTasks({},null).total,0,'Unavailable battery status does not fa
 const settingsHTML=fs.readFileSync('web/network-settings.html','utf8');
 assert.equal((settingsHTML.match(/id="ota-progress"/g)||[]).length,1,'One shared update progress bar');
 assert.equal((settingsHTML.match(/id="ota-check"/g)||[]).length,1,'Persistent update check button');
+assert.ok(/<details id="ota-release-notes" hidden/.test(settingsHTML),'Release notes collapsed by default');
+assert.ok(!/<details id="ota-release-notes"[^>]*\bopen\b/.test(settingsHTML),'Release notes not forced open');
+for(const section of ['ai','notifications','gauges','can','calibration'])assert.ok(settingsHTML.includes('/?preferences='+section),'Central settings link '+section);
+assert.ok(main.includes('id="app-preferences"'),'Shared settings preference view');
 assert.ok(!settingsHTML.includes('id="ota-download-progress"')&&!settingsHTML.includes('id="ota-install-progress"'),'Separate progress bars removed');
 assert.ok(!settingsHTML.includes('<summary>Build details</summary>'),'Build details removed');
 assert.ok(settingsHTML.includes("button.hidden=id==='ota-check'?false:button.disabled"),'Check button remains visible even when disabled');
