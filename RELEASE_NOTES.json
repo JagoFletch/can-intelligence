@@ -1,8 +1,10 @@
 {
-  "version": "0.9.9",
+  "version": "0.10.0",
   "changes": [
-    "Always show Groq, Google AI Studio and OpenRouter cards",
-    "Tap unconfigured providers to add an API key",
-    "Clear secure-access and research-pause instructions"
+    "Secure HTTPS provider settings without SSH",
+    "Encrypt saved provider credentials with AES-256-GCM",
+    "Migrate existing saved provider files automatically",
+    "Download local certificate directly from the dashboard",
+    "Keep HTTP dashboard and capture services independent"
   ]
 }

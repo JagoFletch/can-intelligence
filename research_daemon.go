@@ -28,6 +28,7 @@ func runResearchDaemon(sourcePath string)error{
  startup.Store(researchStartupStatus{Reason:"Initialising research database"})
  source,err:=sql.Open("sqlite3",sourcePath+"?mode=ro&_query_only=1&_busy_timeout=500");if err!=nil{return err}
  defer source.Close();source.SetMaxOpenConns(1)
+ if err:=migrateProviderCredentials();err!=nil{log.Print("Existing provider credential migration unsuccessful; previous files retained")}
  path:=os.Getenv("CAN_RESEARCH_DB");if path==""{path="/var/lib/can-research/research.db"}
  r,err:=openResearch(path,source);if err!=nil{return err};defer r.db.Close()
  if err=os.Remove(researchSocket);err!=nil&&!os.IsNotExist(err){return err}

@@ -21,7 +21,7 @@ func researchAdminLoopback(req *http.Request)bool{
 
 func proxyResearchProviderAdmin(w http.ResponseWriter,req *http.Request){
  w.Header().Set("Cache-Control","no-store")
- if !researchAdminLoopback(req){writeJSON(w,403,map[string]string{"error":"Use the local SSH tunnel to edit provider settings"});return}
+ if !researchAdminLoopback(req)&&!researchSecureAdmin(req){writeJSON(w,403,map[string]string{"error":"Use secure HTTPS settings to edit provider keys"});return}
  if req.Method!=http.MethodGet&&req.Method!=http.MethodPost{writeJSON(w,405,map[string]string{"error":"Method not allowed"});return}
  if req.Method==http.MethodPost&&(req.Header.Get("X-Research-Control")!="1"||!strings.HasPrefix(req.Header.Get("Content-Type"),"application/json")){writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
  select{case researchProxySlots<-struct{}{}:defer func(){<-researchProxySlots}();default:writeJSON(w,503,map[string]string{"error":"Research service busy"});return}

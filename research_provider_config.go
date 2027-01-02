@@ -2,7 +2,6 @@ package main
 
 import (
  "errors"
- "encoding/json"
  "io"
  "path/filepath"
  "os"
@@ -95,16 +94,16 @@ func readResearchProviderConfig(path string)(researchProviderConfig,error){
  f,err:=os.Open(path);if err!=nil{return c,err};defer f.Close()
  info,err:=f.Stat();if err!=nil{return c,err}
  if !info.Mode().IsRegular()||info.Mode().Perm()!=0600||info.Size()>8192{return c,errors.New("Unsafe provider file")}
- d:=json.NewDecoder(io.LimitReader(f,8193));d.DisallowUnknownFields()
- if d.Decode(&c)!=nil||d.Decode(new(any))!=io.EOF{return c,errors.New("Invalid provider file")}
- return c,nil
+ raw,err:=io.ReadAll(io.LimitReader(f,8193));if err!=nil||len(raw)>8192{return c,errors.New("Invalid provider file")}
+ return decodeProviderConfig(path,raw)
 }
 func saveResearchProviderConfig(path string,c researchProviderConfig)error{
  if err:=validateResearchProviderConfig(c);err!=nil{return err}
  f,err:=os.CreateTemp(filepath.Dir(path),".provider-");if err!=nil{return err}
  defer os.Remove(f.Name());defer f.Close()
  if err=f.Chmod(0600);err!=nil{return err}
- if err=json.NewEncoder(f).Encode(c);err!=nil{return err}
+ raw,err:=encryptProviderConfig(path,c);if err!=nil{return err}
+ if _,err=f.Write(raw);err!=nil{return err}
  if err=f.Sync();err!=nil{return err};if err=f.Close();err!=nil{return err}
  return os.Rename(f.Name(),path)
 }
