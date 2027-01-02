@@ -97,7 +97,11 @@ func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Req
  r.startProviderTest(w,req);return
  }
  r.mu.Lock();defer r.mu.Unlock()
- if r.enabled||r.cancel!=nil{writeJSON(w,409,map[string]string{"error":"Disable automatic discovery and wait for the current operation to stop first"});return}
+ active,err:=r.activeRun(req.Context());if err!=nil||active!=nil{writeJSON(w,409,map[string]string{"error":"Finish the active test before saving"});return}
+ if r.cancel!=nil||r.cycleCancel!=nil{
+  if r.cancel!=nil{r.cancel()};if r.cycleCancel!=nil{r.cycleCancel()}
+  writeJSON(w,409,map[string]string{"error":"Finishing current research operation","code":"research_draining"});return
+ }
  path:=researchProviderConfigPath();if path==""{writeJSON(w,503,map[string]string{"error":"Private provider storage unavailable"});return}
  c:=researchProviderConfig{Provider:input.Provider,Model:strings.TrimSpace(input.Model),Key:strings.TrimSpace(input.Key),Paid:input.Paid,DailyLimit:input.DailyLimit,DailyBudgetPence:input.DailyBudgetPence,MonthlyBudgetPence:input.MonthlyBudgetPence,ReservePence:input.ReservePence}
  if c.Provider=="groq"||c.Provider=="google"{if err:=r.saveExtraProvider(c,input.Remove);err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return};writeJSON(w,200,map[string]bool{"saved":true});return}

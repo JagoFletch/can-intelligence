@@ -1,9 +1,9 @@
 {
-  "version": "0.10.1",
+  "version": "0.10.2",
   "changes": [
-    "Paste API keys directly into provider cards on local Wi-Fi",
-    "No SSH tunnel or certificate installation required",
-    "Keep encrypted storage and warn before unencrypted submission",
-    "Restrict key editing to direct local network requests"
+    "Compact modal provider settings with editable API key fields",
+    "Save while research is enabled without switching it off",
+    "Finish active research operation before saving",
+    "Remove repetitive help text and hide paid budgets until needed"
   ]
 }
