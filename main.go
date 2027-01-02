@@ -1898,7 +1898,7 @@ function renderResearchAgent(s){
  const ready=s.ready!==false;
  const operation=s.current_operation||(s.script_active?'Running local analysis script':s.llm_active?'AI reviewing research':s.state==='experiment_analysis'?'Analysing completed experiment':'');
  const busy=!!operation||s.local_llm_active===true;
- const reason=!ready?'service unavailable':!s.enabled?'switched off':s.active_run?'hands-on test in progress':s.protection_reason||(!s.llm_configured?'AI provider not configured':s.scheduler_reason||'waiting for next cycle');
+ const reason=!ready?'service unavailable':!s.enabled?'switched off':s.active_run?'hands-on test in progress':s.protection_reason||(!s.llm_configured?'AI provider not configured':s.scheduler_reason||'waiting for available work');
  const blocked=!ready||!s.enabled||!!s.protection_reason||!!s.active_run;
  setText('research-current-title',!blocked&&busy?(operation||'Local AI working'):'Stopped: '+reason);
  setText('research-current-detail',!blocked&&busy&&current?current.signal:'');

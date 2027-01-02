@@ -16,6 +16,7 @@ import (
 
 // Research has its own database. Capture writes and schema are unchanged.
 type researchService struct {
+ wakeResearch chan struct{}
  cycleCancel context.CancelFunc
  db *sql.DB
  source *sql.DB
@@ -75,7 +76,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  db,err:=sql.Open("sqlite3",path+"?_journal_mode=WAL&_busy_timeout=2000")
  if err!=nil{return nil,err}
  db.SetMaxOpenConns(1)
- r:=&researchService{db:db,source:source,state:"disabled"}
+ r:=&researchService{db:db,source:source,state:"disabled",wakeResearch:make(chan struct{},1)}
  _,err=db.Exec(`
  CREATE TABLE IF NOT EXISTS research_settings (
  id INTEGER PRIMARY KEY CHECK(id=1), enabled INTEGER NOT NULL DEFAULT 0,
@@ -126,6 +127,7 @@ func (r *researchService) setEnabled(ctx context.Context, enabled bool) error {
  if _,err:=r.db.ExecContext(ctx,"UPDATE research_settings SET enabled=? WHERE id=1",enabled);err!=nil{return err}
  r.enabled=enabled
  if !enabled {_,_=r.db.ExecContext(ctx,"UPDATE research_runs SET stage='cancelled' WHERE stage IN ('prepare','baseline','action','settle')");if r.cancel!=nil{r.cancel()};if r.cycleCancel!=nil{r.cycleCancel()};r.state="disabled"} else if r.state=="disabled"{r.state="gathering"}
+ r.signalResearchWork()
  return nil
 }
 
@@ -238,36 +240,6 @@ func (r *researchService) analyseBatch(parent context.Context) error {
  return nil
 }
 
-func (r *researchService) run(ctx context.Context){
- for {
- if ctx.Err()!=nil{return}
- delay:=30*time.Second
- r.guardedCycle(ctx,func(cycle context.Context){
- r.mu.Lock();enabled:=r.enabled;active,activeErr:=r.activeRun(cycle);r.mu.Unlock()
- if !enabled||activeErr!=nil||active!=nil{return}
- // Preserve existing controlled experiments, but never start a blind historical scan.
- if handled,err:=r.processExperiment(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Experiment evidence: %v",err)};return}
- // Execute a queued hypothesis-specific script before another planning request.
- if image:=os.Getenv("CAN_RESEARCH_IMAGE");image!=""{if handled,err:=r.runObjectiveScript(cycle,researchSandbox{image:image});handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Objective script: %v",err)};return}}
- // Index one small local evidence chunk; keep planner and telemetry responsive.
- finishIndex:=r.showOperation("Checking historical evidence index",0)
- if err:=r.evidenceIndexStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Evidence index: %v",err)}
- finishIndex()
- finishComparison:=r.showOperation("Checking historical experiment comparisons",0)
- if err:=r.historicalComparisonStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Historical comparison: %v",err)}
- finishComparison()
- if handled,err:=r.localHypothesisStep(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Local hypothesis test: %v",err)};if handled{return}}
- // Catalogue suggestions do not authorise detailed investigations.
- if handled,err:=r.opportunityStep(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Opportunity catalogue: %v",err)};return}
- // Only objective-led steps run automatically. Legacy scanning stays disconnected.
- if err:=r.objectiveStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Objective research: %v",err);r.mu.Lock();if r.enabled{r.state="worker_error"};r.mu.Unlock()}
-
- })
- timer:=time.NewTimer(delay)
- select{case <-ctx.Done():timer.Stop();return;case <-timer.C:}
- }
-}
-
 func (r *researchService) handle(w http.ResponseWriter,req *http.Request){
  w.Header().Set("Cache-Control","no-store")
  ctx,cancel:=context.WithTimeout(req.Context(),4*time.Second);defer cancel()
@@ -287,6 +259,7 @@ func (r *researchService) handle(w http.ResponseWriter,req *http.Request){
  }
  default:w.Header().Set("Allow","GET, POST");writeJSON(w,405,map[string]string{"error":"Method not allowed"});return
  }
+ if req.Method==http.MethodPost{r.signalResearchWork()}
  status,err:=r.status(ctx);if err!=nil{writeJSON(w,503,map[string]string{"error":"Research status unavailable"});return}
  writeJSON(w,200,status)
 }

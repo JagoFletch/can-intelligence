@@ -1,10 +1,10 @@
 {
-  "version": "0.10.3",
+  "version": "0.10.4",
   "changes": [
-    "Test source-linked candidates locally before further AI planning",
-    "Free providers support unlimited requests and higher optional caps",
-    "Show independent provider usage instead of combined allowance",
-    "Attribute new objective decisions to the actual provider and model",
-    "Reuse verified public document searches across investigations"
+    "Replace fixed 30-second research cycle with work-driven dispatch",
+    "Run useful local tasks without artificial inter-task delays",
+    "Wake research promptly when settings or evidence change",
+    "Keep adaptive idle backoff and existing resource protection",
+    "Balance local work with AI planning without competing writers"
   ]
 }

@@ -104,12 +104,12 @@ func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Req
  }
  path:=researchProviderConfigPath();if path==""{writeJSON(w,503,map[string]string{"error":"Private provider storage unavailable"});return}
  c:=researchProviderConfig{Provider:input.Provider,Model:strings.TrimSpace(input.Model),Key:strings.TrimSpace(input.Key),Paid:input.Paid,DailyLimit:input.DailyLimit,DailyBudgetPence:input.DailyBudgetPence,MonthlyBudgetPence:input.MonthlyBudgetPence,ReservePence:input.ReservePence}
- if c.Provider=="groq"||c.Provider=="google"{if err:=r.saveExtraProvider(c,input.Remove);err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return};writeJSON(w,200,map[string]bool{"saved":true});return}
+ if c.Provider=="groq"||c.Provider=="google"{if err:=r.saveExtraProvider(c,input.Remove);err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return};r.signalResearchWork();writeJSON(w,200,map[string]bool{"saved":true});return}
  if input.Remove{writeJSON(w,400,map[string]string{"error":"Only additional providers can be removed here"});return}
  if c.Key==""{old,_:=loadResearchProviderConfig();if old.Provider==c.Provider{c.Key=old.Key}}
  if err:=validateResearchProviderConfig(c);err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return}
  if err:=saveResearchProviderConfig(path,c);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save provider configuration"});return}
- writeJSON(w,200,researchProviderPublicSettings())
+ r.signalResearchWork();writeJSON(w,200,researchProviderPublicSettings())
 }
 
 func(r *researchService) startProviderTest(w http.ResponseWriter,req *http.Request){

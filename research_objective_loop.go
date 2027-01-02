@@ -201,7 +201,7 @@ park: explain insufficient evidence or existing coverage. Do not repeat complete
  if !r.enabled||ctx.Err()!=nil{state="interrupted";next=o.State;result="Interrupted before completion"}
  tx,err:=r.db.BeginTx(finish,nil);if err!=nil{return err};defer tx.Rollback()
  if _,err=tx.ExecContext(finish,"UPDATE research_objective_steps SET kind=?,request=?,result=?,state=? WHERE id=?",kind,string(request),result,state,step);err!=nil{return err}
- if state=="failed"{r.schedulerReason=result}else if state=="completed"{r.schedulerReason="Waiting for next research cycle"}
+ if state=="failed"{r.schedulerReason=result}else if state=="completed"{r.schedulerReason="Selecting next available task"}
  if rationale!=""{if _,err=tx.ExecContext(finish,"INSERT OR REPLACE INTO research_step_rationale(step_id,reason) VALUES(?,?)",step,rationale);err!=nil{return err}}
  if state=="completed"{if next=="waiting_user"{var pending int;if err=tx.QueryRowContext(finish,"SELECT COUNT(*) FROM research_observations WHERE objective_id=? AND state='pending'",o.ID).Scan(&pending);err!=nil{return err};if pending==0{next="testing"}};if _,err=tx.ExecContext(finish,"UPDATE research_objectives SET state=?,updated_at=datetime('now') WHERE id=?",next,o.ID);err!=nil{return err}}
  return tx.Commit()
