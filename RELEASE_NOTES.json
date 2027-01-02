@@ -1,10 +1,9 @@
 {
-  "version": "0.10.0",
+  "version": "0.10.1",
   "changes": [
-    "Secure HTTPS provider settings without SSH",
-    "Encrypt saved provider credentials with AES-256-GCM",
-    "Migrate existing saved provider files automatically",
-    "Download local certificate directly from the dashboard",
-    "Keep HTTP dashboard and capture services independent"
+    "Paste API keys directly into provider cards on local Wi-Fi",
+    "No SSH tunnel or certificate installation required",
+    "Keep encrypted storage and warn before unencrypted submission",
+    "Restrict key editing to direct local network requests"
   ]
 }

@@ -19,9 +19,35 @@ func researchAdminLoopback(req *http.Request)bool{
  return req.Header.Get("Forwarded")==""&&req.Header.Get("X-Forwarded-For")==""&&req.Header.Get("X-Forwarded-Host")==""
 }
 
+// Direct LAN administration is intentionally permitted by the user.
+// Do not expose this endpoint through port forwarding or public networks.
+// Verify both ends of the connection, Host and browser Origin, and reject
+// forwarded requests. This is not user authentication or transport encryption.
+func researchAdminLAN(req *http.Request)bool{
+ if req.Header.Get("Forwarded")!=""||req.Header.Get("X-Forwarded-For")!=""||req.Header.Get("X-Forwarded-Host")!=""||req.Header.Get("X-Real-IP")!=""{return false}
+ remote,_,err:=net.SplitHostPort(req.RemoteAddr);if err!=nil{return false}
+ ip:=net.ParseIP(remote);if ip==nil||!(ip.IsPrivate()||ip.IsLinkLocalUnicast()||ip.IsLoopback()){return false}
+ host,port,err:=net.SplitHostPort(req.Host);if err!=nil||port!="8090"{return false}
+ // Match a real local interface, or the fixed local host names.
+ names,ips:=localResearchNames()
+ allowed:=false
+ for _,n:=range names{if strings.EqualFold(host,n){allowed=true;break}}
+ for _,local:=range ips{if local.Equal(net.ParseIP(host)){allowed=true;break}}
+ if !allowed{return false}
+ // A LAN address alone does not establish same-subnet access.
+ if !ip.IsLoopback(){
+  localSubnet:=false
+  addrs,e:=net.InterfaceAddrs();if e!=nil{return false}
+  for _,a:=range addrs{if _,network,e:=net.ParseCIDR(a.String());e==nil&&network.Contains(ip){localSubnet=true;break}}
+  if !localSubnet{return false}
+ }
+ if req.Method==http.MethodPost&&req.Header.Get("Origin")!="http://"+req.Host{return false}
+ if site:=req.Header.Get("Sec-Fetch-Site");site!=""&&site!="same-origin"&&site!="none"{return false}
+ return true
+}
 func proxyResearchProviderAdmin(w http.ResponseWriter,req *http.Request){
  w.Header().Set("Cache-Control","no-store")
- if !researchAdminLoopback(req)&&!researchSecureAdmin(req){writeJSON(w,403,map[string]string{"error":"Use secure HTTPS settings to edit provider keys"});return}
+ if !researchAdminLoopback(req)&&!researchAdminLAN(req){writeJSON(w,403,map[string]string{"error":"Open the dashboard directly on the Pi local network to change API keys"});return}
  if req.Method!=http.MethodGet&&req.Method!=http.MethodPost{writeJSON(w,405,map[string]string{"error":"Method not allowed"});return}
  if req.Method==http.MethodPost&&(req.Header.Get("X-Research-Control")!="1"||!strings.HasPrefix(req.Header.Get("Content-Type"),"application/json")){writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
  select{case researchProxySlots<-struct{}{}:defer func(){<-researchProxySlots}();default:writeJSON(w,503,map[string]string{"error":"Research service busy"});return}
