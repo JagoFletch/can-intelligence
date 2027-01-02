@@ -1,10 +1,8 @@
 {
-  "version": "0.10.13",
+  "version": "0.10.14",
   "changes": [
-    "Rename System to Settings and redesign mobile settings navigation",
-    "Simplify installed and available version labels and borderless update check",
-    "Collapse release notes by default",
-    "Add central app preferences for AI, notifications, dashboard, CAN and calibration",
-    "Reuse existing controls and safety checks without duplicating settings"
+    "Move fuel calibration controls into Research / Your tasks",
+    "Show fuel calibration status and count first test or pending receipt in task badge",
+    "Keep dashboard and calibration settings shortcuts to the same fuel workflow"
   ]
 }

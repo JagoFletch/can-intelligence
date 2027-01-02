@@ -6,7 +6,7 @@ const main = fs.readFileSync('main.go', 'utf8');
 assert.ok(main.includes('id="research-task-bell"'),'Global task notification bell');
 assert.ok(main.includes('id="research-task-badge"'),'Global pending-task count');
 assert.ok(!main.includes('id="research-user-title"'),'Duplicate user workboard removed');
-const taskCountSource=main.match(/function researchTaskCounts\(s,battery\)\{[\s\S]*?\n\}/);
+const taskCountSource=main.match(/function researchTaskCounts\(s,battery,fuel\)\{[\s\S]*?\n\}/);
 assert.ok(taskCountSource,'Task count logic exists');
 const countTasks=vm.runInNewContext('('+taskCountSource[0]+')');
 assert.equal(countTasks({observations:[{}],experiments:[{id:1,completed:true},{id:2},{id:3}],active_run:{candidate_id:3},validation_candidates:[{registered:true},{registered:false,validation:{eligible:false}},{registered:false,validation:{eligible:true}}]}).total,4,'Only unresolved actionable tasks are counted');
@@ -15,6 +15,10 @@ assert.equal(countTasks({},{completed:false,running:false}).total,1,'Pending bat
 assert.equal(countTasks({},{completed:false,running:true}).total,0,'Running battery diagnostic is not pending');
 assert.equal(countTasks({},{completed:true,running:false}).total,0,'Completed battery diagnostic is not pending');
 assert.equal(countTasks({},null).total,0,'Unavailable battery status does not fabricate a task');
+assert.equal(countTasks({},null,{needsStart:true}).total,1,'First fuel calibration is actionable');
+assert.equal(countTasks({},null,{pending:true}).total,1,'Fuel receipt required');
+assert.equal(countTasks({},null,{pending:false,needsStart:false}).total,0,'Monitoring or completed fuel calibration does not inflate badge');
+assert.ok(main.indexOf('id="fuel-calibration-panel"')>main.indexOf('id="research-page-inbox"')&&main.indexOf('id="fuel-calibration-panel"')<main.indexOf('id="research-page-evidence"'),'Fuel controls are in Your tasks');
 
 const settingsHTML=fs.readFileSync('web/network-settings.html','utf8');
 assert.equal((settingsHTML.match(/id="ota-progress"/g)||[]).length,1,'One shared update progress bar');
