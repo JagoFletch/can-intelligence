@@ -46,7 +46,7 @@ func initResearchUsage(db *sql.DB)error{
  return err
 }
 func researchPaidCall(provider,model string)bool{
- return provider!="openrouter"||!strings.HasSuffix(model,":free")
+ if freeDirectModel(provider,model){return false};return provider!="openrouter"||!strings.HasSuffix(model,":free")
 }
 func(r *researchService) reserveProviderUsage(ctx context.Context,c researchProviderConfig,model string)(int64,error){
  paid:=researchPaidCall(c.Provider,model)
@@ -57,6 +57,7 @@ func(r *researchService) reserveProviderUsage(ctx context.Context,c researchProv
  }
  now:=time.Now().UTC();day:=now.Format("2006-01-02");month:=now.Format("2006-01")+"-01"
  tx,err:=r.db.BeginTx(ctx,nil);if err!=nil{return 0,err};defer tx.Rollback()
+ var count int;if err=tx.QueryRowContext(ctx,"SELECT COUNT(*) FROM research_api_usage WHERE provider=? AND day=?",c.Provider,day).Scan(&count);err!=nil{return 0,err};if c.allowanceReached(count){return 0,errors.New("Provider daily request limit reached")}
  if paid{
  var daily,monthly int64
  if err=tx.QueryRowContext(ctx,"SELECT COALESCE(SUM(CASE WHEN day=? THEN reserved_gbp ELSE 0 END),0),COALESCE(SUM(reserved_gbp),0) FROM research_api_usage WHERE day>=? AND paid=1",day,month).Scan(&daily,&monthly);err!=nil{return 0,err}

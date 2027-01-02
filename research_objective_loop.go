@@ -38,9 +38,8 @@ type objectiveDecision struct{
  Experiment string `json:"experiment,omitempty"`
 }
 func(r *researchService) objectiveStep(parent context.Context)error{
- config,configErr:=loadResearchProviderConfig()
- if configErr!=nil{r.setSchedulerReason("AI provider not configured");return nil}
- if reason,err:=r.providerReady(parent,config);err!=nil{return err}else if reason!=""{r.setSchedulerReason(reason);return nil}
+ config,reason,configErr:=r.chooseResearchProvider(parent)
+ if configErr!=nil{return configErr};if reason!=""{r.setSchedulerReason(reason);return nil}
  r.mu.Lock()
  if !r.enabled{r.mu.Unlock();return nil}
  if active,err:=r.activeRun(parent);err!=nil||active!=nil{r.mu.Unlock();return err}
@@ -83,7 +82,8 @@ func(r *researchService) objectiveStep(parent context.Context)error{
  if !r.enabled||ctx.Err()!=nil{r.mu.Unlock();return ctx.Err()}
  var count int
  err=r.db.QueryRowContext(ctx,`SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day).Scan(&count)
- if err!=nil||config.allowanceReached(count){if err==nil{r.schedulerReason="Daily request allowance reached"};r.mu.Unlock();return err}
+ if err!=nil{r.mu.Unlock();return err}
+ if config.Paid&&config.allowanceReached(count){r.schedulerReason="Daily request allowance reached";r.mu.Unlock();return nil}
  // Cool down after consecutive failed decisions.
  var recentFailures int
  err=r.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM (SELECT state,created_at FROM research_objective_steps WHERE objective_id=? AND kind NOT IN ('provider_unavailable','provider_retry') AND NOT (kind='decision' AND (result LIKE 'Provider %' OR result LIKE 'All approved models%')) ORDER BY id DESC LIMIT 2) WHERE state IN ('failed','interrupted') AND datetime(created_at)>datetime('now','-30 minutes')",o.ID).Scan(&recentFailures)

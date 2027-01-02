@@ -50,6 +50,8 @@ func validateResearchProviderConfig(c researchProviderConfig)error{
  case "openrouter":
  if !c.Paid&&!strings.HasSuffix(c.Model,":free"){return errors.New("Paid model requires explicit authorisation")}
  if c.Model=="openrouter/auto"||c.Model=="openrouter/free"{return errors.New("Select an explicit model")}
+ case "groq","google":
+ if c.Paid||!freeDirectModel(c.Provider,c.Model)||c.DailyLimit<1{return errors.New("Select an approved free-tier model and a daily limit from 1 to 100")}
  case "openai","anthropic":
  if !c.Paid{return errors.New("Direct API requires explicit paid authorisation")}
  default:return errors.New("Unsupported AI provider")

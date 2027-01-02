@@ -105,6 +105,10 @@ func requestResearchProviderJSONWithUsage(ctx context.Context,provider,model,key
  switch provider{
  case "openrouter":
  payload["usage"]=map[string]bool{"include":true}
+ case "groq":
+ endpoint="https://api.groq.com/openai/v1/chat/completions"
+ case "google":
+ endpoint="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
  case "openai":
  endpoint="https://api.openai.com/v1/chat/completions"
  delete(payload,"max_tokens");payload["max_completion_tokens"]=2200

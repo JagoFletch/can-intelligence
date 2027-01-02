@@ -96,7 +96,7 @@ func(r *researchService) providerReady(ctx context.Context,c researchProviderCon
 }
 func(r *researchService) rankedModels(ctx context.Context,c researchProviderConfig)([]string,error){
  var models []string
- if c.Provider=="openrouter"&&strings.HasSuffix(c.Model,":free"){models=researchProviderOrder(c.Model)}else if c.Paid&&(c.Provider=="openrouter"||c.Provider=="openai"||c.Provider=="anthropic")&&validResearchModel(c.Model){models=[]string{c.Model}}
+ if c.Provider=="openrouter"&&strings.HasSuffix(c.Model,":free"){models=researchProviderOrder(c.Model)}else if c.Paid&&(c.Provider=="openrouter"||c.Provider=="openai"||c.Provider=="anthropic")&&validResearchModel(c.Model){models=[]string{c.Model}}else if !c.Paid&&freeDirectModel(c.Provider,c.Model){models=[]string{c.Model}}
  type choice struct{model string;score float64}
  choices:=[]choice{}
  for _,model:=range models{

@@ -1,10 +1,10 @@
 {
-  "version": "0.9.7",
+  "version": "0.9.8",
   "changes": [
-    "Rank available models by recorded reliability",
-    "Pause free-provider requests after repeated rate limits",
-    "Separate provider failures from investigation cooldowns",
-    "Reuse public search results, file lists and pinned documents",
-    "Retry historical evidence after access is restored"
+    "Provider cards with live availability and add button",
+    "Independent Groq and Google AI Studio accounts",
+    "Automatically choose available provider by reliability",
+    "Separate daily allowances and protected credential storage",
+    "Keep existing OpenRouter and paid safeguards"
   ]
 }

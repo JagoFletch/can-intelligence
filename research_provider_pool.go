@@ -1,0 +1,93 @@
+package main
+import("context";"database/sql";"encoding/json";"errors";"os";"path/filepath";"sort";"strings";"time")
+type researchPoolCard struct{
+ Provider string `json:"provider"`
+ Model string `json:"model"`
+ State string `json:"state"`
+ DailyLimit int `json:"daily_limit"`
+ Calls int `json:"calls"`
+ Paid bool `json:"paid"`
+}
+func extraProviderPath(provider string)string{
+ if provider!="groq"&&provider!="google"{return ""}
+ path:=researchProviderConfigPath();if path==""{return ""};return filepath.Join(filepath.Dir(path),"provider-"+provider+".json")
+}
+func freeDirectModel(provider,model string)bool{
+ switch provider{
+ case "groq":return model=="openai/gpt-oss-120b"||model=="openai/gpt-oss-20b"
+ case "google":return model=="gemini-2.5-flash"||model=="gemini-2.5-flash-lite"||model=="gemini-3-flash-preview"
+ };return false
+}
+func extraProviderConfigs()[]researchProviderConfig{
+ out:=[]researchProviderConfig{}
+ for _,provider:=range []string{"groq","google"}{
+  path:=extraProviderPath(provider);if path==""{continue}
+  if c,err:=readResearchProviderConfig(path);err==nil&&c.Provider==provider&&validateResearchProviderConfig(c)==nil{out=append(out,c)}
+ };return out
+}
+func configuredResearchProviders(primary researchProviderConfig)[]researchProviderConfig{
+ out:=[]researchProviderConfig{}
+ if validateResearchProviderConfig(primary)==nil{out=append(out,primary)}
+ // Never automatically switch from an explicitly authorised paid account
+ // to a differently configured payment policy or vice versa.
+ if !primary.Paid{out=append(out,extraProviderConfigs()...)}
+ return out
+}
+func loadResearchPlanningConfig()(researchProviderConfig,error){
+ c,err:=loadResearchProviderConfig()
+ if err==nil{return c,nil}
+ extras:=extraProviderConfigs();if len(extras)>0{return extras[0],nil}
+ return c,err
+}
+func(r *researchService) providerDailyCalls(ctx context.Context,provider string)(int,error){
+ var n int;err:=r.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM research_api_usage WHERE provider=? AND day=?",provider,time.Now().UTC().Format("2006-01-02")).Scan(&n);return n,err
+}
+func(r *researchService) availableResearchProviders(ctx context.Context,primary researchProviderConfig)([]researchProviderConfig,error){
+ type scored struct{c researchProviderConfig;score float64}
+ list:=[]scored{};seen:=map[string]bool{}
+ for _,c:=range configuredResearchProviders(primary){
+  if seen[c.Provider]{continue};seen[c.Provider]=true
+  n,err:=r.providerDailyCalls(ctx,c.Provider);if err!=nil{return nil,err}
+  if c.allowanceReached(n){continue}
+  reason,err:=r.providerReady(ctx,c);if err!=nil{return nil,err};if reason!=""{continue}
+  var a,s int64
+  key:=c.Provider+":"+c.Model;if c.Provider=="openrouter"{key=c.Model}
+  err=r.db.QueryRowContext(ctx,"SELECT attempts,successes FROM research_provider_health WHERE model=?",key).Scan(&a,&s)
+  if err!=nil&&!errors.Is(err,sql.ErrNoRows){return nil,err}
+  score:=float64(s+1)/float64(a+2)
+  if c.Provider=="groq"{score+=0.08}else if c.Provider=="google"{score+=0.04}
+  list=append(list,scored{c,score})
+ }
+ sort.SliceStable(list,func(i,j int)bool{return list[i].score>list[j].score})
+ out:=[]researchProviderConfig{};for _,v:=range list{out=append(out,v.c)};return out,nil
+}
+func(r *researchService) providerCards(ctx context.Context)([]researchPoolCard,error){
+ primary,_:=loadResearchProviderConfig()
+ out:=[]researchPoolCard{}
+ for _,c:=range configuredResearchProviders(primary){
+  duplicate:=false;for _,v:=range out{if v.Provider==c.Provider{duplicate=true}};if duplicate{continue}
+  n,err:=r.providerDailyCalls(ctx,c.Provider);if err!=nil{return nil,err}
+  state:="Ready";reason,err:=r.providerReady(ctx,c);if err!=nil{return nil,err}
+  if c.allowanceReached(n){state="Daily limit reached"}else if reason!=""{state="Cooling down"}
+  out=append(out,researchPoolCard{c.Provider,c.Model,state,c.DailyLimit,n,c.Paid})
+ }
+ sort.SliceStable(out,func(i,j int)bool{rank:=map[string]int{"groq":0,"google":1,"openrouter":2};return rank[out[i].Provider]<rank[out[j].Provider]})
+ return out,nil
+}
+func(r *researchService) chooseResearchProvider(ctx context.Context)(researchProviderConfig,string,error){
+ primary,err:=loadResearchPlanningConfig();if err!=nil{return primary,"AI provider not configured",nil}
+ list,err:=r.availableResearchProviders(ctx,primary);if err!=nil{return primary,"",err}
+ if len(list)==0{return primary,"All configured providers cooling down or at daily limit",nil}
+ return list[0],"",nil
+}
+// Extra provider configuration uses the existing loopback-only admin proxy.
+// The free-only claim is conditional on the account having no paid billing.
+func(r *researchService) saveExtraProvider(c researchProviderConfig,remove bool)error{
+ path:=extraProviderPath(c.Provider);if path==""{return errors.New("Private provider storage unavailable")}
+ if remove{err:=os.Remove(path);if os.IsNotExist(err){return nil};return err}
+ if c.Key==""{if old,err:=readResearchProviderConfig(path);err==nil{c.Key=old.Key}}
+ c.Key=strings.TrimSpace(c.Key)
+ if err:=validateResearchProviderConfig(c);err!=nil{return err}
+ return saveResearchProviderConfig(path,c)
+}
+var _=json.Valid

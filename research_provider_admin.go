@@ -54,6 +54,7 @@ func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Req
  if req.Method!=http.MethodPost||req.Header.Get("X-Research-Control")!="1"{writeJSON(w,403,map[string]string{"error":"Invalid control request"});return}
  var input struct{
  Test bool `json:"test,omitempty"`
+ Remove bool `json:"remove,omitempty"`
  Provider string `json:"provider"`
  Model string `json:"model"`
  Key string `json:"key"`
@@ -66,13 +67,15 @@ func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Req
  dec:=json.NewDecoder(http.MaxBytesReader(w,req.Body,4096));dec.DisallowUnknownFields()
  if dec.Decode(&input)!=nil||dec.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Invalid configuration"});return}
  if input.Test{
- if input.Provider!=""||input.Model!=""||input.Key!=""||input.Paid||input.DailyLimit!=0||input.DailyBudgetPence!=0||input.MonthlyBudgetPence!=0||input.ReservePence!=0{writeJSON(w,400,map[string]string{"error":"Test the saved configuration only"});return}
+ if input.Remove||input.Provider!=""||input.Model!=""||input.Key!=""||input.Paid||input.DailyLimit!=0||input.DailyBudgetPence!=0||input.MonthlyBudgetPence!=0||input.ReservePence!=0{writeJSON(w,400,map[string]string{"error":"Test the saved configuration only"});return}
  r.startProviderTest(w,req);return
  }
  r.mu.Lock();defer r.mu.Unlock()
  if r.enabled||r.cancel!=nil{writeJSON(w,409,map[string]string{"error":"Disable automatic discovery and wait for the current operation to stop first"});return}
  path:=researchProviderConfigPath();if path==""{writeJSON(w,503,map[string]string{"error":"Private provider storage unavailable"});return}
  c:=researchProviderConfig{Provider:input.Provider,Model:strings.TrimSpace(input.Model),Key:strings.TrimSpace(input.Key),Paid:input.Paid,DailyLimit:input.DailyLimit,DailyBudgetPence:input.DailyBudgetPence,MonthlyBudgetPence:input.MonthlyBudgetPence,ReservePence:input.ReservePence}
+ if c.Provider=="groq"||c.Provider=="google"{if err:=r.saveExtraProvider(c,input.Remove);err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return};writeJSON(w,200,map[string]bool{"saved":true});return}
+ if input.Remove{writeJSON(w,400,map[string]string{"error":"Only additional providers can be removed here"});return}
  if c.Key==""{old,_:=loadResearchProviderConfig();if old.Provider==c.Provider{c.Key=old.Key}}
  if err:=validateResearchProviderConfig(c);err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return}
  if err:=saveResearchProviderConfig(path,c);err!=nil{writeJSON(w,503,map[string]string{"error":"Could not save provider configuration"});return}
