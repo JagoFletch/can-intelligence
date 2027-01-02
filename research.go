@@ -95,6 +95,7 @@ func openResearch(path string, source *sql.DB) (*researchService,error) {
  if err==nil{err=initResearchRuns(db)}
  if err==nil{err=initExperimentEvidence(db)}
  if err==nil{err=initResearchObjectives(db)}
+ if err==nil{err=initLocalResearchTesting(db)}
  if err==nil{err=initResearchObservations(db)}
  if err==nil{err=initObjectiveScripts(db)}
  if err==nil{err=initScriptReviews(db)}
@@ -171,7 +172,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  case r.state=="awaiting_objective_planner":s.LLMActivity="Waiting for the objective-driven investigation planner. Sequential historical scanning is disabled."
  case r.state=="worker_error":s.LLMActivity="Local research encountered an error. Waiting to retry."
  case s.SchedulerReason!="":s.LLMActivity=s.SchedulerReason
- case s.ProviderSettings.DailyLimit>0&&s.RequestsToday>=s.ProviderSettings.DailyLimit:s.LLMActivity="Daily AI request allowance reached. Local processing can continue."
+
  case s.LastPlanState=="failed":s.LLMActivity="The last AI request was unsuccessful. Waiting for the next eligible investigation."
  case s.LastPlanState=="interrupted"||s.LastPlanState=="requested":s.LLMActivity="The last AI investigation was interrupted."
  default:s.LLMActivity="Waiting for the next eligible investigation step."
@@ -255,6 +256,7 @@ func (r *researchService) run(ctx context.Context){
  finishComparison:=r.showOperation("Checking historical experiment comparisons",0)
  if err:=r.historicalComparisonStep(cycle);err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Historical comparison: %v",err)}
  finishComparison()
+ if handled,err:=r.localHypothesisStep(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Local hypothesis test: %v",err)};if handled{return}}
  // Catalogue suggestions do not authorise detailed investigations.
  if handled,err:=r.opportunityStep(cycle);handled||err!=nil{if err!=nil&&!errors.Is(err,context.Canceled){log.Printf("Opportunity catalogue: %v",err)};return}
  // Only objective-led steps run automatically. Legacy scanning stays disconnected.

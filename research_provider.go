@@ -77,6 +77,7 @@ func providerOutcome(err error)(string,time.Duration,bool){
 func(r *researchService) requestWithFallback(ctx context.Context,preferred,key,system,summary string)(string,error){
  return r.requestWithFallbackUsing(ctx,preferred,key,system,summary,requestResearchJSON)
 }
+type researchDecisionStepKey struct{}
 type researchProviderCall func(context.Context,string,string,string,string)(string,error)
 func(r *researchService) requestWithFallbackUsing(ctx context.Context,preferred,key,system,summary string,call researchProviderCall)(string,error){
  return r.requestProviderPool(ctx,researchProviderConfig{Provider:"openrouter",Model:preferred,Key:key,DailyLimit:10},system,summary,call)
@@ -151,6 +152,7 @@ func(r *researchService) requestProviderPool(ctx context.Context,c researchProvi
  r.mu.Unlock()
  attempts++
  raw,callErr:=call(ctx,model,c.Key,system,summary)
+ if step,ok:=ctx.Value(researchDecisionStepKey{}).(int64);ok{save,stop:=context.WithTimeout(context.Background(),2*time.Second);_,_=r.db.ExecContext(save,"INSERT OR REPLACE INTO research_step_provider VALUES(?,?,?)",step,c.Provider,model);stop()}
  outcome,delay,retry:=providerOutcome(callErr)
  // Persist even on cancellation using a short independent context. Do not
  // store the prompt, API key, provider body or any private vehicle data.

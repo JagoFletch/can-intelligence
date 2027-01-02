@@ -88,7 +88,7 @@ func(r *researchService) documentMatches(ctx context.Context,objective,source in
  term=strings.TrimSpace(term)
  if len(term)<3||len(term)>80||strings.ContainsAny(term,"\r\n"){return nil,errors.New("invalid document search term")}
  var body string
- err:=r.db.QueryRowContext(ctx,`SELECT d.body FROM research_source_documents d JOIN research_objective_sources s ON s.id=d.source_id WHERE s.id=? AND s.objective_id=?`,source,objective).Scan(&body)
+ err:=r.db.QueryRowContext(ctx,`SELECT d.body FROM research_source_documents d JOIN research_objective_sources s ON s.id=d.source_id WHERE s.id=? AND s.verification='retrieved'`,source).Scan(&body)
  if err!=nil{return nil,err}
  lines:=strings.Split(body,"\n");matches:=[]map[string]any{}
  for i,line:=range lines{

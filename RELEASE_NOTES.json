@@ -1,9 +1,10 @@
 {
-  "version": "0.10.2",
+  "version": "0.10.3",
   "changes": [
-    "Compact modal provider settings with editable API key fields",
-    "Save while research is enabled without switching it off",
-    "Finish active research operation before saving",
-    "Remove repetitive help text and hide paid budgets until needed"
+    "Test source-linked candidates locally before further AI planning",
+    "Free providers support unlimited requests and higher optional caps",
+    "Show independent provider usage instead of combined allowance",
+    "Attribute new objective decisions to the actual provider and model",
+    "Reuse verified public document searches across investigations"
   ]
 }

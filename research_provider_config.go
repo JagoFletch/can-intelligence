@@ -31,7 +31,7 @@ func loadResearchProviderConfig()(researchProviderConfig,error){
  if c.Provider==""{c.Provider="openrouter"}
  if c.Paid{c.DailyLimit=10}
  if v:=os.Getenv("CAN_RESEARCH_DAILY_LIMIT");v!=""{
- n,e:=strconv.Atoi(v);if e!=nil||n<0||n>100{return c,errors.New("Invalid daily request limit")};c.DailyLimit=n
+ n,e:=strconv.Atoi(v);if e!=nil||n<0||n>1000000{return c,errors.New("Invalid daily request limit")};c.DailyLimit=n
  }
  for name,target:=range map[string]*int64{"CAN_RESEARCH_DAILY_BUDGET_PENCE":&c.DailyBudgetPence,"CAN_RESEARCH_MONTHLY_BUDGET_PENCE":&c.MonthlyBudgetPence,"CAN_RESEARCH_RESERVE_PENCE":&c.ReservePence}{if v:=os.Getenv(name);v!=""{n,e:=strconv.ParseInt(v,10,64);if e!=nil{return c,errors.New("Invalid GBP budget")};*target=n}}
  if path:=researchProviderConfigPath();path!=""{if saved,err:=readResearchProviderConfig(path);err==nil{return saved,validateResearchProviderConfig(saved)}else if !os.IsNotExist(err){return researchProviderConfig{},errors.New("Saved provider configuration unavailable")}}
@@ -41,7 +41,7 @@ func loadResearchProviderConfig()(researchProviderConfig,error){
 func validateResearchProviderConfig(c researchProviderConfig)error{
  if c.DailyBudgetPence<0||c.DailyBudgetPence>10000000||c.MonthlyBudgetPence<0||c.MonthlyBudgetPence>10000000||c.ReservePence<0||c.ReservePence>10000000{return errors.New("Invalid GBP budget")}
  if researchPaidCall(c.Provider,c.Model)&&c.Paid&&(c.ReservePence<1||c.DailyBudgetPence<c.ReservePence||c.MonthlyBudgetPence<c.ReservePence){return errors.New("Set a daily and monthly GBP budget and per-request reservation")}
- if c.DailyLimit<0||c.DailyLimit>100||(c.Paid&&c.DailyLimit==0){return errors.New("Invalid daily request limit")}
+ if c.DailyLimit<0||c.DailyLimit>1000000||(c.Paid&&(c.DailyLimit==0||c.DailyLimit>100)){return errors.New("Invalid daily request limit")}
  // The request ceiling applies equally to free and paid configurations.
  // Payment eligibility is independently enforced below.
  if c.Key==""||len(c.Key)>2048||!validResearchModel(c.Model){return errors.New("Provider credentials or model missing or invalid")}
@@ -50,7 +50,7 @@ func validateResearchProviderConfig(c researchProviderConfig)error{
  if !c.Paid&&!strings.HasSuffix(c.Model,":free"){return errors.New("Paid model requires explicit authorisation")}
  if c.Model=="openrouter/auto"||c.Model=="openrouter/free"{return errors.New("Select an explicit model")}
  case "groq","google":
- if c.Paid||!freeDirectModel(c.Provider,c.Model)||c.DailyLimit<1{return errors.New("Select an approved free-tier model and a daily limit from 1 to 100")}
+ if c.Paid||!freeDirectModel(c.Provider,c.Model){return errors.New("Select an approved free-tier model")}
  case "openai","anthropic":
  if !c.Paid{return errors.New("Direct API requires explicit paid authorisation")}
  default:return errors.New("Unsupported AI provider")

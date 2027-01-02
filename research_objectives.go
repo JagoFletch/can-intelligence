@@ -60,6 +60,7 @@ func initResearchObjectives(db *sql.DB)error{
  kind TEXT NOT NULL,request TEXT NOT NULL,result TEXT NOT NULL DEFAULT '',
  state TEXT NOT NULL DEFAULT 'queued',day TEXT NOT NULL DEFAULT '',
  created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP);
+ CREATE TABLE IF NOT EXISTS research_step_provider(step_id INTEGER PRIMARY KEY,provider TEXT NOT NULL,model TEXT NOT NULL);
  CREATE INDEX IF NOT EXISTS research_objective_steps_lookup ON research_objective_steps(objective_id,id);
  CREATE INDEX IF NOT EXISTS research_objective_steps_day ON research_objective_steps(day);
  UPDATE research_objective_steps SET state='interrupted' WHERE state='running';

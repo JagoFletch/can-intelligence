@@ -45,11 +45,11 @@ func TestResearchFallbackRespectsDailyBudget(t *testing.T){
 
 func TestResearchFreeDailyAllowance(t *testing.T){
  c:=researchProviderConfig{Provider:"openrouter",Model:"recursive/flint-v1.1:free",Key:"synthetic-test-key"}
- for _,limit:=range []int{0,1,10,20,50,100}{
+ for _,limit:=range []int{0,1,10,20,50,100,1000,1000000}{
  c.DailyLimit=limit
  if err:=validateResearchProviderConfig(c);err!=nil{t.Fatalf("free allowance %d rejected: %v",limit,err)}
  }
- for _,limit:=range []int{-1,101}{
+ for _,limit:=range []int{-1,1000001}{
  c.DailyLimit=limit
  if err:=validateResearchProviderConfig(c);err==nil{t.Fatalf("invalid allowance %d accepted",limit)}
  }

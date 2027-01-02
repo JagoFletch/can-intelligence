@@ -18,6 +18,8 @@ const decisionExportMax int64=64*1024*1024
 var decisionExportSlots=make(chan struct{},1)
 type decisionExportRow struct {
  ID int64 `json:"id"`
+ Provider string `json:"provider,omitempty"`
+ Model string `json:"model,omitempty"`
  ObjectiveID int64 `json:"objective_id"`
  Signal string `json:"signal"`
  CreatedAt string `json:"created_at_utc"`
@@ -35,15 +37,15 @@ func(w *boundedDecisionWriter) Write(p []byte)(int,error){
 }
 func writeDecisionHistory(ctx context.Context,db *sql.DB,dest io.Writer)(int,error){
  rows,err:=db.QueryContext(ctx,`SELECT s.id,s.objective_id,COALESCE(o.signal,''),s.created_at,s.kind,s.state,s.day,
- COALESCE(r.reason,''),s.request,s.result FROM research_objective_steps s
+ COALESCE(r.reason,''),s.request,s.result,COALESCE(p.provider,''),COALESCE(p.model,'') FROM research_objective_steps s
  LEFT JOIN research_objectives o ON o.id=s.objective_id
- LEFT JOIN research_step_rationale r ON r.step_id=s.id ORDER BY s.id`)
+ LEFT JOIN research_step_rationale r ON r.step_id=s.id LEFT JOIN research_step_provider p ON p.step_id=s.id ORDER BY s.id`)
  if err!=nil{return 0,err};defer rows.Close()
  enc:=json.NewEncoder(&boundedDecisionWriter{w:dest})
  count:=0
  for rows.Next(){
   var d decisionExportRow
-  if err=rows.Scan(&d.ID,&d.ObjectiveID,&d.Signal,&d.CreatedAt,&d.Kind,&d.State,&d.Day,&d.Reason,&d.Request,&d.Result);err!=nil{return count,err}
+  if err=rows.Scan(&d.ID,&d.ObjectiveID,&d.Signal,&d.CreatedAt,&d.Kind,&d.State,&d.Day,&d.Reason,&d.Request,&d.Result,&d.Provider,&d.Model);err!=nil{return count,err}
   if err=enc.Encode(d);err!=nil{return count,err};count++
  }
  return count,rows.Err()
