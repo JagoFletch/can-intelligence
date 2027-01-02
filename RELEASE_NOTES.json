@@ -1,10 +1,10 @@
 {
-  "version": "0.9.4",
+  "version": "0.9.5",
   "changes": [
-    "Global notification bell with pending task count",
-    "Single automated research activity panel",
-    "Clear separation of selected research and hands-on tasks",
-    "Completed tests excluded from pending count",
-    "Less duplicated text and clearer research results"
+    "Automatic investigation scheduling and priorities",
+    "Your selected subject takes precedence",
+    "Blocked investigations no longer stop other research",
+    "Evidence milestones and completed step counts",
+    "Short activity and stop reasons"
   ]
 }

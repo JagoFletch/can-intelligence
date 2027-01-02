@@ -24,6 +24,7 @@ type researchService struct {
  enabled bool
  state string
  protection string
+ schedulerReason string
  currentOperation string
  currentObjective int64
  activityKind string
@@ -31,6 +32,7 @@ type researchService struct {
 }
 
 type researchStatus struct {
+ SchedulerReason string `json:"scheduler_reason,omitempty"`
  CurrentOperation string `json:"current_operation,omitempty"`
  CurrentObjective int64 `json:"current_objective,omitempty"`
  HistoricalComparison historicalComparison `json:"historical_comparison"`
@@ -127,7 +129,7 @@ func (r *researchService) setEnabled(ctx context.Context, enabled bool) error {
 
 func (r *researchService) status(ctx context.Context)(researchStatus,error){
  r.mu.Lock();defer r.mu.Unlock()
- s:=researchStatus{CurrentOperation:r.currentOperation,CurrentObjective:r.currentObjective,Enabled:r.enabled,State:r.state,ServerTime:time.Now().Unix(),ProtectionReason:r.protection}
+ s:=researchStatus{SchedulerReason:r.schedulerReason,CurrentOperation:r.currentOperation,CurrentObjective:r.currentObjective,Enabled:r.enabled,State:r.state,ServerTime:time.Now().Unix(),ProtectionReason:r.protection}
  err:=r.db.QueryRowContext(ctx,`SELECT watermark,(SELECT max_executions FROM research_execution_policy WHERE id=1),(SELECT COUNT(*) FROM research_batches),(SELECT COALESCE(SUM(physical_frames),0) FROM research_batches) FROM research_settings WHERE id=1`).Scan(&s.Watermark,&s.MaxExecutions,&s.Batches,&s.Frames)
  if err!=nil{return s,err}
  s.HistoricalComparison,err=r.historicalComparison(ctx);if err!=nil{return s,err}
@@ -138,6 +140,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  s.Experiments,err=r.experiments(ctx);if err!=nil{return s,err}
  s.Objectives,err=r.objectives(ctx);if err!=nil{return s,err}
  if err=r.db.QueryRowContext(ctx,"SELECT objective_id FROM research_selection WHERE id=1").Scan(&s.SelectedObjective);err!=nil{return s,err}
+ if err=r.scheduleObjectives(ctx,s.Objectives,s.SelectedObjective);err!=nil{return s,err}
  s.History,err=r.recentObjectiveHistory(ctx);if err!=nil{return s,err}
  s.Observations,err=r.pendingObservations(ctx);if err!=nil{return s,err}
  s.ScriptReviews,err=r.scriptReviews(ctx);if err!=nil{return s,err}
@@ -166,7 +169,7 @@ func (r *researchService) status(ctx context.Context)(researchStatus,error){
  case !s.LLMConfigured:s.LLMActivity="An AI provider needs configuring."
  case r.state=="awaiting_objective_planner":s.LLMActivity="Waiting for the objective-driven investigation planner. Sequential historical scanning is disabled."
  case r.state=="worker_error":s.LLMActivity="Local research encountered an error. Waiting to retry."
- case s.SelectedObjective==0:s.LLMActivity="Choose an investigation to start. No objective is selected."
+ case s.SchedulerReason!="":s.LLMActivity=s.SchedulerReason
  case s.ProviderSettings.DailyLimit>0&&s.RequestsToday>=s.ProviderSettings.DailyLimit:s.LLMActivity="Daily AI request allowance reached. Local processing can continue."
  case s.LastPlanState=="failed":s.LLMActivity="The last AI request was unsuccessful. Waiting for the next eligible investigation."
  case s.LastPlanState=="interrupted"||s.LastPlanState=="requested":s.LLMActivity="The last AI investigation was interrupted."
@@ -289,3 +292,5 @@ func(r *researchService) showOperation(label string,objective int64)func(){
  r.mu.Lock();r.currentOperation=label;r.currentObjective=objective;r.mu.Unlock()
  return func(){r.mu.Lock();r.currentOperation="";r.currentObjective=0;r.mu.Unlock()}
 }
+
+func(r *researchService) setSchedulerReason(reason string){r.mu.Lock();r.schedulerReason=reason;r.mu.Unlock()}

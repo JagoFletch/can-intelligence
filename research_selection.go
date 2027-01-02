@@ -16,11 +16,11 @@ func initResearchSelection(db *sql.DB) error {
 }
 
 // Selection is a separate durable preference, not an objective's evidence state.
-// Zero means no investigation is authorised; previous evidence is preserved.
+// Zero clears the user's priority; automatic scheduling continues if enabled.
 func(r *researchService) selectObjective(ctx context.Context,id int64)error{
  r.mu.Lock();defer r.mu.Unlock()
  if id<0{return errors.New("Invalid investigation")}
- if r.cancel!=nil{return errors.New("Wait for the current bounded step to finish, or disable automatic discovery first")}
+
  if run,err:=r.activeRun(ctx);err!=nil{return err}else if run!=nil{return errors.New("Finish or cancel the controlled experiment first")}
  if id!=0{
  var n int

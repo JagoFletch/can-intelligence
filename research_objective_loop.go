@@ -39,7 +39,7 @@ type objectiveDecision struct{
 }
 func(r *researchService) objectiveStep(parent context.Context)error{
  config,configErr:=loadResearchProviderConfig()
- if configErr!=nil{return nil}
+ if configErr!=nil{r.setSchedulerReason("AI provider not configured");return nil}
  r.mu.Lock()
  if !r.enabled{r.mu.Unlock();return nil}
  if active,err:=r.activeRun(parent);err!=nil||active!=nil{r.mu.Unlock();return err}
@@ -47,11 +47,9 @@ func(r *researchService) objectiveStep(parent context.Context)error{
  r.cancel=cancel
  r.mu.Unlock()
  defer func(){cancel();r.mu.Lock();r.cancel=nil;if r.enabled{r.state="gathering"};r.mu.Unlock()}()
- var o investigationObjective
- err:=r.db.QueryRowContext(ctx,`SELECT id,signal,goal,state,priority FROM research_objectives
- WHERE id=(SELECT objective_id FROM research_selection WHERE id=1) AND state IN ('queued','researching','testing')
- ORDER BY CASE WHEN state='queued' THEN 0 ELSE 1 END,priority DESC,updated_at,id LIMIT 1`).Scan(&o.ID,&o.Signal,&o.Goal,&o.State,&o.Priority)
- if errors.Is(err,sql.ErrNoRows){return nil};if err!=nil{return err}
+ o,err:=r.nextScheduledObjective(ctx)
+ if errors.Is(err,sql.ErrNoRows){r.setSchedulerReason("No runnable investigations");return nil};if err!=nil{return err}
+ r.setSchedulerReason("")
  finishOperation:=r.showOperation("Reviewing available evidence",o.ID);defer finishOperation()
  decoders,err:=r.installedDecoders(ctx);if err!=nil{return err}
  // Only built-in public definitions leave the Pi. Manual names may contain
@@ -84,11 +82,11 @@ func(r *researchService) objectiveStep(parent context.Context)error{
  if !r.enabled||ctx.Err()!=nil{r.mu.Unlock();return ctx.Err()}
  var count int
  err=r.db.QueryRowContext(ctx,`SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day).Scan(&count)
- if err!=nil||config.allowanceReached(count){r.mu.Unlock();return err}
+ if err!=nil||config.allowanceReached(count){if err==nil{r.schedulerReason="Daily request allowance reached"};r.mu.Unlock();return err}
  // Cool down after consecutive failed decisions.
  var recentFailures int
  err=r.db.QueryRowContext(ctx,"SELECT COUNT(*) FROM (SELECT state,created_at FROM research_objective_steps WHERE objective_id=? ORDER BY id DESC LIMIT 2) WHERE state IN ('failed','interrupted') AND datetime(created_at)>datetime('now','-30 minutes')",o.ID).Scan(&recentFailures)
- if err!=nil||recentFailures>=2{r.mu.Unlock();return err}
+ if err!=nil||recentFailures>=2{if err==nil{r.schedulerReason="Retry cooldown"};r.mu.Unlock();return err}
  res,err:=r.db.ExecContext(ctx,"INSERT INTO research_objective_steps(objective_id,kind,request,state,day) VALUES(?,'decision','{}','running',?)",o.ID,day)
  if err!=nil{r.mu.Unlock();return err}
  step,err:=res.LastInsertId();if err!=nil{r.mu.Unlock();return err}
@@ -200,6 +198,7 @@ park: explain insufficient evidence or existing coverage. Do not repeat complete
  if !r.enabled||ctx.Err()!=nil{state="interrupted";next=o.State;result="Interrupted before completion"}
  tx,err:=r.db.BeginTx(finish,nil);if err!=nil{return err};defer tx.Rollback()
  if _,err=tx.ExecContext(finish,"UPDATE research_objective_steps SET kind=?,request=?,result=?,state=? WHERE id=?",kind,string(request),result,state,step);err!=nil{return err}
+ if state=="failed"{r.schedulerReason=result}else if state=="completed"{r.schedulerReason="Waiting for next research cycle"}
  if rationale!=""{if _,err=tx.ExecContext(finish,"INSERT OR REPLACE INTO research_step_rationale(step_id,reason) VALUES(?,?)",step,rationale);err!=nil{return err}}
  if state=="completed"{if next=="waiting_user"{var pending int;if err=tx.QueryRowContext(finish,"SELECT COUNT(*) FROM research_observations WHERE objective_id=? AND state='pending'",o.ID).Scan(&pending);err!=nil{return err};if pending==0{next="testing"}};if _,err=tx.ExecContext(finish,"UPDATE research_objectives SET state=?,updated_at=datetime('now') WHERE id=?",next,o.ID);err!=nil{return err}}
  return tx.Commit()

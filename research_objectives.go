@@ -16,6 +16,7 @@ type investigationObjective struct {
  State string `json:"state"`
  Priority int `json:"priority"`
  Advice opportunityAdvice `json:"advice"`
+ Progress objectiveProgress `json:"progress"`
 }
 type investigationSource struct {
  URL string `json:"url"`
