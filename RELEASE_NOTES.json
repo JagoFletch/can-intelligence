@@ -1,10 +1,7 @@
 {
-  "version": "0.10.4",
+  "version": "0.10.5",
   "changes": [
-    "Replace fixed 30-second research cycle with work-driven dispatch",
-    "Run useful local tasks without artificial inter-task delays",
-    "Wake research promptly when settings or evidence change",
-    "Keep adaptive idle backoff and existing resource protection",
-    "Balance local work with AI planning without competing writers"
+    "Fix unused imports left by research scheduler refactor",
+    "Retain work-driven dispatch and resource safeguards"
   ]
 }
