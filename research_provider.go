@@ -46,7 +46,7 @@ func researchProviderOrder(preferred string)[]string{
  out:=[]string{preferred};for _,m:=range researchFreeFallbacks{if m!=preferred{out=append(out,m)}}
  return out
 }
-type researchProviderError struct{Status int; RetryAfter time.Duration}
+type researchProviderError struct{Status int; RetryAfter time.Duration; Category string}
 func(e *researchProviderError)Error()string{return fmt.Sprintf("Provider HTTP %d",e.Status)}
 
 // Return only fixed diagnostic categories; never store response bodies or keys.

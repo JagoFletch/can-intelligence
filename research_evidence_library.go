@@ -163,6 +163,7 @@ func(r *researchService) evidenceField(ctx context.Context,id,bus string,canID i
  // location, identity, mileage or other unknown information.
  var raw,state string
  if err:=r.db.QueryRowContext(ctx,"SELECT profiles,state FROM research_evidence_files WHERE id=?",id).Scan(&raw,&state);err!=nil{return nil,err}
+ if state!="indexed"{return nil,errors.New("Recording not indexed; use available evidence instead")}
  var profiles map[string]*evidenceProfile
  if err:=json.Unmarshal([]byte(raw),&profiles);err!=nil{return nil,err}
  out:=[]map[string]any{}

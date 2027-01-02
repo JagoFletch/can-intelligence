@@ -41,6 +41,8 @@ func initResearchUsage(db *sql.DB)error{
  state TEXT NOT NULL DEFAULT 'reserved', input_tokens INTEGER NOT NULL DEFAULT 0,
  output_tokens INTEGER NOT NULL DEFAULT 0, reasoning_tokens INTEGER NOT NULL DEFAULT 0,
  tokens_known INTEGER NOT NULL DEFAULT 0, reported_usd REAL);
+ CREATE TABLE IF NOT EXISTS research_api_diagnostics(usage_id INTEGER PRIMARY KEY,step_id INTEGER NOT NULL DEFAULT 0,detail TEXT NOT NULL);
+ CREATE INDEX IF NOT EXISTS research_api_diagnostics_step ON research_api_diagnostics(step_id);
  CREATE INDEX IF NOT EXISTS research_api_usage_day ON research_api_usage(day);
  UPDATE research_api_usage SET state='interrupted' WHERE state='reserved';`)
  return err
@@ -78,7 +80,11 @@ func(r *researchService) finishProviderUsage(id int64,u researchUsage,callErr er
 func(r *researchService) accountedProviderCall(ctx context.Context,c researchProviderConfig,model,system,summary string)(string,error){
  id,err:=r.reserveProviderUsage(ctx,c,model);if err!=nil{return "",err}
  var usage researchUsage
+ started:=time.Now()
  raw,callErr:=requestResearchProviderJSONWithUsage(ctx,c.Provider,model,c.Key,system,summary,&usage)
+ if callErr==nil{callErr=validateResearchDecisionResponse(system,raw)}
+ step,_:=ctx.Value(researchDecisionStepKey{}).(int64)
+ if err=r.saveAPIDiagnostic(id,c,model,started,usage,callErr,step);err!=nil{return "",errors.New("Could not record API diagnostics")}
  if err=r.finishProviderUsage(id,usage,callErr);err!=nil{return "",errors.New("Could not record provider usage")}
  return raw,callErr
 }

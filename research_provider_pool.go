@@ -60,7 +60,7 @@ func(r *researchService) availableResearchProviders(ctx context.Context,primary 
   if err!=nil&&!errors.Is(err,sql.ErrNoRows){return nil,err}
   score:=float64(s+1)/float64(a+2)
   var decisions,productive int64
-  err=r.db.QueryRowContext(ctx,`SELECT COUNT(*),COALESCE(SUM(CASE WHEN s.state='completed' AND s.kind IN ('hypothesis','sample','compare','correlate','diagnostic_correlate','experiment','evidence_field') THEN 1 ELSE 0 END),0) FROM research_step_provider p JOIN research_objective_steps s ON s.id=p.step_id WHERE p.provider=? AND datetime(s.created_at)>datetime('now','-7 days')`,c.Provider).Scan(&decisions,&productive)
+  err=r.db.QueryRowContext(ctx,`SELECT COUNT(*),COALESCE(SUM(CASE WHEN s.state='completed' AND s.kind IN ('hypothesis','sample','compare','correlate','diagnostic_correlate','experiment','evidence_field') AND CASE WHEN s.kind='evidence_field' THEN json_valid(s.result) AND s.result NOT IN ('[]','null') WHEN s.kind='sample' THEN CASE WHEN json_valid(s.result) THEN COALESCE(json_extract(s.result,'$.decoded'),0)>0 ELSE 0 END ELSE 1 END THEN 1 ELSE 0 END),0) FROM research_step_provider p JOIN research_objective_steps s ON s.id=p.step_id WHERE p.provider=? AND datetime(s.created_at)>datetime('now','-7 days')`,c.Provider).Scan(&decisions,&productive)
   if err!=nil{return nil,err}
   score=0.5*score+0.5*float64(productive+1)/float64(decisions+2)
   list=append(list,scored{c,score})

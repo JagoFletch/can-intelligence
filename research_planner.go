@@ -131,7 +131,7 @@ func requestResearchProviderJSONWithUsage(ctx context.Context,provider,model,key
  req.Header.Set("Content-Type","application/json")
  client:=&http.Client{Timeout:60*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
  res,err:=client.Do(req);if err!=nil{if errors.Is(err,context.DeadlineExceeded){return "",errors.New("Provider response timed out")};return "",errors.New("Provider connection failed")};defer res.Body.Close()
- if res.StatusCode!=200{var retry time.Duration;header:=res.Header.Get("Retry-After");if n,e:=strconv.Atoi(header);e==nil&&n>0&&n<=86400{retry=time.Duration(n)*time.Second}else if t,e:=http.ParseTime(header);e==nil{retry=time.Until(t)};return "",&researchProviderError{Status:res.StatusCode,RetryAfter:retry}}
+ if res.StatusCode!=200{var retry time.Duration;header:=res.Header.Get("Retry-After");if n,e:=strconv.Atoi(header);e==nil&&n>0&&n<=86400{retry=time.Duration(n)*time.Second}else if t,e:=http.ParseTime(header);e==nil{retry=time.Until(t)};return "",&researchProviderError{Status:res.StatusCode,RetryAfter:retry,Category:researchHTTPErrorCategory(res.Body)}}
  b,err:=readResearchProviderBody(res.Body);if err!=nil{return "",err}
  if usage!=nil{*usage=parseResearchUsage(provider,b)}
  return parseResearchProviderJSON(provider,b)

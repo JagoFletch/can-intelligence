@@ -1,11 +1,10 @@
 {
-  "version": "0.10.6",
+  "version": "0.10.7",
   "changes": [
-    "Use native Gemini generateContent API and token accounting",
-    "Strict Groq decision schema and low reasoning effort",
-    "Fallback among approved direct free models",
-    "Require JSON-compatible OpenRouter routing",
-    "Score providers by evidence-producing decisions",
-    "Add individual saved-provider connection tests"
+    "Shared evidence-led investigation brief across AI providers",
+    "Reject repeated searches of exhausted public documents",
+    "Distinguish empty evidence results from productive research",
+    "Only query fully indexed historical recordings",
+    "Export per-request API diagnostics without credentials or raw responses"
   ]
 }
