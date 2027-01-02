@@ -93,8 +93,8 @@ func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Req
  dec:=json.NewDecoder(http.MaxBytesReader(w,req.Body,4096));dec.DisallowUnknownFields()
  if dec.Decode(&input)!=nil||dec.Decode(new(any))!=io.EOF{writeJSON(w,400,map[string]string{"error":"Invalid configuration"});return}
  if input.Test{
- if input.Remove||input.Provider!=""||input.Model!=""||input.Key!=""||input.Paid||input.DailyLimit!=0||input.DailyBudgetPence!=0||input.MonthlyBudgetPence!=0||input.ReservePence!=0{writeJSON(w,400,map[string]string{"error":"Test the saved configuration only"});return}
- r.startProviderTest(w,req);return
+ if input.Remove||input.Model!=""||input.Key!=""||input.Paid||input.DailyLimit!=0||input.DailyBudgetPence!=0||input.MonthlyBudgetPence!=0||input.ReservePence!=0{writeJSON(w,400,map[string]string{"error":"Test the saved configuration only"});return}
+ r.startProviderTest(w,req,input.Provider);return
  }
  r.mu.Lock();defer r.mu.Unlock()
  active,err:=r.activeRun(req.Context());if err!=nil||active!=nil{writeJSON(w,409,map[string]string{"error":"Finish the active test before saving"});return}
@@ -112,18 +112,18 @@ func(r *researchService) handleProviderAdmin(w http.ResponseWriter,req *http.Req
  r.signalResearchWork();writeJSON(w,200,researchProviderPublicSettings())
 }
 
-func(r *researchService) startProviderTest(w http.ResponseWriter,req *http.Request){
+func(r *researchService) startProviderTest(w http.ResponseWriter,req *http.Request,provider string){
  r.mu.Lock();defer r.mu.Unlock()
  if r.enabled||r.cancel!=nil{writeJSON(w,409,map[string]string{"error":"Disable automatic discovery and wait for the current operation to stop first"});return}
- config,err:=loadResearchProviderConfig();if err!=nil{writeJSON(w,400,map[string]string{"error":err.Error()});return}
+ config,err:=loadResearchProviderConfig();if provider=="groq"||provider=="google"{config,err=readResearchProviderConfig(extraProviderPath(provider));if err==nil{err=validateResearchProviderConfig(config)}};if err!=nil||(provider!=""&&config.Provider!=provider){writeJSON(w,400,map[string]string{"error":"Save provider settings first"});return}
  day:=time.Now().UTC().Format("2006-01-02")
- var count int
- err=r.db.QueryRowContext(req.Context(),`SELECT (SELECT COUNT(*) FROM research_plans WHERE day=?)+(SELECT COUNT(*) FROM research_feedback WHERE day=?)+(SELECT COUNT(*) FROM research_run_evidence WHERE day=?)+(SELECT COUNT(*) FROM research_objective_steps WHERE day=?)`,day,day,day,day).Scan(&count)
+ count,err:=r.providerDailyCalls(req.Context(),config.Provider)
  if err!=nil{writeJSON(w,503,map[string]string{"error":"Request allowance unavailable"});return}
  if config.allowanceReached(count){writeJSON(w,409,map[string]string{"error":"Daily AI request allowance reached"});return}
  result,err:=r.db.ExecContext(req.Context(),"INSERT INTO research_objective_steps(objective_id,kind,request,state,day) VALUES(0,'provider_test','{}','running',?)",day)
  if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not reserve test request"});return}
  id,err:=result.LastInsertId();if err!=nil{writeJSON(w,503,map[string]string{"error":"Could not reserve test request"});return}
+ _,_=r.db.ExecContext(req.Context(),"INSERT OR REPLACE INTO research_step_provider VALUES(?,?,?)",id,config.Provider,config.Model)
  // The short HTTP request only starts a bounded test. Its result is
  // persisted in the normal research history, not in a browser session.
  ctx,cancel:=context.WithTimeout(context.Background(),35*time.Second)

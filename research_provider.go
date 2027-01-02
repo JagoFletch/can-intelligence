@@ -65,7 +65,7 @@ func providerOutcome(err error)(string,time.Duration,bool){
  }
  switch err.Error(){
  case "Paid research reservation budget reached","Paid usage needs a GBP budget and per-request reservation":return err.Error(),0,false
- case "Provider connection failed","Provider response timed out","Invalid provider response size","Provider response read failed","Provider response exceeds envelope limit","Provider JSON content exceeds limit","Invalid provider response","Provider returned empty content","Provider returned truncated content","Provider returned invalid JSON":
+ case "Provider connection failed","Provider response timed out","Invalid provider response size","Provider response read failed","Provider response exceeds envelope limit","Provider JSON content exceeds limit","Invalid provider response","Provider returned empty content","Provider returned truncated content","Provider returned invalid JSON","Provider returned invalid decision JSON":
  return err.Error(),5*time.Minute,true
  default:return "Provider request unsuccessful",5*time.Minute,false
  }
@@ -97,7 +97,7 @@ func(r *researchService) providerReady(ctx context.Context,c researchProviderCon
 }
 func(r *researchService) rankedModels(ctx context.Context,c researchProviderConfig)([]string,error){
  var models []string
- if c.Provider=="openrouter"&&strings.HasSuffix(c.Model,":free"){models=researchProviderOrder(c.Model)}else if c.Paid&&(c.Provider=="openrouter"||c.Provider=="openai"||c.Provider=="anthropic")&&validResearchModel(c.Model){models=[]string{c.Model}}else if !c.Paid&&freeDirectModel(c.Provider,c.Model){models=[]string{c.Model}}
+ if c.Provider=="openrouter"&&strings.HasSuffix(c.Model,":free"){models=researchProviderOrder(c.Model)}else if c.Paid&&(c.Provider=="openrouter"||c.Provider=="openai"||c.Provider=="anthropic")&&validResearchModel(c.Model){models=[]string{c.Model}}else if !c.Paid&&freeDirectModel(c.Provider,c.Model){models=[]string{c.Model};for _,m:=range directResearchModels(c.Provider){if m!=c.Model{models=append(models,m)}}}
  type choice struct{model string;score float64}
  choices:=[]choice{}
  for _,model:=range models{
@@ -152,6 +152,7 @@ func(r *researchService) requestProviderPool(ctx context.Context,c researchProvi
  r.mu.Unlock()
  attempts++
  raw,callErr:=call(ctx,model,c.Key,system,summary)
+ if callErr==nil{callErr=validateResearchDecisionResponse(system,raw)}
  if step,ok:=ctx.Value(researchDecisionStepKey{}).(int64);ok{save,stop:=context.WithTimeout(context.Background(),2*time.Second);_,_=r.db.ExecContext(save,"INSERT OR REPLACE INTO research_step_provider VALUES(?,?,?)",step,c.Provider,model);stop()}
  outcome,delay,retry:=providerOutcome(callErr)
  // Persist even on cancellation using a short independent context. Do not

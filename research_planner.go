@@ -105,10 +105,18 @@ func requestResearchProviderJSONWithUsage(ctx context.Context,provider,model,key
  switch provider{
  case "openrouter":
  payload["usage"]=map[string]bool{"include":true}
+ payload["provider"]=map[string]bool{"require_parameters":true}
  case "groq":
  endpoint="https://api.groq.com/openai/v1/chat/completions"
+ payload["reasoning_effort"]="low"
+ payload["max_tokens"]=4096
+ if schema:=researchResponseSchema(system);schema!=nil{
+ payload["response_format"]=map[string]any{"type":"json_schema","json_schema":map[string]any{"name":"research_response","strict":true,"schema":schema}}
+ }
  case "google":
- endpoint="https://generativelanguage.googleapis.com/v1beta/openai/chat/completions"
+ if !freeDirectModel(provider,model){return "",errors.New("Unapproved Gemini model")}
+ endpoint="https://generativelanguage.googleapis.com/v1beta/models/"+model+":generateContent"
+ payload=map[string]any{"systemInstruction":map[string]any{"parts":[]map[string]string{{"text":system}}},"contents":[]map[string]any{{"role":"user","parts":[]map[string]string{{"text":summary}}}},"generationConfig":map[string]any{"maxOutputTokens":8192,"responseMimeType":"application/json"}}
  case "openai":
  endpoint="https://api.openai.com/v1/chat/completions"
  delete(payload,"max_tokens");payload["max_completion_tokens"]=2200
@@ -119,7 +127,7 @@ func requestResearchProviderJSONWithUsage(ctx context.Context,provider,model,key
  }
  data,err:=json.Marshal(payload);if err!=nil{return "",err}
  req,err:=http.NewRequestWithContext(ctx,"POST",endpoint,bytes.NewReader(data));if err!=nil{return "",err}
- if provider=="anthropic"{req.Header.Set("x-api-key",key);req.Header.Set("anthropic-version","2023-06-01")}else{req.Header.Set("Authorization","Bearer "+key)}
+ if provider=="google"{req.Header.Set("x-goog-api-key",key)}else if provider=="anthropic"{req.Header.Set("x-api-key",key);req.Header.Set("anthropic-version","2023-06-01")}else{req.Header.Set("Authorization","Bearer "+key)}
  req.Header.Set("Content-Type","application/json")
  client:=&http.Client{Timeout:60*time.Second,CheckRedirect:func(*http.Request,[]*http.Request)error{return http.ErrUseLastResponse}}
  res,err:=client.Do(req);if err!=nil{if errors.Is(err,context.DeadlineExceeded){return "",errors.New("Provider response timed out")};return "",errors.New("Provider connection failed")};defer res.Body.Close()
@@ -131,7 +139,13 @@ func requestResearchProviderJSONWithUsage(ctx context.Context,provider,model,key
 
 func parseResearchProviderJSON(provider string,b []byte)(string,error){
  var content string
- if provider=="anthropic"{
+ if provider=="google"{
+ var response struct{Candidates []struct{FinishReason string `json:"finishReason"`;Content struct{Parts []struct{Text string `json:"text"`;Thought bool `json:"thought"`} `json:"parts"`} `json:"content"`} `json:"candidates"`}
+ if json.Unmarshal(b,&response)!=nil||len(response.Candidates)==0{return "",errors.New("Invalid provider response")}
+ c:=response.Candidates[0];if c.FinishReason=="MAX_TOKENS"{return "",errors.New("Provider returned truncated content")}
+ if c.FinishReason!=""&&c.FinishReason!="STOP"{return "",errors.New("Provider returned empty content")}
+ for _,p:=range c.Content.Parts{if !p.Thought{content+=p.Text}}
+ }else if provider=="anthropic"{
  var response struct{StopReason string `json:"stop_reason"`;Content []struct{Type string `json:"type"`;Text string `json:"text"`} `json:"content"`}
  if json.Unmarshal(b,&response)!=nil||len(response.Content)==0{return "",errors.New("Invalid provider response")}
  if response.StopReason=="max_tokens"{return "",errors.New("Provider returned truncated content")}

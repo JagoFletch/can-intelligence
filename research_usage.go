@@ -83,6 +83,14 @@ func(r *researchService) accountedProviderCall(ctx context.Context,c researchPro
  return raw,callErr
 }
 func parseResearchUsage(provider string,b []byte)researchUsage{
+ if provider=="google"{
+ var response struct{Usage *struct{Prompt *int64 `json:"promptTokenCount"`;Candidates *int64 `json:"candidatesTokenCount"`;Thoughts int64 `json:"thoughtsTokenCount"`} `json:"usageMetadata"`}
+ var u researchUsage
+ if json.Unmarshal(b,&response)!=nil||response.Usage==nil{return u}
+ v:=response.Usage
+ if v.Prompt!=nil&&v.Candidates!=nil&&*v.Prompt>=0&&*v.Prompt<=10000000&&*v.Candidates>=0&&*v.Candidates<=10000000&&v.Thoughts>=0&&v.Thoughts<=10000000{u.InputTokens=*v.Prompt;u.OutputTokens=*v.Candidates+v.Thoughts;u.ReasoningTokens=v.Thoughts;u.TokensKnown=true}
+ return u
+ }
  var response struct{Usage *struct{
  Prompt *int64 `json:"prompt_tokens"`
  Completion *int64 `json:"completion_tokens"`

@@ -1,7 +1,11 @@
 {
-  "version": "0.10.5",
+  "version": "0.10.6",
   "changes": [
-    "Fix unused imports left by research scheduler refactor",
-    "Retain work-driven dispatch and resource safeguards"
+    "Use native Gemini generateContent API and token accounting",
+    "Strict Groq decision schema and low reasoning effort",
+    "Fallback among approved direct free models",
+    "Require JSON-compatible OpenRouter routing",
+    "Score providers by evidence-producing decisions",
+    "Add individual saved-provider connection tests"
   ]
 }

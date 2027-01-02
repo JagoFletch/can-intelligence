@@ -12,6 +12,10 @@ func extraProviderPath(provider string)string{
  if provider!="groq"&&provider!="google"{return ""}
  path:=researchProviderConfigPath();if path==""{return ""};return filepath.Join(filepath.Dir(path),"provider-"+provider+".json")
 }
+func directResearchModels(provider string)[]string{
+ switch provider{case "groq":return []string{"openai/gpt-oss-120b","openai/gpt-oss-20b"};case "google":return []string{"gemini-2.5-flash","gemini-2.5-flash-lite","gemini-3-flash-preview"}}
+ return nil
+}
 func freeDirectModel(provider,model string)bool{
  switch provider{
  case "groq":return model=="openai/gpt-oss-120b"||model=="openai/gpt-oss-20b"
@@ -55,7 +59,10 @@ func(r *researchService) availableResearchProviders(ctx context.Context,primary 
   err=r.db.QueryRowContext(ctx,"SELECT attempts,successes FROM research_provider_health WHERE model=?",key).Scan(&a,&s)
   if err!=nil&&!errors.Is(err,sql.ErrNoRows){return nil,err}
   score:=float64(s+1)/float64(a+2)
-  if c.Provider=="groq"{score+=0.08}else if c.Provider=="google"{score+=0.04}
+  var decisions,productive int64
+  err=r.db.QueryRowContext(ctx,`SELECT COUNT(*),COALESCE(SUM(CASE WHEN s.state='completed' AND s.kind IN ('hypothesis','sample','compare','correlate','diagnostic_correlate','experiment','evidence_field') THEN 1 ELSE 0 END),0) FROM research_step_provider p JOIN research_objective_steps s ON s.id=p.step_id WHERE p.provider=? AND datetime(s.created_at)>datetime('now','-7 days')`,c.Provider).Scan(&decisions,&productive)
+  if err!=nil{return nil,err}
+  score=0.5*score+0.5*float64(productive+1)/float64(decisions+2)
   list=append(list,scored{c,score})
  }
  sort.SliceStable(list,func(i,j int)bool{return list[i].score>list[j].score})
