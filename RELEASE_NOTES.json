@@ -1,10 +1,9 @@
 {
-  "version": "0.9.2",
+  "version": "0.9.3",
   "changes": [
-    "Three main destinations: Vehicle, CAN tools and Research",
-    "Vehicle dashboard, calibration and places together",
-    "Raw CAN monitoring and signal library together",
-    "Three research sections: Investigate, Your tasks and Results",
-    "AI settings and activity history available on demand"
+    "One progress bar for software updates",
+    "Check for updates always visible",
+    "Simpler collapsible calibration, signal and research sections",
+    "Plain-English explanation of diagnostic request permissions"
   ]
 }

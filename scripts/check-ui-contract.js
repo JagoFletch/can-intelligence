@@ -3,6 +3,15 @@ const assert = require('node:assert/strict');
 const vm = require('node:vm');
 
 const main = fs.readFileSync('main.go', 'utf8');
+const settingsHTML=fs.readFileSync('web/network-settings.html','utf8');
+assert.equal((settingsHTML.match(/id="ota-progress"/g)||[]).length,1,'One shared update progress bar');
+assert.equal((settingsHTML.match(/id="ota-check"/g)||[]).length,1,'Persistent update check button');
+assert.ok(!settingsHTML.includes('id="ota-download-progress"')&&!settingsHTML.includes('id="ota-install-progress"'),'Separate progress bars removed');
+assert.ok(!settingsHTML.includes('<summary>Build details</summary>'),'Build details removed');
+assert.ok(settingsHTML.includes("button.hidden=id==='ota-check'?false:button.disabled"),'Check button remains visible even when disabled');
+const settingsIDs=new Set([...settingsHTML.matchAll(/\bid="([^"]+)"/g)].map(x=>x[1]));
+for(const match of settingsHTML.matchAll(/\$\('([^']+)'\)/g))assert.ok(settingsIDs.has(match[1]),'Missing settings control: '+match[1]);
+
 const sessions = fs.readFileSync('activity_sessions.go', 'utf8');
 const grid = fs.readFileSync('activity_grid.go', 'utf8');
 const gridFields = fs.readFileSync('activity_grid_fields.go', 'utf8');
