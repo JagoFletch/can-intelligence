@@ -1,9 +1,8 @@
 {
-  "version": "0.10.9",
+  "version": "0.10.10",
   "changes": [
-    "Execute eligible Python scripts without manual investigation selection",
-    "Show Python queue state and safe failure explanations",
-    "Separate built-in candidate analysis from Python activity",
-    "Keep cloud AI only on the current test machine"
+    "Add starter battery SoC diagnostic to Research / Your tasks / Perform a test",
+    "Include pending battery test in task badge and display reading or retry status",
+    "Retain manual initiation and existing diagnostic safety checks"
   ]
 }

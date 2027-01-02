@@ -32,7 +32,8 @@ func (b *batteryDiagnosticState) readings(now time.Time) []liveSignalReading {
 }
 func (a *App) handleBatteryRefresh(w http.ResponseWriter,r *http.Request){
  w.Header().Set("Cache-Control","no-store")
- if r.Method!=http.MethodPost {w.Header().Set("Allow","POST");writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"POST required"});return}
+ if r.Method==http.MethodGet {a.battery.writeTaskStatus(w);return}
+ if r.Method!=http.MethodPost {w.Header().Set("Allow","GET, POST");writeJSON(w,http.StatusMethodNotAllowed,map[string]string{"error":"POST required"});return}
  if otaInstalling(){writeJSON(w,http.StatusConflict,map[string]string{"error":"Update maintenance active"});return}
  if a.capture==nil {writeJSON(w,http.StatusServiceUnavailable,map[string]string{"error":"CAN receiver unavailable"});return}
  b:=&a.battery;b.mu.Lock()
@@ -95,4 +96,14 @@ func readBatteryDID(fd int,did uint16)(float64,error){
   return 0,fmt.Errorf("invalid BCMii response for DID 0x%04X",did)
  }
  return 0,fmt.Errorf("no BCMii response for DID 0x%04X",did)
+}
+
+// Expose only the existing in-memory diagnostic result. GET never wakes the van.
+func(b *batteryDiagnosticState) writeTaskStatus(w http.ResponseWriter){
+ b.mu.Lock();defer b.mu.Unlock()
+ sample,ok:=b.values[0xEF5E]
+ out:=map[string]any{"running":b.running,"completed":ok,"status":b.status,"retry_after_seconds":0}
+ if !b.lastAttempt.IsZero(){if seconds:=int((30*time.Second-time.Since(b.lastAttempt)+time.Second-1)/time.Second);seconds>0{out["retry_after_seconds"]=seconds}}
+ if ok{out["soc"]=sample.value;out["read_at"]=sample.at.UTC().Format(time.RFC3339Nano)}
+ writeJSON(w,http.StatusOK,out)
 }
